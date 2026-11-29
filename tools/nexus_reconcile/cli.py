@@ -30,8 +30,8 @@ from .acceptance import (
     load_acceptances,
 )
 from .gitinspect import GitError, SubprocessGit
-from .ledger import DEFAULT_LEDGER_PATH, Ledger
-from .model import PRContext, ReconciliationResult, State
+from .ledger import DEFAULT_LEDGER_PATH, Ledger, LedgerError
+from .model import EVIDENCE_CAPTURED, EVIDENCE_DERIVED, PRContext, ReconciliationResult, State
 from .reconcile import reconcile
 from .report import (
     render_ledger_table,
@@ -118,6 +118,23 @@ def context_from_payload(payload: dict[str, object]) -> PRContext:
     if merged is False:
         pass  # the caller decides whether a non-merged event is an error
 
+    # `head.repo.full_name` differs from `repository.full_name` for a fork PR.
+    # An absent head repo (the fork was deleted) is not the same as a same-repo
+    # PR, so it is left empty and the guard treats the branch as unreadable
+    # rather than pretending it is local.
+    head_repo_obj = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+    assert isinstance(head_repo_obj, dict)
+    head_full = head_repo_obj.get("full_name")
+    source_repo = str(head_full) if head_full else ""
+
+    # The workflow captures the branch's commit list at merge time and writes it
+    # next to the event. It is optional: an older payload simply lacks it, and
+    # the CLI then derives the list and labels the record *derived*.
+    raw_commits = payload.get("source_commits")
+    source_commits: tuple[str, ...] = ()
+    if isinstance(raw_commits, list):
+        source_commits = tuple(_check_sha(str(c), "source_commit") for c in raw_commits)
+
     return PRContext(
         repo=_check_repo(repo),
         number=int(str(pr.get("number") or payload.get("number") or 0)),
@@ -138,6 +155,9 @@ def context_from_payload(payload: dict[str, object]) -> PRContext:
         ),
         merge_method="",
         merged_at=(str(pr.get("merged_at")) if pr.get("merged_at") else None),
+        source_repo=source_repo,
+        source_commits=source_commits,
+        source_commits_origin=(EVIDENCE_CAPTURED if source_commits else ""),
     )
 
 
@@ -164,6 +184,7 @@ def _build_context(args: argparse.Namespace) -> PRContext:
         merge_method=args.merge_method or "",
         merged_at=args.merged_at or None,
         source_commits=tuple(_check_sha(s, "source_commit") for s in (args.source_commit or [])),
+        source_repo=args.source_repo or "",
     )
 
 
@@ -197,12 +218,26 @@ def _enrich(ctx: PRContext, repo_dir: str) -> PRContext:
     audit, an old PR) they are derived from the clone, which is read-only and
     safe. The merge head is *never* re-derived from the branch: re-reading it
     would overwrite the very fact the guard is checking.
+
+    A derived commit list is *labelled* derived. It is read from the branch as it
+    stands now, so it cannot support a claim about what the branch held at merge
+    time; reporting it as captured would fabricate evidence. The verdict is
+    unaffected -- only the honesty of the provenance record is.
     """
     git = SubprocessGit(cwd=repo_dir)
     dest_tip = git.resolve(ctx.dest_branch) or ""
     source_commits = ctx.source_commits
+    origin = ctx.source_commits_origin
     if not source_commits and ctx.base_sha and ctx.head_sha:
         source_commits = git.commits_between(ctx.base_sha, ctx.head_sha)
+        origin = EVIDENCE_DERIVED
+    elif source_commits and not origin:
+        # Supplied by an operator on the command line. It is a deliberate human
+        # assertion, not an event capture, and this guard cannot tell the two
+        # apart -- so it must not promote the assertion to "captured". Keeping
+        # the origin unset makes the summary say "origin not recorded", which is
+        # the honest description of a claim whose source the tool cannot verify.
+        origin = ""
     merge_method = ctx.merge_method or derive_merge_method(
         git, head_sha=ctx.head_sha, merge_sha=ctx.merge_sha
     )
@@ -211,6 +246,7 @@ def _enrich(ctx: PRContext, repo_dir: str) -> PRContext:
             **ctx.__dict__,
             "dest_tip": dest_tip or ctx.dest_tip,
             "source_commits": source_commits,
+            "source_commits_origin": origin,
             "merge_method": merge_method,
         }
     )
@@ -288,7 +324,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
             if args.accepted
             else Path(args.ledger).parent / DEFAULT_ACCEPTANCES_PATH.name
         )
-        exit_code, still_open, covered, total, skipped = _evaluate_ledger(
+        exit_code, still_open, covered, total = _evaluate_ledger(
             ledger, args.repo if args.repo else None, acceptances_path
         )
         _write_summary(render_ledger_table(still_open))
@@ -298,7 +334,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         if rendered:
             _write_summary(rendered)
         print(
-            f"\nledger: {total} record(s), {skipped} skipped, "
+            f"\nledger: {total} record(s) parsed and verified, "
             f"{len(still_open)} unresolved ({len(covered)} accepted)"
         )
         return exit_code
@@ -308,7 +344,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 def _evaluate_ledger(
     ledger: Ledger, repo: str | None, acceptances_path: Path
-) -> tuple[int, tuple[Any, ...], tuple[Any, ...], int, int]:
+) -> tuple[int, tuple[Any, ...], tuple[Any, ...], int]:
     """Apply reviewed acceptances to the ledger and decide the gate.
 
     Shared by ``status`` and ``audit`` so the two cannot disagree about whether
@@ -316,7 +352,10 @@ def _evaluate_ledger(
     just merged and cannot be proven delivered should fail on its own merits,
     and no acceptance can exist for a verdict that has never been recorded.
     """
-    entries, skipped = ledger.load()
+    # ``load`` raises on a corrupt ledger, so ``entries`` is always the complete
+    # record set. There is no "skipped" count to report because nothing is ever
+    # skipped: an unreadable record fails the gate.
+    entries, _ = ledger.load()
     unresolved = ledger.unresolved(repo=repo)
     acceptances = load_acceptances(acceptances_path)
     accepted_ids = {a.record_id for a in acceptances}
@@ -342,7 +381,7 @@ def _evaluate_ledger(
         exit_code = EXIT_UNRECONCILED
     elif still_open:
         exit_code = EXIT_INDETERMINATE
-    return exit_code, still_open, covered, len(entries), skipped
+    return exit_code, still_open, covered, len(entries)
 
 
 def _render_acceptances(
@@ -368,7 +407,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         if args.accepted
         else Path(args.ledger).parent / DEFAULT_ACCEPTANCES_PATH.name
     )
-    verdict_code, still_open, covered, total, skipped = _evaluate_ledger(
+    verdict_code, still_open, covered, total = _evaluate_ledger(
         ledger, args.repo if args.repo else None, acceptances_path
     )
     acceptances = load_acceptances(acceptances_path)
@@ -378,7 +417,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     if rendered:
         print(rendered)
     print(
-        f"ledger: {total} record(s), {skipped} skipped, "
+        f"ledger: {total} record(s) parsed and verified, "
         f"{len(still_open)} unresolved ({len(covered)} accepted)"
     )
     if not args.fail_on_unresolved:
@@ -412,6 +451,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--url", help="PR URL")
         p.add_argument("--title", help="PR title")
         p.add_argument("--source-branch")
+        p.add_argument(
+            "--source-repo",
+            help="owner/name the source branch lives in; omit for a same-repo PR",
+        )
         p.add_argument("--dest-branch", default="main")
         p.add_argument("--base-sha")
         p.add_argument("--head-sha")
@@ -478,6 +521,11 @@ def main(argv: list[str] | None = None) -> int:
         # A malformed or over-broad acceptance is a broken control, not a
         # passing one. Fail the gate rather than run with a weakened exemption.
         print(f"acceptance error: {exc}", file=sys.stderr)
+        return EXIT_INDETERMINATE
+    except LedgerError as exc:
+        # A corrupt ledger is evidence we cannot read, which is the definition
+        # of INDETERMINATE: not proven delivered. Exit 2, never 0.
+        print(f"ledger error: {exc}", file=sys.stderr)
         return EXIT_INDETERMINATE
 
 

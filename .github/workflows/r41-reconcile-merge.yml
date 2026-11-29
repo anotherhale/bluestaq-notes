@@ -49,10 +49,14 @@ permissions:
   contents: read
 
 concurrency:
-  # One reconciliation per PR at a time. A retry queued behind a running attempt
-  # is cancelled rather than raced, so the ledger never sees two writers.
+  # One reconciliation per PR at a time, and a queued run *waits* rather than
+  # cancelling the one in flight. Cancelling would destroy evidence: the running
+  # attempt is the one that read the branch, and its ledger write and artifact
+  # upload are exactly what must survive. Serialising keeps the single-writer
+  # property without ever discarding a result -- the risk this guard exists to
+  # eliminate is evidence that silently disappears.
   group: r41-merge-${{ github.event.pull_request.number || inputs.pr }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   reconcile:
@@ -76,11 +80,19 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           SOURCE_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           # Non-fatal: the branch may already be deleted. The guard reports a
           # missing branch as INDETERMINATE rather than as "no drift".
           git fetch --no-tags origin \
             "+refs/heads/${SOURCE_BRANCH}:refs/remotes/origin/${SOURCE_BRANCH}" || true
+          # A fork PR's branch is not in this repository, so the fetch above
+          # finds nothing for it. GitHub mirrors every PR head at
+          # refs/pull/<n>/head in the *base* repo, which works for forks and for
+          # same-repo branches. Without it, merge-time evidence for a fork PR is
+          # always empty and the record degrades to "derived".
+          git fetch --no-tags origin \
+            "+refs/pull/${PR_NUMBER}/head:refs/remotes/pull/${PR_NUMBER}/head" || true
 
       - uses: actions/setup-python@v5
         with:
@@ -97,12 +109,33 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
           SOURCE_BRANCH: ${{ github.event.pull_request.head.ref }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           DEST_BRANCH: ${{ github.event.pull_request.base.ref }}
           MERGED_AT: ${{ github.event.pull_request.merged_at }}
           REPO_FULL_NAME: ${{ github.repository }}
         run: |
           python3 - <<'PY'
-          import json, os
+          import json, os, subprocess
+          # The commit list is captured *here*, from the merge event, because it
+          # is the only moment the branch is known to be what the PR proposed.
+          # Once the merge is over the branch can be deleted, force-pushed or
+          # rebased, so a list rebuilt later is not the same evidence. If git
+          # cannot produce it, it is left empty and the guard records the list
+          # as *derived* rather than pretending it was captured.
+          def _git(*args: str) -> str:
+              try:
+                  return subprocess.run(
+                      ["git", *args], capture_output=True, text=True, check=True
+                  ).stdout
+              except (subprocess.CalledProcessError, FileNotFoundError):
+                  return ""
+
+          base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
+          commits = [
+              line
+              for line in _git("rev-list", "--no-merges", f"{base}..{head}").split()
+              if line
+          ]
           evidence = {
               "repository": {"full_name": os.environ["REPO_FULL_NAME"]},
               "pull_request": {
@@ -111,9 +144,16 @@ jobs:
                   "html_url": os.environ.get("PR_URL", ""),
                   "merged_at": os.environ.get("MERGED_AT", ""),
                   "merge_commit_sha": os.environ.get("MERGE_SHA", ""),
-                  "base": {"ref": os.environ["DEST_BRANCH"], "sha": os.environ["BASE_SHA"]},
-                  "head": {"ref": os.environ["SOURCE_BRANCH"], "sha": os.environ["HEAD_SHA"]},
+                  "base": {"ref": os.environ["DEST_BRANCH"], "sha": base},
+                  "head": {
+                      "ref": os.environ["SOURCE_BRANCH"],
+                      "sha": head,
+                      "repo": {"full_name": os.environ.get("SOURCE_REPO", "")},
+                  },
               },
+              # Consumed by the CLI as captured evidence; kept in the artifact so
+              # the record is reproducible without trusting the live branch.
+              "source_commits": commits,
           }
           with open("r41-evidence.json", "w", encoding="utf-8") as handle:
               json.dump(evidence, handle)

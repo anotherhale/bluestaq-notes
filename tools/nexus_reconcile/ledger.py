@@ -25,9 +25,17 @@ verdict (destination moved, branch advanced) derives a new id and appends.
 
 Safety: the write is atomic at the process level (write to a temp file in the
 same directory, then ``os.replace``), so an interrupted run leaves either the old
-file or the new one, never a half-written line. Malformed lines are skipped and
-counted rather than raised, so one corrupt record cannot blind the guard to
-every later one.
+file or the new one, never a half-written line.
+
+**Reads are fail-closed.** A malformed, truncated, wrongly-shaped or
+duplicate-invalid record is a *hard* error, not a line to skip. Skipping was the
+original behaviour and it is the wrong trade: the ledger is the evidence, so a
+corrupt ledger means the evidence is untrustworthy, and a guard that quietly
+ignores the part it cannot parse reports a clean bill of health from a file it
+did not fully read. The failure mode this replaces was "one bad line disables
+the guard forever" -- but a guard that *says so* is a working guard; a guard
+that silently drops a record is not. Nothing is repaired or discarded: the file
+is left exactly as found, the error names the line, and the caller fails.
 """
 
 from __future__ import annotations
@@ -53,6 +61,14 @@ from .model import (
 
 LEDGER_SCHEMA_VERSION = 1
 DEFAULT_LEDGER_PATH = Path("docs/NEXUS/reconciliation-ledger.jsonl")
+
+
+class LedgerError(ValueError):
+    """The ledger cannot be trusted: a record is corrupt, invalid or duplicated.
+
+    Raised instead of skipping, so a damaged ledger fails the gate loudly and
+    names the line. The original file is never rewritten on this path.
+    """
 
 
 def _pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -105,6 +121,8 @@ class LedgerEntry:
             "pr_url": ctx.url,
             "pr_title": ctx.title,
             "source_branch": ctx.source_branch,
+            "source_repo": ctx.source_repo,
+            "source_commits_origin": ctx.source_commits_origin,
             "dest_branch": ctx.dest_branch,
             "base_sha": ctx.base_sha,
             "head_sha": ctx.head_sha,
@@ -163,17 +181,27 @@ class LedgerEntry:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> LedgerEntry:
-        """Rebuild an entry from disk. Tolerant of older guard versions.
+        """Rebuild an entry from disk, refusing anything structurally invalid.
 
-        The identifying fields are *required*. Without this check a syntactically
-        valid but wrong-shaped object (``{"unexpected": "shape"}``) would be
-        accepted and defaulted into a phantom INDETERMINATE record for PR #0,
-        which then counts as an open finding forever. Refusing the record keeps
-        the ledger's contents equal to the verdicts that were actually written.
+        The identifying fields are *required and type-checked*. Without this a
+        syntactically valid but wrong-shaped object (``{"unexpected": "shape"}``)
+        would be accepted and defaulted into a phantom INDETERMINATE record for
+        PR #0, which then counts as an open finding forever. A string PR number
+        or a non-integer schema version is equally a sign the record was not
+        written by this guard, so it is refused rather than coerced -- coercion
+        would turn a corrupt record into a plausible-looking one.
         """
-        for required in ("record_id", "pr_number", "state"):
-            if required not in data:
-                raise ValueError(f"ledger record is missing {required!r}")
+        record_id = data.get("record_id")
+        if not isinstance(record_id, str) or not record_id:
+            raise ValueError("ledger record has a missing, non-string or empty 'record_id'")
+        pr_number = data.get("pr_number")
+        if not isinstance(pr_number, int) or isinstance(pr_number, bool):
+            raise ValueError("ledger record has a missing or non-integer 'pr_number'")
+        state = data.get("state")
+        if not isinstance(state, str):
+            raise ValueError("ledger record has a missing or non-string 'state'")
+        State(state)  # refuses an unknown state value
+
         post_raw = data.get("post_merge")
         post = None
         if isinstance(post_raw, dict):
@@ -198,6 +226,8 @@ class LedgerEntry:
             url=str(data.get("pr_url", "")),
             title=str(data.get("pr_title", "")),
             source_branch=str(data.get("source_branch", "")),
+            source_repo=str(data.get("source_repo", "")),
+            source_commits_origin=str(data.get("source_commits_origin", "")),
             dest_branch=str(data.get("dest_branch", "")),
             base_sha=data.get("base_sha"),
             head_sha=data.get("head_sha"),
@@ -263,33 +293,66 @@ class Ledger:
         return self._path
 
     def load(self) -> tuple[list[LedgerEntry], int]:
-        """Read every well-formed record; return them with a skipped-line count.
+        """Read every record, or raise :class:`LedgerError` naming the bad line.
 
-        A single malformed line must not make the ledger unreadable -- that would
-        let one bad write disable the guard permanently, which is a worse failure
-        than the one being guarded against.
+        Fail-closed by design. Three kinds of damage are refused rather than
+        tolerated, because each one would let the gate report a verdict from
+        evidence it could not actually read:
+
+        * **Malformed JSON / a partial (truncated) line** -- the write was
+          interrupted or the file was hand-edited. Either way the missing
+          records are unknown, and "unknown" must not read as "clean".
+        * **Structurally invalid** -- syntactically fine but missing the
+          identifying fields. Accepting one would default it into a phantom
+          record and silently change the verdict set.
+        * **Duplicate-invalid** -- the *same* ``record_id`` appearing twice with
+          *different* content. The ledger is append-only and idempotent, so a
+          repeated id with differing bytes is a contradiction: one of the two is
+          not what was written. (An identical repeat is legitimate and allowed;
+          it is what an idempotent re-append of a superseded record looks like.)
+
+        The second return value is retained for callers and reporting, and is
+        always ``0``: a non-zero count can no longer exist, because a skipped
+        line now raises. Keeping the shape avoids a silent behaviour change at
+        every call site.
         """
         if not self._path.exists():
             return [], 0
         entries: list[LedgerEntry] = []
-        skipped = 0
-        for line in self._path.read_text(encoding="utf-8").splitlines():
+        seen: dict[str, str] = {}
+        for number, line in enumerate(self._path.read_text(encoding="utf-8").splitlines(), 1):
             stripped = line.strip()
             if not stripped:
                 continue
             try:
                 data = json.loads(stripped)
-            except json.JSONDecodeError:
-                skipped += 1
-                continue
+            except json.JSONDecodeError as exc:
+                raise LedgerError(
+                    f"{self._path}:{number}: malformed JSON ({exc.msg}) -- the ledger is "
+                    "evidence and a record that cannot be read cannot be ignored"
+                ) from exc
             if not isinstance(data, dict):
-                skipped += 1
-                continue
+                raise LedgerError(
+                    f"{self._path}:{number}: record is {type(data).__name__}, not a JSON object"
+                )
             try:
-                entries.append(LedgerEntry.from_json(data))
-            except (ValueError, TypeError, KeyError):
-                skipped += 1
-        return entries, skipped
+                entry = LedgerEntry.from_json(data)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise LedgerError(
+                    f"{self._path}:{number}: invalid record ({exc}) -- refusing a "
+                    "wrong-shaped record rather than defaulting it into a phantom verdict"
+                ) from exc
+
+            previous = seen.get(entry.record_id)
+            if previous is not None and previous != stripped:
+                raise LedgerError(
+                    f"{self._path}:{number}: record_id {entry.record_id} appears more than "
+                    "once with different content -- the ledger is append-only and "
+                    "idempotent, so this is a contradiction, not a new verdict"
+                )
+            seen[entry.record_id] = stripped
+            entries.append(entry)
+        return entries, 0
 
     def latest_for_pr(self, pr_number: int, repo: str | None = None) -> LedgerEntry | None:
         """The most recently appended live record for a PR.
@@ -321,8 +384,12 @@ class Ledger:
         recorded. It compares ``record_id``, which is derived from the verdict
         and its shas -- not from how the record was serialised -- so a compact
         and a ``full`` write of the same verdict are the same record.
+
+        A corrupt ledger raises here (via :meth:`load`) instead of being extended.
+        Appending to a file we could not fully read would bury the corruption
+        under a new line and make the damage harder to find, not easier.
         """
-        entries, skipped = self.load()
+        entries, _ = self.load()
         record_id = result.record_id
         same_pr = [e for e in entries if e.pr_number == result.context.number]
         if same_pr and same_pr[-1].record_id == record_id:
@@ -340,10 +407,7 @@ class Ledger:
         )
         payload = json.dumps(entry.to_json(full=full), sort_keys=True, ensure_ascii=False)
         self._append_line(payload)
-        reason = "appended"
-        if skipped:
-            reason = f"appended (note: skipped {skipped} malformed line(s) on read)"
-        return AppendOutcome(appended=True, record_id=record_id, reason=reason)
+        return AppendOutcome(appended=True, record_id=record_id, reason="appended")
 
     def _append_line(self, line: str) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)

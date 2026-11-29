@@ -60,7 +60,28 @@ class Repo:
             self.write(rel.replace("__", "/").replace("_dot_", "."), content)
         self.git("add", "-A")
         self.git("commit", "-m", message)
-        return self.git("rev-parse", "HEAD")
+        sha = self.git("rev-parse", "HEAD")
+        self._sync_origin()
+        return sha
+
+    def _sync_origin(self) -> None:
+        """Mirror the checked-out branch to ``refs/remotes/origin/<branch>``.
+
+        A real clone only knows about a branch through its remote-tracking ref,
+        and the guard deliberately refuses to treat a local branch as evidence.
+        Committing here therefore models a push as well: without this the
+        fixture would be a repository that could never exist in production.
+        """
+        branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
+        if branch and branch != "HEAD":
+            self.git("update-ref", f"refs/remotes/origin/{branch}", "HEAD")
+
+    def push(self, branch: str) -> None:
+        """Publish the current state of ``branch`` as the remote knows it."""
+        self.git("update-ref", f"refs/remotes/origin/{branch}", branch)
+
+    def delete_remote_branch(self, branch: str) -> None:
+        self.git("update-ref", "-d", f"refs/remotes/origin/{branch}")
 
     def sha(self, rev: str = "HEAD") -> str:
         return self.git("rev-parse", rev)
@@ -83,6 +104,7 @@ def repo(tmp_path: Path) -> Repo:
     r.write("README.md", "# r41 fixture\n")
     r.git("add", "-A")
     r.git("commit", "-m", "initial")
+    r.push("main")
     return r
 
 

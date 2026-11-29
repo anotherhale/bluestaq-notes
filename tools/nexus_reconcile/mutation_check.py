@@ -101,8 +101,8 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         name="M10 local branch shadows the remote reading",
         path="tools/nexus_reconcile/reconcile.py",
-        find='for candidate in (f"origin/{branch}", f"refs/remotes/origin/{branch}", branch):',
-        replace="for candidate in (branch,):",
+        find='    return (f"refs/remotes/origin/{branch}", pull_ref)',
+        replace="    return (branch, pull_ref)",
         breaks="a stale local ref fabricating post-merge drift (the PR #4 false alarm)",
     ),
     Mutation(
@@ -133,12 +133,13 @@ MUTATIONS: tuple[Mutation, ...] = (
         name="M14 ledger accepts wrong-shaped records",
         path="tools/nexus_reconcile/ledger.py",
         find=(
-            '        for required in ("record_id", "pr_number", "state"):\n'
-            "            if required not in data:\n"
-            '                raise ValueError(f"ledger record is missing {required!r}")'
+            '        record_id = data.get("record_id")\n'
+            "        if not isinstance(record_id, str) or not record_id:\n"
+            '            raise ValueError("ledger record has a missing, '
+            "non-string or empty 'record_id'\")\n"
         ),
-        replace="        pass",
-        breaks="a corrupt line becoming a phantom open finding",
+        replace='        record_id = str(data.get("record_id", ""))\n',
+        breaks="a wrong-shaped record defaulted into a phantom verdict",
     ),
     Mutation(
         name="M15 a proven loss can be accepted away",
@@ -178,6 +179,85 @@ MUTATIONS: tuple[Mutation, ...] = (
         replace="    return EXIT_UNRECONCILED if still_open else EXIT_OK",
         breaks="a caller unable to tell 'missing' from 'cannot prove'",
     ),
+    Mutation(
+        name="M20 a corrupt ledger line is skipped instead of failing",
+        path="tools/nexus_reconcile/ledger.py",
+        find=(
+            "            except json.JSONDecodeError as exc:\n"
+            "                raise LedgerError(\n"
+            '                    f"{self._path}:{number}: malformed JSON '
+            '({exc.msg}) -- the ledger is "\n'
+            '                    "evidence and a record that cannot be read cannot be ignored"\n'
+            "                ) from exc"
+        ),
+        replace="            except json.JSONDecodeError:\n                continue",
+        breaks="the gate reporting clean from a file it did not fully read",
+    ),
+    Mutation(
+        name="M21 a contradictory duplicate record_id is accepted",
+        path="tools/nexus_reconcile/ledger.py",
+        find="            if previous is not None and previous != stripped:",
+        replace="            if False:",
+        breaks="two different verdicts sharing one id, with the later silently winning",
+    ),
+    Mutation(
+        name="M22 record fields are coerced instead of type-checked",
+        path="tools/nexus_reconcile/ledger.py",
+        find=(
+            '        pr_number = data.get("pr_number")\n'
+            "        if not isinstance(pr_number, int) or isinstance(pr_number, bool):\n"
+            '            raise ValueError("ledger record has a missing or '
+            "non-integer 'pr_number'\")\n"
+        ),
+        replace='        pr_number = int(data.get("pr_number", 0))\n',
+        breaks="a corrupt record coerced into a plausible phantom verdict",
+    ),
+    Mutation(
+        name="M23 fork PR resolved through the base repo's origin ref",
+        path="tools/nexus_reconcile/reconcile.py",
+        find=(
+            "    if context.is_fork:\n"
+            '        fork_owner = context.source_repo.split("/", 1)[0]\n'
+            '        return (f"refs/remotes/{fork_owner}/{branch}", pull_ref)\n'
+        ),
+        replace="",
+        breaks="a fork PR resolving against an unrelated base-repo branch",
+    ),
+    Mutation(
+        name="M24 a local branch accepted as remote evidence",
+        path="tools/nexus_reconcile/reconcile.py",
+        find='    return (f"refs/remotes/origin/{branch}", pull_ref)',
+        replace='    return (f"refs/remotes/origin/{branch}", pull_ref, branch)',
+        breaks="a stale local branch inventing drift, or vouching for an unread branch",
+    ),
+    Mutation(
+        name="M28 the pull ref is preferred over the live same-repo branch",
+        path="tools/nexus_reconcile/reconcile.py",
+        find='    return (f"refs/remotes/origin/{branch}", pull_ref)',
+        replace='    return (pull_ref, f"refs/remotes/origin/{branch}")',
+        breaks="a stale public pull ref masking real post-merge drift (a false clean)",
+    ),
+    Mutation(
+        name="M25 a derived commit list is claimed as merge-time evidence",
+        path="tools/nexus_reconcile/cli.py",
+        find="        origin = EVIDENCE_DERIVED\n",
+        replace="        origin = EVIDENCE_CAPTURED\n",
+        breaks="fabricated provenance: a list rebuilt later reported as captured",
+    ),
+    Mutation(
+        name="M26 the summary stops distinguishing derived from captured",
+        path="tools/nexus_reconcile/report.py",
+        find="        elif origin == EVIDENCE_DERIVED:",
+        replace="        elif False:",
+        breaks="a derived list silently reading as merge-time evidence in the summary",
+    ),
+    Mutation(
+        name="M27 an operator-supplied list is promoted to captured evidence",
+        path="tools/nexus_reconcile/cli.py",
+        find='        origin = ""\n',
+        replace="        origin = EVIDENCE_CAPTURED\n",
+        breaks="a hand-typed commit list claimed as a merge-time capture",
+    ),
 )
 
 
@@ -191,6 +271,17 @@ def _run_suite() -> tuple[bool, str]:
     )
     last = [line for line in result.stdout.strip().splitlines() if line.strip()]
     return result.returncode == 0, (last[-1] if last else "no output")
+
+
+def _is_hollow_kill(summary: str) -> bool:
+    """A run that never started proves nothing about the guard.
+
+    A mutation that breaks the *syntax* makes pytest fail during collection, so
+    the suite "fails" without executing a single assertion. That is not the test
+    catching the defect -- it is the harness breaking the file -- and counting it
+    as a kill would let a real survivor hide behind a typo.
+    """
+    return "error" in summary.lower() and "failed" not in summary.lower()
 
 
 def main() -> int:
@@ -213,6 +304,12 @@ def main() -> int:
 
         if green:
             print(f"  {mutation.name}: SURVIVED -- {mutation.breaks}")
+            survivors.append(mutation.name)
+        elif _is_hollow_kill(summary):
+            print(
+                f"  {mutation.name}: HOLLOW KILL -- the suite failed before running "
+                f"any test ({summary}); the mutation is malformed, not caught"
+            )
             survivors.append(mutation.name)
         else:
             print(f"  {mutation.name}: killed ({summary})")

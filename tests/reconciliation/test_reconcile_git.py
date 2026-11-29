@@ -428,6 +428,7 @@ def test_merge_conflict_resolution_is_not_falsely_failed(repo: Repo) -> None:
 def test_empty_pr_is_reconciled(repo: Repo) -> None:
     """Scenario 5: a PR with no path changes has nothing to strand."""
     repo.git("checkout", "-b", "feature")
+    repo.push("feature")
     head = repo.sha()
 
     ctx = _ctx(repo, base_sha=repo.sha("main"), head_sha=head, source_commits=())
@@ -610,6 +611,9 @@ def test_deleted_source_branch_is_indeterminate_not_success(repo: Repo) -> None:
     # later audit that still has the recorded shas.
     repo.git("tag", "keep-feature", "feature")
     repo.git("branch", "-D", "feature")
+    # A branch deleted on the remote disappears from the tracking refs too; the
+    # recorded shas stay readable because the tag keeps the objects reachable.
+    repo.delete_remote_branch("feature")
 
     ctx = _ctx(
         repo,
@@ -782,3 +786,216 @@ def test_pr5_incident_shape_is_detected(repo: Repo) -> None:
     assert result.state is State.UNRECONCILED
     flagged = {c.sha for c in result.undelivered_post_merge}
     assert flagged == set(stranded)
+
+
+def test_fork_pr_reads_the_branch_through_the_pull_ref(repo: Repo) -> None:
+    """A fork PR's branch is not under ``origin``; the pull ref is the reading.
+
+    GitHub fetches a fork PR's head into ``refs/remotes/pull/<n>/head`` in the
+    *base* clone and never creates ``origin/<branch>`` for it. Resolving only
+    ``origin/<branch>`` would report the branch as deleted, turning a normal fork
+    PR into a permanent INDETERMINATE.
+    """
+    repo.checkout("feature", create=True)
+    repo.commit("add redaction", src__redaction_dot_py="X = 1\n")
+    feature_head = repo.sha()
+    base = repo.sha("main")
+    repo.checkout("main")
+    repo.git("merge", "--no-ff", "-m", "Merge fork PR (#2)", "feature")
+    merge_sha = repo.sha()
+
+    # Model the fork: the branch is *not* origin/feature, only the pull ref.
+    repo.git("update-ref", "refs/remotes/pull/2/head", feature_head)
+    repo.delete_remote_branch("feature")
+    repo.git("branch", "-D", "feature")
+
+    ctx = _ctx(
+        repo,
+        number=2,
+        base_sha=base,
+        head_sha=feature_head,
+        merge_sha=merge_sha,
+        source_commits=(feature_head,),
+        source_repo="someone-else/bluestaq-notes",
+    )
+    result = _run(repo, ctx)
+
+    assert ctx.is_fork is True
+    assert result.state is State.RECONCILED
+    assert result.post_merge is not None
+    assert result.post_merge.current_head == feature_head
+    assert result.post_merge.advanced is False
+
+
+def test_fork_pr_advanced_after_merge_is_detected(repo: Repo) -> None:
+    """Drift on a fork branch must still be caught, via the pull ref."""
+    repo.checkout("feature", create=True)
+    repo.commit("add redaction", src__redaction_dot_py="X = 1\n")
+    feature_head = repo.sha()
+    base = repo.sha("main")
+    repo.checkout("main")
+    repo.git("merge", "--no-ff", "-m", "Merge fork PR (#2)", "feature")
+    merge_sha = repo.sha()
+
+    # A later commit lands on the fork branch after the merge.
+    repo.checkout("feature")
+    repo.commit("security fix pushed after merge", src__other_dot_py="Y = 2\n")
+    advanced = repo.sha()
+    repo.git("update-ref", "refs/remotes/pull/2/head", advanced)
+    repo.delete_remote_branch("feature")
+
+    ctx = _ctx(
+        repo,
+        number=2,
+        base_sha=base,
+        head_sha=feature_head,
+        merge_sha=merge_sha,
+        source_commits=(feature_head,),
+        source_repo="someone-else/bluestaq-notes",
+    )
+    result = _run(repo, ctx)
+
+    assert result.state is State.UNRECONCILED
+    assert [c.paths for c in result.undelivered_post_merge] == [("src/other.py",)]
+
+
+def test_same_repo_pr_prefers_the_live_branch_over_the_pull_ref(repo: Repo) -> None:
+    """A stale public pull ref must not mask drift on a same-repo branch.
+
+    ``refs/pull/<n>/head`` is public and may stop advancing once the PR closes,
+    while ``origin/<branch>`` is the actual branch. Reading the pull ref first
+    would report "no drift" for a branch that was pushed to after the merge --
+    a false clean, which is worse than an error.
+    """
+    repo.checkout("feature", create=True)
+    repo.commit("add redaction", src__redaction_dot_py="X = 1\n")
+    feature_head = repo.sha()
+    base = repo.sha("main")
+    repo.checkout("main")
+    repo.git("merge", "--no-ff", "-m", "Merge feature (#1)", "feature")
+    merge_sha = repo.sha()
+
+    # The branch moves on; the pull ref stays where it was at merge time.
+    repo.checkout("feature")
+    repo.commit("security fix pushed after merge", src__other_dot_py="Y = 2\n")
+    repo.checkout("main")
+    repo.git("update-ref", "refs/remotes/pull/1/head", feature_head)
+
+    ctx = _ctx(
+        repo,
+        number=1,
+        base_sha=base,
+        head_sha=feature_head,
+        merge_sha=merge_sha,
+        source_commits=(feature_head,),
+    )
+    result = _run(repo, ctx)
+
+    assert ctx.is_fork is False
+    assert result.state is State.UNRECONCILED
+    assert [c.paths for c in result.undelivered_post_merge] == [("src/other.py",)]
+
+
+def test_a_fork_never_reads_a_same_named_branch_in_the_base_repo(repo: Repo) -> None:
+    """``origin/<branch>`` for a fork belongs to this repository, not the fork.
+
+    If the base repo happens to have a branch of the same name, reading it would
+    prove the wrong thing about the fork's branch -- and could vouch for a fork
+    branch that was never fetched. It is not a candidate at all.
+    """
+    repo.checkout("feature", create=True)
+    repo.commit("add redaction", src__redaction_dot_py="X = 1\n")
+    repo.checkout("main")
+    repo.git("merge", "--no-ff", "-m", "Merge fork PR (#2)", "feature")
+    merge_sha = repo.sha()
+    base = repo.sha("main")
+    # An unrelated `origin/feature` in the base repo, at the merge head.
+    unrelated = repo.sha("main")
+    repo.git("update-ref", "refs/remotes/origin/feature", unrelated)
+    repo.git("branch", "-D", "feature")
+
+    ctx = _ctx(
+        repo,
+        number=2,
+        base_sha=base,
+        head_sha=repo.sha("main"),
+        merge_sha=merge_sha,
+        source_commits=(),
+        source_repo="someone-else/bluestaq-notes",
+    )
+    result = _run(repo, ctx)
+
+    # origin/feature resolves, but for a fork it must not be used as evidence:
+    # with no fork ref and no pull ref the branch is unreadable, not "clean".
+    assert result.state is State.INDETERMINATE
+    assert result.post_merge is not None
+    assert result.post_merge.current_head is None
+
+
+def test_fork_with_no_readable_ref_names_the_fork_not_origin(repo: Repo) -> None:
+    """The diagnostic must point at what was actually looked for.
+
+    Telling an operator "origin/feature is deleted" when the branch lives in a
+    fork sends them to the wrong repository.
+    """
+    repo.checkout("feature", create=True)
+    repo.commit("add redaction", src__redaction_dot_py="X = 1\n")
+    feature_head = repo.sha()
+    base = repo.sha("main")
+    repo.checkout("main")
+    repo.git("merge", "--no-ff", "-m", "Merge fork PR (#2)", "feature")
+    merge_sha = repo.sha()
+    repo.git("tag", "keep-fork", "feature")
+    repo.git("branch", "-D", "feature")
+    repo.delete_remote_branch("feature")
+
+    ctx = _ctx(
+        repo,
+        number=2,
+        base_sha=base,
+        head_sha=feature_head,
+        merge_sha=merge_sha,
+        source_commits=(feature_head,),
+        source_repo="someone-else/bluestaq-notes",
+    )
+    result = _run(repo, ctx)
+
+    assert result.state is State.INDETERMINATE
+    assert result.post_merge is not None
+    assert "someone-else/bluestaq-notes" in result.post_merge.detail
+    assert "origin/feature" not in result.post_merge.detail
+
+
+def test_a_local_branch_alone_is_never_accepted_as_branch_evidence(repo: Repo) -> None:
+    """A local ref is not evidence, even when it is the only ref present.
+
+    The guard's own incident was a leftover local branch inventing drift. The
+    inverse is just as bad: a local branch that happens to match the recorded
+    head would *vouch* for a remote branch nobody verified. Neither is allowed,
+    so an unresolvable remote is INDETERMINATE regardless of local state.
+    """
+    repo.checkout("feature", create=True)
+    repo.commit("add redaction", src__redaction_dot_py="X = 1\n")
+    feature_head = repo.sha()
+    base = repo.sha("main")
+    repo.checkout("main")
+    repo.git("merge", "--no-ff", "-m", "Merge feature (#1)", "feature")
+    merge_sha = repo.sha()
+    # Local branch still exists and matches the recorded head exactly.
+    assert repo.sha("feature") == feature_head
+    # But the remote's copy is gone, as after a ``fetch --prune`` of a branch
+    # deleted on the server. The local ref must not stand in for it.
+    repo.delete_remote_branch("feature")
+
+    ctx = _ctx(
+        repo,
+        base_sha=base,
+        head_sha=feature_head,
+        merge_sha=merge_sha,
+        source_commits=(feature_head,),
+    )
+    result = _run(repo, ctx)
+
+    assert result.state is State.INDETERMINATE
+    assert result.post_merge is not None
+    assert result.post_merge.current_head is None

@@ -11,8 +11,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from nexus_reconcile import (
     Ledger,
+    LedgerError,
     PRContext,
     ReconciliationResult,
     State,
@@ -55,7 +58,7 @@ def test_append_then_reload_round_trips(tmp_path: Path) -> None:
     assert outcome.appended is True
 
     entries, skipped = ledger.load()
-    assert skipped == 0
+    assert skipped == 0  # always 0: an unreadable record raises instead of being skipped
     assert len(entries) == 1
     restored = entries[0]
     assert restored.state is State.RECONCILED
@@ -110,30 +113,144 @@ def test_unresolved_does_not_age_out(tmp_path: Path) -> None:
     assert unresolved == {5}
 
 
-def test_malformed_line_is_skipped_not_fatal(tmp_path: Path) -> None:
-    """One corrupt line must not blind the guard to every other record."""
+def test_malformed_json_fails_closed(tmp_path: Path) -> None:
+    """A corrupt line is a hard error, not a line to skip.
+
+    Skipping would let the gate report a clean verdict from a file it could not
+    fully read. The ledger is evidence, so unreadable evidence fails the gate.
+    """
     path = tmp_path / "ledger.jsonl"
     ledger = Ledger(path)
     ledger.append(_result(number=1))
-
     with path.open("a", encoding="utf-8") as handle:
         handle.write("{not json at all\n")
-        handle.write(json.dumps({"unexpected": "shape"}) + "\n")
-    ledger.append(_result(number=2, merge_sha="1" * 40))
 
-    entries, skipped = ledger.load()
-    assert skipped == 2
-    assert {e.pr_number for e in entries} == {1, 2}
+    with pytest.raises(LedgerError) as excinfo:
+        ledger.load()
+    assert ":2:" in str(excinfo.value)
+    assert "malformed JSON" in str(excinfo.value)
 
 
-def test_append_after_corruption_is_recorded(tmp_path: Path) -> None:
-    """Appending must succeed even when earlier lines are unreadable."""
+def test_partial_truncated_record_fails_closed(tmp_path: Path) -> None:
+    """An interrupted write leaves a partial line; that must not read as clean."""
+    path = tmp_path / "ledger.jsonl"
+    ledger = Ledger(path)
+    ledger.append(_result(number=1))
+    # Simulate a write cut off mid-record: valid JSON prefix, no closing brace.
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"record_id": "abc", "pr_number": 2, "state": "RECONCILED"')
+
+    with pytest.raises(LedgerError, match="malformed JSON"):
+        ledger.load()
+
+
+def test_structurally_invalid_record_fails_closed(tmp_path: Path) -> None:
+    """Syntactically valid but wrong-shaped records are refused, not defaulted."""
+    path = tmp_path / "ledger.jsonl"
+    path.write_text(json.dumps({"unexpected": "shape"}) + "\n", encoding="utf-8")
+
+    with pytest.raises(LedgerError, match="invalid record"):
+        Ledger(path).load()
+
+
+@pytest.mark.parametrize("missing", ["record_id", "pr_number", "state"])
+def test_record_missing_a_required_field_fails_closed(tmp_path: Path, missing: str) -> None:
+    """A record lacking an identifying field cannot be judged, so it is refused."""
+    record = {"record_id": "abc123", "pr_number": 1, "state": "RECONCILED"}
+    del record[missing]
+    path = tmp_path / "ledger.jsonl"
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    with pytest.raises(LedgerError, match="invalid record"):
+        Ledger(path).load()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("pr_number", "7"),  # string where an int is required
+        ("pr_number", 7.5),  # float
+        ("record_id", ""),  # empty
+        ("record_id", 123),  # not a string
+        ("state", "NOT_A_STATE"),  # unknown enum member
+        ("state", 5),  # not a string
+    ],
+)
+def test_field_type_violations_fail_closed(tmp_path: Path, field: str, value: object) -> None:
+    """Coercing a corrupt record into a plausible one is how a phantom verdict appears."""
+    record = {"record_id": "abc123", "pr_number": 1, "state": "RECONCILED", field: value}
+    path = tmp_path / "ledger.jsonl"
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    with pytest.raises(LedgerError, match="invalid record"):
+        Ledger(path).load()
+
+
+def test_valid_records_after_corruption_are_still_reported(tmp_path: Path) -> None:
+    """The error names the bad line; it does not hide that later records exist.
+
+    Fail-closed means refuse the whole read, but the message must still point at
+    the damage precisely enough to repair it without guessing.
+    """
+    path = tmp_path / "ledger.jsonl"
+    ledger = Ledger(path)
+    ledger.append(_result(number=1))
+    good_tail = path.read_text(encoding="utf-8").strip()
+    # A second, valid record after the corruption, written directly so this test
+    # is about *reading* a damaged file rather than about append's refusal.
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write("garbage\n")
+        handle.write(good_tail.replace('"pr_number": 1', '"pr_number": 2') + "\n")
+
+    with pytest.raises(LedgerError) as excinfo:
+        ledger.load()
+    # The reported line number is the corrupt one (2), and all three lines are
+    # present on disk: nothing was repaired or discarded.
+    assert ":2:" in str(excinfo.value)
+    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 3
+
+
+def test_duplicate_record_id_with_different_content_fails_closed(tmp_path: Path) -> None:
+    """An append-only ledger cannot hold two different records with one id."""
+    path = tmp_path / "ledger.jsonl"
+    ledger = Ledger(path)
+    ledger.append(_result(number=1))
+    original = path.read_text(encoding="utf-8").strip()
+
+    # Same record_id, different state: a contradiction, not a new verdict.
+    tampered = json.loads(original)
+    tampered["state"] = State.UNRECONCILED.value
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(tampered) + "\n")
+
+    with pytest.raises(LedgerError, match="more than once with different content"):
+        ledger.load()
+
+
+def test_identical_duplicate_record_id_is_tolerated(tmp_path: Path) -> None:
+    """An exact repeat is what an idempotent re-append of a superseded record looks like."""
+    path = tmp_path / "ledger.jsonl"
+    ledger = Ledger(path)
+    ledger.append(_result(number=1))
+    line = path.read_text(encoding="utf-8").strip()
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+    entries, _ = ledger.load()
+    assert len(entries) == 2
+
+
+def test_append_refuses_to_extend_a_corrupt_ledger(tmp_path: Path) -> None:
+    """Appending to a file we could not read would bury the damage under a new line."""
     path = tmp_path / "ledger.jsonl"
     path.write_text("garbage\n", encoding="utf-8")
     ledger = Ledger(path)
-    outcome = ledger.append(_result())
-    assert outcome.appended is True
-    assert "skipped" in outcome.reason
+
+    with pytest.raises(LedgerError):
+        ledger.append(_result())
+    # The corrupt file is left exactly as found: no repair, no truncation.
+    assert path.read_text(encoding="utf-8") == "garbage\n"
 
 
 def test_missing_ledger_reads_as_empty(tmp_path: Path) -> None:

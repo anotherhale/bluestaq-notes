@@ -11,7 +11,7 @@ output says exactly which evidence was missing -- because the usual cause
 from __future__ import annotations
 
 from .ledger import LedgerEntry
-from .model import Outcome, ReconciliationResult, State
+from .model import EVIDENCE_CAPTURED, EVIDENCE_DERIVED, Outcome, ReconciliationResult, State
 
 _ICON = {
     State.RECONCILED: "PASS",
@@ -83,10 +83,23 @@ def render_markdown(result: ReconciliationResult, *, action: str = "") -> str:
 
     if result.source_commit_states:
         non_ancestor = [c for c in result.source_commit_states if not c.ancestor]
+        origin = result.context.source_commits_origin
         out.append("### Source commits")
         out.append("")
+        if origin == EVIDENCE_CAPTURED:
+            provenance = (
+                "captured from the merge event, so this is the branch as it was at merge time"
+            )
+        elif origin == EVIDENCE_DERIVED:
+            provenance = (
+                "**derived from the current clone, not captured at merge time** -- this "
+                "describes the branch as it stands now and is weaker evidence"
+            )
+        else:
+            provenance = "origin not recorded (written by an older guard version)"
+        out.append(f"- Provenance: {provenance}")
         out.append(
-            f"- Captured at merge time: **{len(result.source_commit_states)}**; "
+            f"- Commits considered: **{len(result.source_commit_states)}**; "
             f"not ancestors of the destination: **{len(non_ancestor)}** "
             "(expected for squash and rebase merges)"
         )

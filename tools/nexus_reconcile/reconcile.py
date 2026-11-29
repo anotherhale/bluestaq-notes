@@ -209,19 +209,44 @@ def _reconcile_source_commits(
     return tuple(states)
 
 
-def _resolve_source_branch(git: GitInspector, branch: str) -> str | None:
-    """Resolve a source branch, preferring the remote's copy.
+def _candidate_refs(context: PRContext) -> tuple[str, ...]:
+    """Where the source branch's *remote* copy can be found, most specific first.
 
-    A local branch of the same name is not evidence about the remote. In this
-    repository's own audit, a leftover local ``feat/rich-demo-data`` pointed at
-    an unrelated checkpoint commit while the remote branch still pointed at its
-    merge head, so reading the local ref invented three "post-merge commits"
-    that did not exist. The remote tracking ref is the only reading that
-    describes what the merged branch actually did.
+    Only remote refs are candidates. A local branch is never evidence about what
+    a merged branch did: this repository's own audit had a leftover local
+    ``feat/rich-demo-data`` pointing at an unrelated checkpoint while the remote
+    branch still pointed at its merge head, and reading the local ref invented
+    three post-merge commits that did not exist.
+
+    Ordering matters, and it is not the same for the two cases:
+
+    * **Same-repo** -- ``refs/remotes/origin/<branch>`` is the live branch and is
+      read first, because detecting a post-merge push is the point. The pull ref
+      is only a fallback, since GitHub may not advance it after the merge, and a
+      stale reading here would silently report "no drift".
+    * **Fork** -- the branch is not in the base repository at all, so
+      ``origin/<branch>`` is never consulted; a same-named branch there belongs
+      to someone else and would be read as if it were the contributor's. GitHub
+      mirrors the PR head into ``refs/remotes/pull/<n>/head`` in the base clone,
+      and that is the fallback when the fork is not configured as a remote.
     """
+    branch = context.source_branch
     if not branch:
-        return None
-    for candidate in (f"origin/{branch}", f"refs/remotes/origin/{branch}", branch):
+        return ()
+    pull_ref = f"refs/remotes/pull/{context.number}/head"
+    if context.is_fork:
+        fork_owner = context.source_repo.split("/", 1)[0]
+        return (f"refs/remotes/{fork_owner}/{branch}", pull_ref)
+    return (f"refs/remotes/origin/{branch}", pull_ref)
+
+
+def _resolve_source_branch(git: GitInspector, context: PRContext) -> str | None:
+    """Resolve the source branch to a commit, or ``None`` when unreadable.
+
+    ``None`` is not "no drift": the caller turns it into INDETERMINATE, because a
+    branch that cannot be read is exactly where stranded work hides.
+    """
+    for candidate in _candidate_refs(context):
         resolved = git.resolve(candidate)
         if resolved is not None:
             return resolved
@@ -278,7 +303,7 @@ def _post_merge_status(
     individually would report two phantom losses for every real one.
     """
     recorded = context.head_sha
-    current = _resolve_source_branch(git, context.source_branch)
+    current = _resolve_source_branch(git, context)
 
     if recorded is None:
         return PostMergeStatus(
@@ -288,12 +313,17 @@ def _post_merge_status(
             detail="no recorded merge head; branch advancement cannot be judged",
         )
     if current is None:
+        where = (
+            f"the fork {context.source_repo}"
+            if context.is_fork
+            else f"origin/{context.source_branch}"
+        )
         return PostMergeStatus(
             advanced=False,
             recorded_head=recorded,
             current_head=None,
-            detail="source branch is absent (deleted or renamed); post-merge drift "
-            "cannot be judged from the branch",
+            detail=f"source branch is unreadable at {where} (deleted, renamed, or never "
+            "fetched); post-merge drift cannot be judged from the branch",
         )
     if current == recorded:
         return PostMergeStatus(

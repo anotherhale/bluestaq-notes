@@ -29,6 +29,14 @@ from enum import StrEnum
 
 GUARD_VERSION = "nexus-reconcile/1.0.0"
 
+# Provenance of the source-commit list. The distinction is the whole point of
+# requirement 7.1: evidence captured from the merge event describes the branch
+# as it was *then*, while a list rebuilt from a clone later describes it as it is
+# *now*. Reporting the second as the first is a fabricated claim, and it is
+# exactly how a reconstructed list would silently become "merge-time evidence".
+EVIDENCE_CAPTURED = "captured"
+EVIDENCE_DERIVED = "derived"
+
 ZERO_SHA = "0" * 40
 
 
@@ -155,6 +163,24 @@ class PRContext:
     merged_at: str | None = None
     source_commits: tuple[str, ...] = ()
     dest_tip: str | None = None
+    # ``owner/name`` of the repository the source branch lives in. Empty means
+    # "same repository as ``repo``", which is the ordinary case. A fork PR keeps
+    # its branch in a different repository, so a base-repo ref cannot describe
+    # it and the drift evidence has to be fetched from the fork. Recorded rather
+    # than inferred: guessing "same repo" for a fork would read a missing branch
+    # as a deleted one.
+    source_repo: str = ""
+    # Where ``source_commits`` came from. ``EVIDENCE_CAPTURED`` means the list was
+    # supplied by the merge event, so it is what the branch held *at merge time*.
+    # ``EVIDENCE_DERIVED`` means it was reconstructed later from a clone, so it
+    # describes the branch as it is *now* -- which is a weaker claim and must not
+    # be reported as merge-time evidence. Empty means unknown (old records).
+    source_commits_origin: str = ""
+
+    @property
+    def is_fork(self) -> bool:
+        """Whether the source branch lives outside the destination repository."""
+        return bool(self.source_repo) and self.source_repo != self.repo
 
     @property
     def missing_metadata(self) -> tuple[str, ...]:

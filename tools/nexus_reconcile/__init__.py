@@ -34,7 +34,7 @@ from .acceptance import (
     load_acceptances,
 )
 from .gitinspect import GitError, GitInspector, SubprocessGit, parse_raw_diff
-from .ledger import DEFAULT_LEDGER_PATH, Ledger, LedgerEntry
+from .ledger import DEFAULT_LEDGER_PATH, Ledger, LedgerEntry, LedgerError
 from .model import (
     GUARD_VERSION,
     ChangeKind,
@@ -63,6 +63,7 @@ __all__ = [
     "GitInspector",
     "Ledger",
     "LedgerEntry",
+    "LedgerError",
     "Outcome",
     "PRContext",
     "PathChange",

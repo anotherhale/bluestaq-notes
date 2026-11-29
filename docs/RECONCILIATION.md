@@ -105,6 +105,63 @@ Both are `contents: read` with no secrets and no `${{ }}` interpolation of
 event-derived values into `run:` blocks. They upload evidence as an artifact and
 never push: the tracked ledger is updated by a reviewed commit.
 
+### Concurrency: serialise, never cancel
+
+Each workflow declares a `concurrency` group with `cancel-in-progress: false`.
+The merge workflow is keyed per PR, so a retried reconciliation waits for the
+running one rather than racing it.
+
+The choice matters. `cancel-in-progress: true` also gives single-writer
+behaviour, but it does so by **killing the attempt that is holding the
+evidence** — the run that read the branch and was part-way through writing the
+ledger and uploading the artifact. A guard whose own execution can be cancelled
+is a guard that can lose the finding it just made, with no error to notice.
+Waiting costs a minute; cancelling costs the record. `tests/reconciliation/test_workflow_invariants.py`
+pins this, along with the read-only permissions, the `always()` artifact upload,
+the absence of `${{ }}` in `run:` blocks, and the base-ref checkout.
+
+## Durability of the evidence
+
+Two layers, deliberately separated by privilege:
+
+| Layer | Written by | Survives | Rewritable |
+| --- | --- | --- | --- |
+| Run artifact (`r41-reconciliation-<pr>`) | the workflow, `contents: read` | 90 days | no |
+| `docs/NEXUS/reconciliation-ledger.jsonl` | a reviewed commit | forever | only by review |
+
+The artifact is the immediate, tamper-resistant copy: CI cannot rewrite it, and
+it is uploaded even when the run fails, so a crash still leaves a trace. The
+tracked ledger is the durable one, and it is updated by a human-reviewed commit
+rather than by CI — a workflow able to push could also rewrite the evidence it
+exists to attest.
+
+The gap this leaves is real and intentional: between a merge and the commit that
+records it, the tracked ledger lags the artifact. The audit workflow closes the
+gap in the other direction — it re-derives verdicts from `main` and the ledger on
+a schedule, so a finding is not lost because the follow-up commit was forgotten.
+The artifact is the tie-breaker when the two disagree, because it was written at
+the moment the evidence was read.
+
+## Evidence provenance
+
+A verdict can be correct while the *claim about its evidence* is false. The guard
+therefore records where the source-commit list came from:
+
+- `captured` — written by the merge event, so it describes the branch as it was
+  at merge time. This is what the workflow now does: it runs `git rev-list` at
+  merge time and stores the list in the payload.
+- `derived` — rebuilt from a clone later, for a hand-run audit or an old PR.
+  It describes the branch as it is *now*, which is weaker: the branch may have
+  been force-pushed or rebased since.
+- empty — the origin cannot be established. The summary says "origin not
+  recorded" rather than assuming either. This covers an older record that
+  predates the field, **and a list passed by hand on `--source-commit`**: the
+  CLI cannot tell a human assertion from an event capture, so it does not
+  promote the assertion to `captured`.
+
+The verdict is unaffected. Only the honesty of the provenance line changes, and
+the summary never describes a derived list as merge-time evidence.
+
 ## Operator commands
 
 ```bash
@@ -132,12 +189,35 @@ function of the recorded shas, so a verdict can be re-derived on demand with
 
 ## Proving the guard still guards
 
-`tools/nexus_reconcile/mutation_check.py` breaks the guard in 19 specific ways —
+`tools/nexus_reconcile/mutation_check.py` breaks the guard in 27 specific ways —
 accepting a proven loss, tolerating a missing base, trusting a corrupt ledger,
-reporting intermediate commits as losses, and so on — and requires the test suite
-to fail for each. All 19 must be killed. A guard that passes its own tests while
-being broken is the defect this file exists to prevent:
+reporting intermediate commits as losses, treating a local branch as remote
+evidence, claiming a derived commit list as merge-time evidence, and so on — and
+requires the test suite to fail for each. All 27 must be killed. A guard that
+passes its own tests while being broken is the defect this file exists to
+prevent:
 
 ```bash
 .venv/bin/python tools/nexus_reconcile/mutation_check.py
 ```
+
+## Recommended branch protection
+
+The guard is only as good as the gate that consults it. Recommended settings for
+`main` (owner action; this repository does not configure protection from code):
+
+1. **Require the `R41 Merge Reconciliation` check to pass.** It fails the build
+   on `UNRECONCILED` and on `INDETERMINATE`, so a stranded merge cannot land
+   behind a green build.
+2. **Require the `status --fail-on-unresolved` gate**, which is what reads the
+   tracked ledger and the reviewed acceptances.
+3. **Do not enable "Require branches to be up to date before merging" together
+   with auto-merge without re-checking the reconciliation job.** The guard reads
+   `main` at run time; a force-update invalidates a run that already completed.
+4. **Keep `pull_request` (not `pull_request_target`) as the trigger.** Switching
+   would run repository code with write context.
+5. **Do not require an approval from the PR author's own account** — GitHub
+   refuses self-approval, so a one-collaborator repository would deadlock.
+
+Item 3 is the one that bites: it is a correctness property of *when* the guard
+runs, not of the guard itself, and no test in this repository can observe it.
