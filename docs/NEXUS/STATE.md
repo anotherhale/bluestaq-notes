@@ -7,13 +7,15 @@ truth; this file records intent and reconciliation.
 
 | Field | Value |
 | --- | --- |
-| Project phase | **NEX-101** (run 103): the operator-authorization boundary is now *structurally* pinned, not documented. `OperatorGate.authorize` is the single enforcement point in front of every platform-wide operational view (14 use cases, 6 modules); `ops.py`/`policies.py` carry only `PrincipalDep` and `RateLimitDep`, which *any* authenticated user satisfies, so the gate was the whole control and nothing held it. `tests/architecture/test_operator_gate_boundaries.py` derives four invariants from the source: gate-before-any-read ordering, every operator container field resolves to a gated use case, every operator route reaches a gated use case, and `KNOWN_OPERATOR_OPERATIONS` and the enforced operations agree in **both** directions. **VERIFIED at product `ff8b6e63`** — CI `completed/success` on both runs (`46163954848` push, `46163960436` pull_request), read per job and per step: Backend 12/12, Frontend 11/11, zero failed, zero skipped. The verdict is on the product commit itself, not a later docs-only head. Local gates on the same tree: 1901 passed / 4 skipped. Prior: **NEX-100** (run 100): every API route *provably* authenticates — `tests/architecture/test_route_authentication.py`, 81 routes, 9 routers, 4 documented exemptions. **VERIFIED** at `9afd120` (CI `46160917496`/`46160922284`). Prior: **NEX-099b**: the tenant-access seam pinned structurally by `tests/architecture/test_identity_paths.py`, which *discovers* providers instead of naming them. **VERIFIED** at `bdc0308`. **NEX-099**: the demo identity provider was an uncounted fifth path; routed through `ensure_tenant_access` at `20bd267`. Phase 2 **complete**. Phase 5: **NEX-001…NEX-046 VERIFIED**. Phase 3 (governance): NEX-047…**NEX-101 VERIFIED**. Prior: **NEX-098** (product `f4a2845`) bounded and paged the organization roster. |
-| Branch | `feature/agentic-enterprise-platform` |
+| Project phase | **NEX-106** (run 108, post-merge reconciliation): four security slices that were committed to `feature/agentic-enterprise-platform` **after** PR #5 was squash-merged at `14b2a67` never reached `main` — `main` carried the governance platform but not the hardening that followed it. They are re-landed on `main`. **The identifier NEX-101 is collided:** it names both the operator-gate guard (run 103, `ff8b6e63`, in `main`) and the legacy-policy migration repair (PR #8, `7fa47d2`, in `main`). The migration repair is renumbered **NEX-106**; the operator gate keeps NEX-101, unchanged. Prior: **NEX-101** (run 103): the operator-authorization boundary is now *structurally* pinned, not documented. `OperatorGate.authorize` is the single enforcement point in front of every platform-wide operational view (14 use cases, 6 modules); `ops.py`/`policies.py` carry only `PrincipalDep` and `RateLimitDep`, which *any* authenticated user satisfies, so the gate was the whole control and nothing held it. `tests/architecture/test_operator_gate_boundaries.py` derives four invariants from the source: gate-before-any-read ordering, every operator container field resolves to a gated use case, every operator route reaches a gated use case, and `KNOWN_OPERATOR_OPERATIONS` and the enforced operations agree in **both** directions. **VERIFIED at product `ff8b6e63`** — CI `completed/success` on both runs (`46163954848` push, `46163960436` pull_request), read per job and per step: Backend 12/12, Frontend 11/11, zero failed, zero skipped. The verdict is on the product commit itself, not a later docs-only head. Local gates on the same tree: 1901 passed / 4 skipped. Prior: **NEX-100** (run 100): every API route *provably* authenticates — `tests/architecture/test_route_authentication.py`, 81 routes, 9 routers, 4 documented exemptions. **VERIFIED** at `9afd120` (CI `46160917496`/`46160922284`). Prior: **NEX-099b**: the tenant-access seam pinned structurally by `tests/architecture/test_identity_paths.py`, which *discovers* providers instead of naming them. **VERIFIED** at `bdc0308`. **NEX-099**: the demo identity provider was an uncounted fifth path; routed through `ensure_tenant_access` at `20bd267`. Phase 2 **complete**. Phase 5: **NEX-001…NEX-046 VERIFIED**. Phase 3 (governance): NEX-047…**NEX-101 VERIFIED**. Prior: **NEX-098** (product `f4a2845`) bounded and paged the organization roster. |
+| Branch | `main` is the integration branch and, since the owner's squash of PR #5 and the merge of PR #8, the only branch that receives product commits. `feature/agentic-enterprise-platform` is **ahead of `main` by 253 commits but behind by 6** — it is not a superset. Treat it as a historical record, not a delivery target. |
 | Starting commit (run 100) | `36da4b7` — live remote head resolved with `git ls-remote`. This clone's fetch refspec maps only `refs/heads/main`, so `origin/feature/...` is a stale snapshot. |
 | Head commit (measured) | The live head moves with every state-record commit, so a SHA written here is stale by construction — resolve it with `git ls-remote`. Fixed and citable: the **product** commit for NEX-101 is `ff8b6e63` (`tests/architecture/test_operator_gate_boundaries.py`); the product commit for NEX-100 was `9afd120`. Any CI verdict anchors to a product commit. Never trust a SHA recorded in this file; use `git ls-remote`, never `git rev-parse origin/<branch>`. |
-| Last CI result | **PASSED at product `ff8b6e63`** — runs `46163954848` (push) and `46163960436` (pull_request) both `completed/success`, read per run, **per job and per step**: Backend 12/12, Frontend 11/11, zero failed, zero skipped, zero in any other state (polled 2026-11-28T16:12Z). This anchors on the product commit itself rather than a later docs-only head, which is the strongest form the evidence can take here. Prior: **PASSED at `8c243c5`** — runs `46162157783`/`46162161898`. **Structural lag (unchanged):** a state file cannot contain the hash of the commit containing it, so the docs-only commit that carries this row has no verdict of its own — the product commit's verdict plus an empty product diff is the complete licence. A docs push also supersedes the product run in the concurrency group, so read the product commit's runs *before* pushing docs. Read with `gh run view <id> --json jobs`, never a watch exit code (`watch --exit-status` returns 0 even for a cancelled run). |
+| Last CI result | **PASSED on `main` at `3a21607`** (post-merge of PR #8) — run `46196990440`, `completed/success`, read per job **and per step**: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped. Polled 2026-11-29T02:20Z. This is the first row in this table anchored on `main` rather than a feature branch, because `main` is now where product work lands. Prior: **PASSED at product `ff8b6e63`** — runs `46163954848` (push) and `46163960436` (pull_request) both `completed/success`, per job and per step. **Structural lag (unchanged):** a state file cannot contain the hash of the commit containing it, so the docs-only commit that carries this row has no verdict of its own — the product commit's verdict plus an empty product diff is the complete licence. A docs push also supersedes the product run in the concurrency group, so read the product commit's runs *before* pushing docs. Read with `gh run view <id> --json jobs`, never a watch exit code (`watch --exit-status` returns 0 even for a cancelled run). |
 | Tracking issue | #2 (open) — NEX-099b **VERIFIED** and posted as comment `7241302373`. NEX-100 **VERIFIED** and posted as comment `7241653431` (landed body read back byte-identical). Issue stays **open**: its acceptance criteria are program-level. |
-| PR #5 | **#5 (open, `draft=false`)** — `feature/agentic-enterprise-platform` → `main`. Body carries NEX-052…**NEX-101** (the NEX-101 section was appended only after CI at `ff8b6e63` concluded green). **Never merged by automation.** |
+| PR #5 | **#5 — MERGED by the owner 2026-11-28T16:45:30Z** (squash; commit `7ec710e`, PR head at squash was `14b2a67`). This row previously read "open, never merged", which was true when written and false by the time anyone read it. **The squash is what stranded NEX-103…NEX-105:** those commits were pushed to the branch *after* the squash point, so they are not in `main`. See NEX-106 below. |
+| PR #8 | **#8 — MERGED 2026-11-28T22:30:27Z** (merge commit `3a21607`, branch `fix/nex-101-legacy-policy-provenance-pg`). Closes issue #6. Its slice is renumbered **NEX-106** (it was authored as "NEX-101", colliding with the operator-gate slice). |
+| PR #9 | **#9 — OPEN, awaiting the owner** — `security/land-stranded-hardening` → `main`, head `6b42512`. Lands the four slices stranded by the PR #5 squash (NEX-106's delivered half) and reconciles these tracking artifacts. **CI green** (run `46216073549`, per job and per step). Automated merging is prohibited; this PR is left open deliberately. |
 | **Open P1 (transport)** | **Every API route proves its authentication from the dependency graph.** NEX-100 added `tests/architecture/test_route_authentication.py`: 81 routes, 9 routers, four documented exemptions (`begin_login`, `complete_login`, `logout`, demo discovery), two tests guarding the exemption list against staleness and contradiction. The measured topology — all 77 protected routes name their own auth alias, none relies on `RateLimitDep` alone — is pinned by `test_protected_routes_name_authentication_explicitly`, not narrated. |
 | **Open P1 (operator gate)** | **Every platform-wide operational view is gated, gate first, and the scope registry cannot drift.** NEX-101 added `tests/architecture/test_operator_gate_boundaries.py` (19 cases, 14 parametrised per container field). This is a *different control* from the rows below it: not route authentication (NEX-100) and not identity providers (NEX-099b), but the scope check itself. **VERIFIED at `ff8b6e63`** (CI green on the product commit, per job and per step). |
 | **Open P1 (identity)** | **Every identity-establishing path obeys the tenant-access seam — enforced mechanically** by NEX-099b. A sixth provider cannot ship unchecked; an exclusion cannot go stale. |
@@ -21,6 +23,123 @@ truth; this file records intent and reconciliation.
 | **Open P4 (gate trust)** | **Closed by NEX-073** at `09888ac` (test-only; CI 4/4). Three `waitFor`-wrapped negative assertions were passing vacuously; each now anchors on a positive assertion, and the isolation test fails on a real leak. |
 | CI status | `ci_status` in `CHECKPOINT.json` is the authority — per-slice results with timestamps. Standing rule: a docs commit reads `completed/cancelled` once superseded in the concurrency group — never evidence. A **concluded** run is never retracted, which is why evidence anchors to one. |
 | Authorized to merge to `main` | No — automated merging is prohibited |
+
+## NEX-106 (run `NEX-2026-11-28-108`) — four security slices were stranded by a squash merge, and NEX-101 named two things
+
+**Status: VERIFIED — CI passed at PR head `6b42512`; PR #9 open, awaiting the owner's review.**
+This run began as a post-merge check of PR #8 and found the repository's two tracking systems
+disagreeing with `main` in a way neither could self-correct.
+
+### Finding 1 — `main` was missing the security work that followed the PR #5 squash
+
+`gh pr view 5` reports `mergedAt` 2026-11-28T16:45:30Z with `headRefOid` **`14b2a67`** (NEX-102, the
+body-identity guard). Four product commits were authored *after* that point and pushed to the same
+branch, which after the squash was no longer a delivery target:
+
+| Commit | Slice | What `main` was missing |
+| --- | --- | --- |
+| `d47d15e` | refactor | six note use cases re-derived the ADR-008 404/403 split by hand; no AST guard against a seventh |
+| `3b6631a` | redaction | `jwt`, `otp`, `totp`, `pin`, `passcode`, `code_verifier`, `one_time_code` all judged **not sensitive** |
+| `1c02241` | redaction | `private_key_pem`, `access_key_id`, `api_key_header`, `x_api_key_header`, `signing_key_arn` all judged **not sensitive** |
+| `afd07e1` | CSRF | no server-side origin check for cookie-authenticated writes; `SECURITY.md` still said CSRF was "not applicable: token/header-based" |
+
+`git merge-base --is-ancestor <sha> origin/main` returns false for every one of them. They are
+present on `origin/feature/agentic-enterprise-platform` (tip `d119a9d`) and absent from `main`.
+
+**This is not a lost-work problem, it is a reachability problem.** The commits exist and their CI
+was green on the branch. `main` simply never received them, so the deployed product lacked them.
+
+Measured against `main` at `3a21607`, before the fix:
+
+```
+jwt                    sensitive=False
+otp                    sensitive=False
+code_verifier          sensitive=False
+private_key_pem        sensitive=False
+x_api_key_header       sensitive=False
+```
+
+Both redaction paths share `domain.redaction` — the log formatter (`logging_config.py`) **and** the
+tool gateway's redaction obligation (ADR-014, `use_cases/tools.py`). So an unredacted credential
+could reach a log line *and* a tool-gateway response, which is the more serious of the two.
+
+### Finding 2 — NEX-101 named two unrelated slices
+
+| Claimant | Product commit | Date | In `main`? |
+| --- | --- | --- | --- |
+| Operator-gate boundary guard (run 103) | `ff8b6e63` | 09:12 -0700 | yes (via PR #5 squash) |
+| Legacy-policy migration repair (PR #8) | `7fa47d2` | 12:35 -0700 | yes (PR #8) |
+
+The operator-gate claimant came first and is referenced by ~40 lines across `STATE.md`,
+`CHECKPOINT.json`, the backlog and `DECISIONS.md`; the migration repair is referenced by a handful
+of lines in its own PR, a migration, and two test docstrings.
+
+**Resolution: the later claimant is renumbered NEX-106.** It moved last, it has the smaller
+footprint, and renumbering it leaves the earlier, widely-cited identifier stable. This is the
+smallest safe correction that removes the ambiguity. The word is "renumbered", not "rewritten":
+`7fa47d2`, PR #8, issue #6 and merge commit `3a21607` are historical facts and are **not** amended
+anywhere. Where the repair is mentioned, it is now *NEX-106 (authored and merged as "NEX-101")* so
+the traceability survives the rename.
+
+### Delivered
+
+Four cherry-picks onto `main`, in dependency order. Product files applied **cleanly**; only the four
+`docs/NEXUS/` files conflicted, because the branch's tracking docs describe a world where these
+slices already shipped and `main`'s do not. The conflicts were resolved by keeping `main`'s tracking
+docs and recording the reconciliation here, deliberately rather than by taking either side wholesale.
+
+* `f211a30` — credential-shape vocabulary (from `3b6631a`) — +158
+* `162e1dd` — pair matching at any position (from `1c02241`) — +50, docs conflict resolved by hand
+* `d0e0cd1` — `CookieAuthOriginGuardMiddleware` (from `afd07e1`) — +682
+* `22f388b` — `UseCase._load_note_for_action` + AST guard (from `d47d15e`) — +289
+
+### Validation (bare, exactly as CI runs them)
+
+| Gate | Result |
+| --- | --- |
+| `ruff format --check` | clean |
+| `ruff check` | All checks passed |
+| `mypy` | Success, 145 source files |
+| `pytest` | **2060 passed, 0 failed, 0 errors, 4 skipped** (baseline on `main` was 1960/4; +100) |
+| `alembic upgrade head` / `downgrade base` (fresh SQLite) | exit 0 / exit 0 |
+| frontend `typecheck` / `lint` / `test` / `build` | all exit 0 |
+| **CI at PR head `6b42512`** | run `46216073549` (pull_request) `completed/success` — Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped |
+
+The push itself produced **no** run: the `push` trigger is scoped to `main` and `feature/**`, and
+this branch is `security/**`. CI came from the `pull_request` event. Worth remembering — a green
+branch with no push run is not a missing workflow, it is a trigger that does not match.
+
+### Load-bearing proof
+
+Each guard was reverted with its tests kept:
+
+| Reverted | Result |
+| --- | --- |
+| `itertools.pairwise` → trailing-two-word test | `TestWordPairPositionDoesNotMatter` goes red, naming `api_key_header`, `signing_key_arn`, `encryption_key_version`, `x_api_key_header` |
+| `CookieAuthOriginGuardMiddleware` unregistered from `app.py` | exactly 4 wiring tests red |
+
+Both files were restored and `diff -q` confirmed byte-identical.
+
+### Two reporting failures this run inherits, both now corrected
+
+* `STATE.md` said PR #5 was "**open**, never merged by automation". It had been merged seven hours
+  earlier. An agent following that row would have pushed to a dead branch and stranded more work —
+  which is precisely how NEX-103…105 were lost.
+* `ROADMAP.md` still lists **M1.5 OIDC authentication — NOT STARTED** and **M1.6 identity linkage —
+  NOT STARTED**. Both are implemented: `OidcIdentityProvider` (120 lines), `HttpOidcRelyingParty`
+  (478 lines), `external_identities` in the initial migration, the login routes, NEX-091's
+  link/list/unlink API, and tests for all of them. NEX-002 is marked **VERIFIED** in the backlog.
+  The roadmap under-reports completion. Not corrected in this run — it is a separate reconciliation
+  and touching it here would widen an already-large diff. Recorded as R41.
+
+### What this run deliberately did not do
+
+* Did not force-push the feature branch or rewrite it. It is history.
+* Did not amend `7fa47d2` or PR #8's text. Traceability is preserved; only the *label* moved.
+* Did not implement issue #7 (Jev/System One). Its acceptance criteria require a **verified vendor
+  integration contract**, and no authoritative Jev/System One API, MCP or protocol documentation is
+  available in this repository or to this agent. Writing an adapter against an invented endpoint is
+  exactly what the issue forbids. Blocker analysis is in the PR description.
 
 ## NEX-101 (run `NEX-2026-11-28-103`) — the operator gate is a control, not a convention
 
@@ -1479,6 +1598,9 @@ the state that records it is `16bab4b`.
 
 ## R40 CLOSED (run `NEX-2026-11-27-49`, NEX-046) — a grant that outlives the process
 
+- **R40 (closed)** — see its own section: a grant that outlives the process.
+- **R41 (new)** — a squash merge silently orphans commits pushed after it; see the Risks section.
+
 NEX-045 made an operator permission a record with a lifetime and a holder, but the
 only adapter was a dict. A restart forgot every bounded grant, and each worker in a
 multi-worker deployment held its own copy, so a grant issued on one worker was
@@ -2805,6 +2927,20 @@ The following are known open items, not blockers:
 
 ## Risks
 
+- **R41 (new 2026-11-29, run 108): a squash merge orphans anything pushed after it, and nothing
+  detects that.** PR #5 was squash-merged at `14b2a67`; NEX-103…NEX-105 were pushed to the same
+  branch hours later and were never in `main`. Every gate passed throughout — CI runs on the
+  *branch* and was green, `pytest` runs on the *working tree* and was green, and no check compares
+  `main` to the branch it came from. The failure is silent by construction: a squash merge records
+  one commit, so the branch's later commits have no counterpart in `main` and no dangling-commit
+  warning fires. **Detector:** after any squash merge, compare product-only commits
+  (`git log --no-merges <squash>..origin/<branch> -- src tests migrations`) and land or explicitly
+  discard each. Recorded so the next run checks rather than assumes.
+- **R41b (open): `ROADMAP.md` under-reports completion.** M1.5 (OIDC) and M1.6 (identity linkage)
+  read **NOT STARTED**; both are implemented and one has a VERIFIED backlog entry. This is the
+  inverse of the historical defect where Phase 3 milestones read NOT STARTED after being verified —
+  the same file, the same direction. Not fixed this run: it is an independent reconciliation and
+  the current diff is already large. Do it next, in its own slice.
 - **R1 (closed 2026-11-25):** PR #3's description claimed the PR was
   "specification/design only" while the branch carried 19,228 insertions across
   85 files. It now reports the implemented phases, the two gateway defects, and

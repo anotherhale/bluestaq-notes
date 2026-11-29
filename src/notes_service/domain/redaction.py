@@ -21,6 +21,7 @@ the only layer both are allowed to import.
 
 from __future__ import annotations
 
+import itertools
 from typing import Any
 
 REDACTED = "<redacted>"
@@ -41,6 +42,19 @@ _SENSITIVE_WORDS = frozenset(
         "authorization",
         "bearer",
         "apikey",
+        # A JSON Web Token is a bearer credential in its own right: it is
+        # presented *as* the credential, so a JWT in a log line is a session
+        # anyone holding the line can replay. Its opaque dotted shape made it
+        # pass every word test above.
+        "jwt",
+        # One-time codes and PINs are credentials with a short life, not with no
+        # life. ``otp`` and ``pin`` are named as authentication factors in the
+        # OIDC ``amr`` vocabulary, and a code still valid when the log is read
+        # is a code an attacker can use.
+        "otp",
+        "totp",
+        "pin",
+        "passcode",
     }
 )
 
@@ -55,6 +69,14 @@ _SENSITIVE_WORD_PAIRS = frozenset(
         ("secret", "key"),
         ("signing", "key"),
         ("encryption", "key"),
+        # The PKCE ``code_verifier`` is the secret half of the pair whose hash is
+        # sent as ``code_challenge``; holding it lets a captured authorization
+        # code be redeemed. Neither word is sensitive alone, so this needs to be
+        # a pair, not a word.
+        ("code", "verifier"),
+        # ``one_time_code`` splits to ``one / time / code``; the pair test reads the
+        # trailing two words, so this covers the spelled-out form of ``otp``.
+        ("time", "code"),
     }
 )
 
@@ -115,7 +137,14 @@ def is_sensitive_key(key: str) -> bool:
         # A plural is the same secret: ``tokens``, ``cookies``, ``credentials``.
         if word.endswith("s") and word[:-1] in _SENSITIVE_WORDS:
             return True
-    if len(words) >= 2 and tuple(words[-2:]) in _SENSITIVE_WORD_PAIRS:
+    # Every adjacent pair, not only the trailing two. A pair names a credential
+    # wherever it sits: ``private_key`` is a secret, and ``private_key_pem``,
+    # ``private_key_path``, ``access_key_id`` and ``x_api_key_header`` are the
+    # same secret with a trailing qualifier. Reading only the last two words
+    # made the qualifier the thing that decided — the same "one shape, one hole"
+    # defect as the exact-spelling matcher this replaced, one level down.
+    pairs = itertools.pairwise(words)
+    if any(pair in _SENSITIVE_WORD_PAIRS for pair in pairs):
         return True
     return _CONTENT_WORD in words and not _CONTENT_DESCRIPTOR_WORDS.intersection(words)
 

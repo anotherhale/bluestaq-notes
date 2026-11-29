@@ -4682,6 +4682,57 @@ exemption list against staleness and against contradicting the graph. The measur
 
 ---
 
+## NEX-106 — Verify legacy policy migration compatibility for missing provenance (renumbered from "NEX-101")
+
+| Field | Value |
+| --- | --- |
+| Phase | 3 (governance) |
+| Priority | P1 (data integrity / migration safety) |
+| Status | **VERIFIED** — CI passed at PR head `6b42512` (run `46216073549`, per job and per step). PR #9 open, awaiting the owner. |
+| Dependencies | NEX-047, NEX-048, NEX-065, NEX-078 (the policy schema and its SoD constraints) |
+| Supersedes the label | authored as "NEX-101", which collided with the operator-gate slice |
+
+**Why this is NEX-106.** Issue #6 and PR #8 were authored under the identifier `NEX-101`, which the
+operator-gate boundary guard (run 103, product `ff8b6e63`) already held. Two unrelated slices sharing
+one identifier makes "is NEX-101 done?" unanswerable from the backlog, `STATE.md` or
+`CHECKPOINT.json`. The later claimant is renumbered here; the earlier one keeps its identifier
+because it is cited in ~40 places. **Nothing is rewritten:** commit `7fa47d2`, PR #8, issue #6 and
+merge commit `3a21607` keep their identity. Only the label moved. Full rationale: `STATE.md`
+→ run `NEX-2026-11-28-108`.
+
+**Objective:** prove a database can be upgraded from the earliest supported policy schema when a
+published `policy_versions` row predates the `drafted_by`/`approved_by` columns, without weakening
+separation of duties for new rows.
+
+**Two defects found and fixed**
+
+1. `alembic upgrade head` aborted on a legacy published row. Three later revisions guarded SoD with
+   `drafted_by IS NOT NULL AND drafted_by <> published_by`; `NULL IS NOT NULL` is **FALSE**, so a
+   table-wide CHECK rejected the historical row during `batch_alter_table`'s rebuild. Because the
+   failure is *inside* revision `9c4d1e8a7b23`, a follow-up revision cannot repair it. The
+   predicates become comparisons only (`NULL <> 'x'` is `NULL`, which a CHECK treats as satisfied),
+   and the *presence* rule moves to `separation_of_duties()` / `approval_of_duties()` and the
+   `Publish`/`Approve` use cases, which no application path can bypass.
+2. The `approve` step could never succeed on a migrated database. `c4e7a1b93d05` introduced
+   `PolicyStatus.APPROVED` but left `ck_policy_versions_status_valid` at
+   `('draft','published','retired')`. New revision `f3a8c1d47e92` widens the list and recreates the
+   SoD CHECK so a database that applied the repaired `c4e7a1b93d05` and one that did not converge.
+
+**Why every existing gate missed both:** pytest fixtures build the schema with
+`Base.metadata.create_all` (the ORM model's *correct* constraints); prior "legacy row" tests seeded
+NULLs into the *current* schema; `alembic check` does not diff CHECK constraint expressions.
+
+**Tests:** `TestLegacyPolicyWithoutAnyAuthorshipUpgrades` (builds the DB at `4b1e7a9c3f28`, seeds a
+published row using only that revision's columns, upgrades to head, asserts provenance stays NULL,
+the row still decides, and upgrade/downgrade round-trip) and
+`TestModernPoliciesStillEnforceSeparationOfDuties` (+15 tests total). Load-bearing: reverting any of
+the three presence guards fails 7 new tests; deleting `f3a8c1d47e92` fails 5.
+
+**Validation at merge:** 1956 passed / 4 skipped · ruff clean · mypy 144 files · `alembic upgrade`/
+`downgrade` exit 0 · PostgreSQL 16 verification of both defects.
+
+---
+
 ## NEX-101 — Pin the operator-gate boundaries structurally (run `NEX-2026-11-28-103`)
 
 | Field | Value |

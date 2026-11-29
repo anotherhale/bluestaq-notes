@@ -407,6 +407,27 @@ CORS_ALLOW_ORIGINS="http://localhost:5173"
 If you forget this, the browser blocks the request and it *looks* like a network
 or CORS failure in the console — that is the cause, not a client bug.
 
+### Cookie-authenticated writes also need `CSRF_TRUSTED_ORIGINS`
+
+If the frontend authenticates with the **session cookie** (browser login, not a
+bearer token), `CORS_ALLOW_ORIGINS` alone is not enough. A cross-origin write
+carrying that cookie is refused with `403 csrf_rejected` unless the origin is
+also listed here:
+
+```bash
+CORS_ALLOW_ORIGINS="http://localhost:5173"
+CSRF_TRUSTED_ORIGINS="http://localhost:5173"
+```
+
+The two lists are separate on purpose. CORS is a *read* barrier the browser
+enforces; it must not double as a *write* permission, so a wide-open read
+allowlist does not silently authorise cross-origin writes. Same-origin requests
+(including the Docker deployment, where nginx proxies `/api`) always pass and
+need neither variable. Safe methods (`GET`/`HEAD`/`OPTIONS`/`TRACE`) are never
+blocked, and requests that carry no session cookie are never blocked — so a
+bearer-token or demo-header frontend is unaffected. If writes suddenly 403 with
+`csrf_rejected` after you add cookie login, this is the cause.
+
 ---
 
 ## 14. Capability rules the UI mirrors
