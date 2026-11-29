@@ -4688,7 +4688,7 @@ exemption list against staleness and against contradicting the graph. The measur
 | --- | --- |
 | Phase | 3 (governance) |
 | Priority | P1 (data integrity / migration safety) |
-| Status | **VERIFIED** — CI passed at PR head `6b42512` (run `46216073549`, per job and per step). PR #9 open, awaiting the owner. |
+| Status | **VERIFIED / MERGED** — CI passed at PR head `6b42512` (run `46216073549`, per job and per step); merged as PR #9 at `5037eab`. The four re-landed slices are in `main`. |
 | Dependencies | NEX-047, NEX-048, NEX-065, NEX-078 (the policy schema and its SoD constraints) |
 | Supersedes the label | authored as "NEX-101", which collided with the operator-gate slice |
 
@@ -4793,3 +4793,72 @@ skipped).
 **Residual limit:** a static proof, not a runtime one. A use case could call `authorize` and then
 read data belonging to a different operation; the ordering test catches the realistic shape, not
 every possible one. The use-case tests remain the behavioural evidence.
+---
+
+## R41 — Prove a merged PR's work reached the destination (run `NEX-2026-11-28-109`)
+
+| Field | Value |
+| --- | --- |
+| Phase | delivery assurance (infrastructure, cross-cutting — not a product phase) |
+| Priority | P1 (repository integrity) |
+| Status | **IMPLEMENTED / TESTED / COMMITTED / PUSHED / CI PASSED** — PR #10 head `ffd6b73`, run `46229393938` (per job and per step). PR open; automated merging is prohibited. |
+| Dependencies | none — it consumes git history and PR metadata only |
+| Blocked by | nothing; blocked on nothing to be *merged*, only on the owner's review |
+| Delivered in | `tools/nexus_reconcile/`, `tests/reconciliation/`, `docs/RECONCILIATION.md`, two workflows |
+
+**The gap.** Every gate in this repository tests a branch at a point in time. None answered "did
+this PR's work arrive on `main`?" The two questions diverge exactly at a squash merge, and the
+divergence is silent: the branch stays green forever. Run 108 found the symptom — PR #5
+squash-merged at `14b2a67` with four security commits pushed afterwards, all unreachable from
+`main` — and fixed it by re-landing them. The cause survived: **nothing compared `main` against the
+branch it came from.**
+
+**The control.** For a merged PR, for each path the PR changed, ask whether that change is on the
+destination. Verdicts are `RECONCILED`, `UNRECONCILED` (a path is provably absent) and
+`INDETERMINATE` (cannot prove). **`INDETERMINATE` fails**, and exit codes `0`/`1`/`2` keep the
+distinction for a caller that sees only a status. A guard whose unknown state passes reports success
+when it has learned nothing — which is precisely how PR #5's stranded slices looked healthy.
+
+**Three designs this repository's own history rejected**, each recorded because the naive version
+looks reasonable and is measurably wrong here:
+
+| Approach | Measured consequence |
+| --- | --- |
+| Judge against today's tip | Mislabelled dozens of legitimately later-edited paths as undelivered |
+| Read the branch from the local ref | A leftover local branch invented three post-merge commits that did not exist |
+| Treat post-merge docs churn as stranded work | Every such commit here was superseded; the gate would be permanently red |
+
+Delivery is therefore judged against the **merge commit**, branches are read from
+`origin/<branch>`, and post-merge drift is graded on product paths only.
+
+**Reviewed exemptions that cannot be widened.** PR #3 (`AGENTS.md`) and PR #1 (`AGENTS.md`,
+`README.md`) are unprovable from git: both files were rewritten by later documentation commits, so
+the pre-rewrite blob is gone. Neither is a missing path, and a permanently-red gate is one nobody
+reads. `docs/NEXUS/reconciliation-accepted.json` records them, and the **loader** — not a
+convention — enforces one record per exemption, refuses to accept a proven loss, refuses a stale
+(passing) record, refuses blank provenance, raises on a corrupt register, and treats an acceptance
+naming no ledger verdict as a gate failure. `merge` never applies them: a fresh verdict must fail on
+its own merits.
+
+**Defect found while testing the documented path.** `--source-branch` is optional in the workflow
+and the domain (`missing_metadata` needs only the three shas) but the CLI required it, so every
+`workflow_dispatch` run exited 2 with `source_branch is required`. The manual path had never worked.
+Now optional; `--dest-branch` remains required.
+
+**Load-bearing, measured — not asserted.** Gate on the real ledger: exit 0 with the two reviewed
+acceptances, exit 1 with the register emptied, exit 1 with it deleted, exit 0 restored. Mutation
+harness: **19/19 killed**, each breaking one guard and requiring the suite to go red. Reverting
+`--source-branch` to required fails exactly the new test.
+
+**Tests:** full suite 2135 passed / 0 failed / 0 errors / 4 skipped; `tests/reconciliation` 77
+passed; `ruff format --check` 354 files, `ruff check` clean, `mypy` 154 files clean (was 145 — the
+tool had been unchecked); alembic up/down exit 0. CI green at `ffd6b73` per job and per step
+(Backend 12/12, Frontend 11/11, zero failed, zero skipped).
+
+**Residual limits.** `audit` has not run against a live `pull_request: closed` payload (the payload
+path is unit-tested; the ledger was derived locally from real merge shas). The workflows have not
+executed yet — they first run on merge or dispatch. Enforcement is by workflow, not branch
+protection, so the guard reports without blocking until the owner requires the check on `main`.
+Only product paths are graded for post-merge drift, so stranded *documentation* work would not be
+caught.
+
