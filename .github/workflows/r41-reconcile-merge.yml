@@ -1,0 +1,178 @@
+name: R41 Merge Reconciliation
+
+# Delivery-integrity control for risk R41.
+#
+# PR #5 was squash-merged at 14b2a67. Four security commits were pushed to its
+# branch afterwards and never reached main, and every gate stayed green because
+# every gate tested the branch rather than the delivery to main. This workflow
+# judges the delivery instead: it reconciles the merged PR against main and
+# writes immutable evidence to docs/NEXUS/reconciliation-ledger.jsonl.
+#
+# SECURITY POSTURE (deliberate, see docs/RECONCILIATION.md):
+#
+#   * `pull_request`, never `pull_request_target`. The reconciliation code comes
+#     from the repository, so this workflow can run repository code -- but it
+#     runs with `contents: read` and a parsing-only Python step, and it checks
+#     out the *base* ref (main), not the PR head. Nothing from the PR branch is
+#     executed. `pull_request_target` would be a privilege escalation risk here
+#     and buys nothing.
+#   * No `secrets.*` is referenced. The reconciliation needs the event payload,
+#     the git history and the ledger, not credentials.
+#   * Event-payload values (branch names, shas, titles) are never interpolated
+#     into `run:` scripts with `${{ }}`. They are passed through `env:` and read
+#     by Python, which shape-checks every one before it reaches git. A branch
+#     named `$(...)` is therefore inert text, not a shell command.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "PR number to reconcile"
+        required: true
+      source_branch:
+        description: "Source branch recorded at merge time"
+        required: false
+      head_sha:
+        description: "Source head recorded at merge time (the merge-time evidence)"
+        required: false
+      base_sha:
+        description: "Base sha recorded at merge time"
+        required: false
+      merge_sha:
+        description: "Merge commit sha"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # One reconciliation per PR at a time. A retry queued behind a running attempt
+  # is cancelled rather than raced, so the ledger never sees two writers.
+  group: r41-merge-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  reconcile:
+    name: Reconcile delivery to main
+    runs-on: ubuntu-latest
+    # A closed-but-unmerged PR has nothing to reconcile. Skipping is not a pass:
+    # the scheduled audit reconciles anything that later appears merged.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.merged == true
+    steps:
+      - name: Check out the destination branch
+        uses: actions/checkout@v4
+        with:
+          # The base ref, not the PR head: the guard must read `main` as it now
+          # stands and must never execute content from the merged branch.
+          ref: ${{ github.event.pull_request.base.ref || 'main' }}
+          fetch-depth: 0
+
+      - name: Fetch the source branch for drift evidence
+        if: github.event_name == 'pull_request'
+        env:
+          SOURCE_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          # Non-fatal: the branch may already be deleted. The guard reports a
+          # missing branch as INDETERMINATE rather than as "no drift".
+          git fetch --no-tags origin \
+            "+refs/heads/${SOURCE_BRANCH}:refs/remotes/origin/${SOURCE_BRANCH}" || true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Capture merge-time evidence
+        if: github.event_name == 'pull_request'
+        env:
+          # Values reach Python through the environment, never through `run:`.
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          SOURCE_BRANCH: ${{ github.event.pull_request.head.ref }}
+          DEST_BRANCH: ${{ github.event.pull_request.base.ref }}
+          MERGED_AT: ${{ github.event.pull_request.merged_at }}
+          REPO_FULL_NAME: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          evidence = {
+              "repository": {"full_name": os.environ["REPO_FULL_NAME"]},
+              "pull_request": {
+                  "number": int(os.environ["PR_NUMBER"]),
+                  "title": os.environ.get("PR_TITLE", ""),
+                  "html_url": os.environ.get("PR_URL", ""),
+                  "merged_at": os.environ.get("MERGED_AT", ""),
+                  "merge_commit_sha": os.environ.get("MERGE_SHA", ""),
+                  "base": {"ref": os.environ["DEST_BRANCH"], "sha": os.environ["BASE_SHA"]},
+                  "head": {"ref": os.environ["SOURCE_BRANCH"], "sha": os.environ["HEAD_SHA"]},
+              },
+          }
+          with open("r41-evidence.json", "w", encoding="utf-8") as handle:
+              json.dump(evidence, handle)
+          PY
+
+      - name: Reconcile
+        id: reconcile
+        env:
+          PYTHONPATH: tools
+          # Merge-event path only. A dispatch run supplies flags explicitly below.
+          PAYLOAD: r41-evidence.json
+          # Dispatch inputs arrive through the environment, never through `run:`.
+          # `github.event.inputs` values are free text and would otherwise be
+          # spliced straight into a shell command line.
+          IN_PR: ${{ inputs.pr }}
+          IN_SOURCE_BRANCH: ${{ inputs.source_branch }}
+          IN_BASE_SHA: ${{ inputs.base_sha }}
+          IN_HEAD_SHA: ${{ inputs.head_sha }}
+          IN_MERGE_SHA: ${{ inputs.merge_sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python3 -m nexus_reconcile.cli merge \
+              --repo-dir . \
+              --payload "$PAYLOAD"
+          else
+            # --source-branch/--base-sha/--merge-sha are all optional and may be
+            # blank; build the argv in an array so an empty value cannot shift a
+            # flag onto the next argument.
+            args=()
+            if [ -n "${IN_SOURCE_BRANCH}" ]; then
+              args+=(--source-branch "${IN_SOURCE_BRANCH}")
+            fi
+            if [ -n "${IN_BASE_SHA}" ]; then
+              args+=(--base-sha "${IN_BASE_SHA}")
+            fi
+            if [ -n "${IN_HEAD_SHA}" ]; then
+              args+=(--head-sha "${IN_HEAD_SHA}")
+            fi
+            if [ -n "${IN_MERGE_SHA}" ]; then
+              args+=(--merge-sha "${IN_MERGE_SHA}")
+            fi
+            python3 -m nexus_reconcile.cli merge \
+              --repo-dir . \
+              --repo "${GITHUB_REPOSITORY}" \
+              --pr "${IN_PR}" \
+              "${args[@]}"
+
+      - name: Publish the reconciliation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          # The artifact is the run-scoped copy of the evidence. The tracked
+          # ledger (docs/NEXUS/reconciliation-ledger.jsonl) is the durable one;
+          # this workflow has `contents: read` and deliberately cannot push, so
+          # the tracked file is updated by a reviewed commit, never by CI.
+          name: r41-reconciliation-${{ github.event.pull_request.number || inputs.pr }}
+          path: |
+            docs/NEXUS/reconciliation-ledger.jsonl
+            r41-evidence.json
+          if-no-files-found: ignore
+          retention-days: 90

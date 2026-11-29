@@ -31,3 +31,6 @@ htmlcov/
 .idea/
 .vscode/
 .DS_Store
+
+# Agent working notes (local memory, not part of the deliverable)
+.openhands/

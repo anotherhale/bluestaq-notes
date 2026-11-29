@@ -1,0 +1,182 @@
+name: R41 Reconciliation Audit
+
+# Periodic and on-demand repository reconciliation (requirement 8B and 8C).
+#
+# The merge-time workflow only ever sees the PR that just merged. It cannot see:
+#
+#   * a merged PR that had no reconciliation record at all (the workflow was
+#     added later, or was disabled),
+#   * a source branch that advanced *after* its PR merged (the PR #5 incident --
+#     by the time anyone notices, the merge event is long gone),
+#   * a finding recorded against a commit that has since moved.
+#
+# So this audit re-derives verdicts from `main` and the ledger, and it treats a
+# finding as open until a *later* record for the same PR says otherwise. Findings
+# are not dropped for being old: a lookback window bounds the *API scan*, never
+# the ledger.
+#
+# SECURITY POSTURE: `contents: read`, no secrets, no `${{ }}` in `run:` blocks
+# for any event-derived value. See docs/RECONCILIATION.md.
+
+on:
+  schedule:
+    # Daily. A stranded change is a correctness and security problem, so it
+    # should surface within a day, not within a release.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "audit: check recent merged PRs; status: report the ledger only"
+        type: choice
+        options: [audit, status]
+        default: audit
+      lookback_days:
+        description: "How far back to scan merged PRs (the ledger is not windowed)"
+        default: "30"
+      pr:
+        description: "Reconcile one specific PR number (optional)"
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: r41-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Audit delivery integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Reconcile with the recorded ledger (ledger is the default gate)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'status'
+        env:
+          PYTHONPATH: tools
+          # Acceptances live beside the ledger; passing the directory keeps the
+          # gate and the exemption register in one reviewed place.
+          ACCEPTED: docs/NEXUS/reconciliation-accepted.json
+        run: |
+          python3 -m nexus_reconcile.cli status \
+            --fail-on-unresolved \
+            --accepted "${ACCEPTED}"
+
+      - name: Collect merged PRs in the lookback window
+        if: github.event_name == 'schedule' || inputs.mode != 'status'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOOKBACK_DAYS: ${{ inputs.lookback_days || '30' }}
+          TARGET_PR: ${{ inputs.pr }}
+        run: |
+          set -euo pipefail
+          # The date is computed here from the lookback input, never from an
+          # event payload, so the value cannot be attacker-influenced.
+          python3 - <<'PY'
+          import json, os, subprocess
+          from datetime import datetime, timedelta, timezone
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["GITHUB_REPOSITORY"] if "GITHUB_REPOSITORY" in os.environ else ""
+          target = (os.environ.get("TARGET_PR") or "").strip()
+
+          if target:
+              numbers = [int(target)]
+          else:
+              days = int(os.environ.get("LOOKBACK_DAYS") or "30")
+              since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime(
+                  "%Y-%m-%dT%H:%M:%SZ"
+              )
+              out = subprocess.run(
+                  [
+                      "gh", "api",
+                      f"repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100",
+                      "--jq",
+                      f'[.[] | select(.merged_at != null and .merged_at > "{since}") | .number]',
+                  ],
+                  capture_output=True, text=True, check=True,
+                  env={**os.environ, "GH_TOKEN": token},
+              )
+              numbers = json.loads(out.stdout or "[]")
+
+          items = []
+          for number in numbers:
+              detail = subprocess.run(
+                  ["gh", "api", f"repos/{repo}/pulls/{number}"],
+                  capture_output=True, text=True, check=True,
+                  env={**os.environ, "GH_TOKEN": token},
+              )
+              pr = json.loads(detail.stdout)
+              items.append(
+                  {
+                      "repository": {"full_name": repo},
+                      "pull_request": {
+                          "number": pr["number"],
+                          "title": pr.get("title", ""),
+                          "html_url": pr.get("html_url", ""),
+                          "merged_at": pr.get("merged_at", ""),
+                          "merge_commit_sha": pr.get("merge_commit_sha", ""),
+                          "base": {
+                              "ref": pr["base"]["ref"],
+                              "sha": pr["base"]["sha"],
+                          },
+                          "head": {
+                              "ref": pr["head"]["ref"],
+                              "sha": pr["head"]["sha"],
+                          },
+                      },
+                  }
+              )
+          with open("r41-audit-input.json", "w", encoding="utf-8") as handle:
+              json.dump({"pull_requests": items}, handle)
+          print(f"auditing {len(items)} merged PR(s)")
+          PY
+
+      - name: Fetch source branches for drift evidence
+        if: github.event_name == 'schedule' || inputs.mode != 'status'
+        run: |
+          set -euo pipefail
+          # Best effort, one branch per PR. Missing branches are reported by the
+          # guard as INDETERMINATE; that is a finding, not a reason to abort.
+          python3 - <<'PY'
+          import json, subprocess
+          with open("r41-audit-input.json", encoding="utf-8") as handle:
+              data = json.load(handle)
+          for item in data["pull_requests"]:
+              branch = item["pull_request"]["head"]["ref"]
+              subprocess.run(
+                  [
+                      "git", "fetch", "--no-tags", "origin",
+                      f"+refs/heads/{branch}:refs/remotes/origin/{branch}",
+                  ],
+                  capture_output=True, text=True, check=False,
+              )
+          PY
+
+      - name: Reconcile the audited PRs
+        if: github.event_name == 'schedule' || inputs.mode != 'status'
+        env:
+          PYTHONPATH: tools
+        run: |
+          python3 -m nexus_reconcile.cli audit \
+            --repo-dir . \
+            --payload r41-audit-input.json
+
+      - name: Publish the audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r41-audit-${{ github.run_id }}
+          path: |
+            docs/NEXUS/reconciliation-ledger.jsonl
+            r41-audit-input.json
+          if-no-files-found: ignore
+          retention-days: 90
