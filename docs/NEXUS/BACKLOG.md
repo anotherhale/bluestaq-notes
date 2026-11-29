@@ -4688,7 +4688,7 @@ exemption list against staleness and against contradicting the graph. The measur
 | --- | --- |
 | Phase | 3 (governance) |
 | Priority | P1 (data integrity / migration safety) |
-| Status | **MERGED** as PR #8 (`3a21607`) — closes issue #6 |
+| Status | **VERIFIED** — CI passed at PR head `6b42512` (run `46216073549`, per job and per step). PR #9 open, awaiting the owner. |
 | Dependencies | NEX-047, NEX-048, NEX-065, NEX-078 (the policy schema and its SoD constraints) |
 | Supersedes the label | authored as "NEX-101", which collided with the operator-gate slice |
 

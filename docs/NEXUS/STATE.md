@@ -15,6 +15,7 @@ truth; this file records intent and reconciliation.
 | Tracking issue | #2 (open) — NEX-099b **VERIFIED** and posted as comment `7241302373`. NEX-100 **VERIFIED** and posted as comment `7241653431` (landed body read back byte-identical). Issue stays **open**: its acceptance criteria are program-level. |
 | PR #5 | **#5 — MERGED by the owner 2026-11-28T16:45:30Z** (squash; commit `7ec710e`, PR head at squash was `14b2a67`). This row previously read "open, never merged", which was true when written and false by the time anyone read it. **The squash is what stranded NEX-103…NEX-105:** those commits were pushed to the branch *after* the squash point, so they are not in `main`. See NEX-106 below. |
 | PR #8 | **#8 — MERGED 2026-11-28T22:30:27Z** (merge commit `3a21607`, branch `fix/nex-101-legacy-policy-provenance-pg`). Closes issue #6. Its slice is renumbered **NEX-106** (it was authored as "NEX-101", colliding with the operator-gate slice). |
+| PR #9 | **#9 — OPEN, awaiting the owner** — `security/land-stranded-hardening` → `main`, head `6b42512`. Lands the four slices stranded by the PR #5 squash (NEX-106's delivered half) and reconciles these tracking artifacts. **CI green** (run `46216073549`, per job and per step). Automated merging is prohibited; this PR is left open deliberately. |
 | **Open P1 (transport)** | **Every API route proves its authentication from the dependency graph.** NEX-100 added `tests/architecture/test_route_authentication.py`: 81 routes, 9 routers, four documented exemptions (`begin_login`, `complete_login`, `logout`, demo discovery), two tests guarding the exemption list against staleness and contradiction. The measured topology — all 77 protected routes name their own auth alias, none relies on `RateLimitDep` alone — is pinned by `test_protected_routes_name_authentication_explicitly`, not narrated. |
 | **Open P1 (operator gate)** | **Every platform-wide operational view is gated, gate first, and the scope registry cannot drift.** NEX-101 added `tests/architecture/test_operator_gate_boundaries.py` (19 cases, 14 parametrised per container field). This is a *different control* from the rows below it: not route authentication (NEX-100) and not identity providers (NEX-099b), but the scope check itself. **VERIFIED at `ff8b6e63`** (CI green on the product commit, per job and per step). |
 | **Open P1 (identity)** | **Every identity-establishing path obeys the tenant-access seam — enforced mechanically** by NEX-099b. A sixth provider cannot ship unchecked; an exclusion cannot go stale. |
@@ -25,9 +26,9 @@ truth; this file records intent and reconciliation.
 
 ## NEX-106 (run `NEX-2026-11-28-108`) — four security slices were stranded by a squash merge, and NEX-101 named two things
 
-**Status: re-landed on a branch, gates green, awaiting CI.** This run began as a post-merge check of
-PR #8 and found the repository's two tracking systems disagreeing with `main` in a way neither could
-self-correct.
+**Status: VERIFIED — CI passed at PR head `6b42512`; PR #9 open, awaiting the owner's review.**
+This run began as a post-merge check of PR #8 and found the repository's two tracking systems
+disagreeing with `main` in a way neither could self-correct.
 
 ### Finding 1 — `main` was missing the security work that followed the PR #5 squash
 
@@ -102,6 +103,11 @@ docs and recording the reconciliation here, deliberately rather than by taking e
 | `pytest` | **2060 passed, 0 failed, 0 errors, 4 skipped** (baseline on `main` was 1960/4; +100) |
 | `alembic upgrade head` / `downgrade base` (fresh SQLite) | exit 0 / exit 0 |
 | frontend `typecheck` / `lint` / `test` / `build` | all exit 0 |
+| **CI at PR head `6b42512`** | run `46216073549` (pull_request) `completed/success` — Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped |
+
+The push itself produced **no** run: the `push` trigger is scoped to `main` and `feature/**`, and
+this branch is `security/**`. CI came from the `pull_request` event. Worth remembering — a green
+branch with no push run is not a missing workflow, it is a trigger that does not match.
 
 ### Load-bearing proof
 
