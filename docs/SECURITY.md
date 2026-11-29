@@ -160,7 +160,17 @@ cannot exhaust another's budget. Limits are configurable
 - Full end-to-end OIDC handshake against a live IdP (the validator is
   implemented and unit-tested with locally generated keys).
 - Distributed rate limiting.
-- CSRF tokens (not applicable: the API is token/header-based, not cookie-based).
+- CSRF tokens. **Not applicable, and the reason is not "the API is token-based"** — browser login
+  puts the session in a cookie (`session_provider.py`, `session_cookie_name`), which is ambient
+  authority. The protection is origin-based rather than token-based:
+  `CookieAuthOriginGuardMiddleware` (`presentation/csrf.py`) refuses a cookie-authenticated unsafe
+  request whose `Origin` does not name the request's own scheme/host/port or an entry in
+  `CSRF_TRUSTED_ORIGINS`, with `403 csrf_rejected`. Safe methods are never blocked, and a request
+  carrying no session cookie is never blocked, because a bearer or demo caller rides no ambient
+  authority. `CSRF_TRUSTED_ORIGINS` is deliberately separate from `CORS_ALLOW_ORIGINS`: a
+  permissive read list must not become a write permission. SameSite=Lax is a second, browser-side
+  layer; a cross-origin frontend needs SameSite=None, at which point the server-side guard is the
+  only defence — which is why it exists.
 - Audit log persistence (permission `granted_by`/`created_at` are the only
   audit trail).
 

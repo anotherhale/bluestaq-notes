@@ -12756,3 +12756,81 @@ NEX-101). Preferred shape: extend the structural-guard approach to a control tha
 convention, or close a P2 agent-platform gap. Prove the guard load-bearing by mutation, run the gates
 bare, commit, push, read CI at the product commit per run/per job/per step, then deliver to PR #5 and
 issue #2 and read both back.
+
+---
+
+## Run `NEX-2026-11-28-108` — post-merge reconciliation of PR #8, and a squash merge that orphaned four security slices
+
+**Trigger.** The task was to verify PR #8 / issue #6 post-merge and pick the next slice. Verification
+came first, and it contradicted the tracking artifacts in two independent ways.
+
+### Verified (live, not reported)
+
+- PR #8 `MERGED` into `main`, merge commit `3a21607`, `mergedAt` 2026-11-28T22:30:27Z.
+- Issue #6 `CLOSED` / `COMPLETED` at 2026-11-28T22:31:04Z.
+- `git ls-remote origin refs/heads/main` = `3a21607…`; local `main` fast-forwarded, tree clean.
+- CI on `main @ 3a21607`, run `46196990440`: `completed/success`, read per job and per step —
+  Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped.
+- Local gates on `3a21607`: ruff format clean, ruff check clean, mypy clean, pytest
+  **1960 passed / 0 failed / 4 skipped**, `alembic upgrade head` and `downgrade base` exit 0.
+  This matches PR #8's reported 1956/4 within its own baseline. No regression.
+
+### Finding 1 — `main` is missing four security slices
+
+`gh pr view 5` gives `mergedAt` 2026-11-28T16:45:30Z with **`headRefOid` = `14b2a67`**. Four product
+commits were authored after that point and pushed to the same branch, which after a squash is no
+longer a delivery target. `git merge-base --is-ancestor <sha> origin/main` is false for all four:
+
+| Commit | Slice |
+| --- | --- |
+| `d47d15e` | `UseCase._load_note_for_action` + AST guard for the ADR-008 404/403 split |
+| `3b6631a` | redaction: `jwt`, `otp`, `totp`, `pin`, `passcode`, `code_verifier`, `one_time_code` |
+| `1c02241` | redaction: pairs at any position — `private_key_pem`, `access_key_id`, `x_api_key_header` |
+| `afd07e1` | `CookieAuthOriginGuardMiddleware` for cookie-authenticated unsafe requests |
+
+Measured on `main` before the fix: `is_sensitive_key("jwt")` → `False`, `("code_verifier")` →
+`False`, `("private_key_pem")` → `False`, `("x_api_key_header")` → `False`. That judgement is shared
+by the log formatter **and** the tool gateway's redaction obligation (ADR-014), so an unredacted
+credential could reach a log line *and* a gateway response.
+
+This is a reachability failure, not lost work. The commits existed and their branch CI was green;
+`main` simply never received them, and no gate compares `main` against the branch it came from.
+
+### Finding 2 — NEX-101 names two unrelated slices
+
+Operator-gate guard `ff8b6e63` (09:12) and legacy-policy migration repair `7fa47d2` (12:35) both
+claim the identifier. Roughly 40 references vs a handful. **The later claimant is renumbered
+NEX-106**; the earlier, more-cited one keeps NEX-101. No commit, PR, issue or merge SHA is rewritten
+— only the label moves, and every mention of the repair now reads "NEX-106 (authored as NEX-101)".
+
+### Done
+
+Four cherry-picks onto `main`. Product files applied cleanly; the only conflicts were in
+`docs/NEXUS/`, resolved by keeping `main`'s docs and recording the reconciliation in `STATE.md`.
+
+**Gates on the new branch:** ruff format clean · ruff check clean · mypy 145 files · pytest
+**2060 passed / 0 failed / 0 errors / 4 skipped** (+100 over the 1960 baseline) · alembic up/down
+exit 0 · frontend typecheck/lint/test/build exit 0.
+
+**Load-bearing:** reverting `itertools.pairwise` to the trailing-two-word test fails
+`TestWordPairPositionDoesNotMatter` on 4 named cases; unregistering the CSRF middleware fails
+exactly 4 wiring tests. Both restored and `diff -q` confirmed byte-identical.
+
+### Not done, and why
+
+- **Issue #7 (Jev/System One) not implemented.** Its first acceptance criterion is a *verified*
+  vendor integration contract. No authoritative Jev/System One API, MCP or protocol documentation
+  exists in the repository or is reachable by this agent. Inventing endpoints is what the issue
+  forbids; a speculative adapter behind a green conformance suite would be a stub the production
+  code ignores. Blocked, and reported as blocked.
+- **`ROADMAP.md` M1.5/M1.6 not reconciled.** Both read NOT STARTED while OIDC (`OidcIdentityProvider`,
+  `HttpOidcRelyingParty`, `external_identities`, login routes) and identity linkage (NEX-091) are
+  implemented and tested. Recorded as R41b; correcting the roadmap is its own slice and would widen
+  an already-large diff.
+
+### Next exact action
+
+Read CI on the pushed head per run, per job and per step. If green, mark NEX-106 VERIFIED and leave
+the merge to the owner. Then reconcile `ROADMAP.md` (M1.5/M1.6). Before trusting any future squash
+merge, run the R41 detector: `git log --no-merges <squash>..origin/<branch> -- src tests migrations`.
+
