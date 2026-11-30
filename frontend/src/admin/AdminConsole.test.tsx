@@ -1,7 +1,9 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "../api/errors";
+import type { MembershipList } from "../api/types";
 import { FAKE_ALICE, FAKE_BOB, FAKE_CAROL, FakeApiClient } from "../test/fakeApiClient";
 import { AdminConsole } from "./AdminConsole";
 
@@ -139,26 +141,74 @@ describe("AdminConsole", () => {
     expect(screen.getByText("Platform")).toBeInTheDocument();
   });
 
-  it("surfaces a permission error from the server without crashing", async () => {
+  it("ignores a stale detail response when the user switches organizations mid-load", async () => {
     const client = new FakeApiClient();
     client.selectIdentity(FAKE_ALICE);
-    const org = client.seedOrganization({
+    const orgA = client.seedOrganization({
+      name: "Org A",
       members: [
-        { userId: FAKE_ALICE, role: "org_admin" },
+        { userId: FAKE_ALICE, role: "org_owner" },
         { userId: FAKE_BOB, role: "org_member" },
       ],
     });
-    // A second owner so demoting is not blocked by the last-owner rule, and
-    // simulate the server rejecting a role above the actor's rank.
-    client.seedOrganization({ members: [{ userId: FAKE_CAROL, role: "org_owner" }] });
+    client.seedOrganization({
+      name: "Org B",
+      members: [{ userId: FAKE_ALICE, role: "org_owner" }],
+    });
+
+    // Hold Org A's member read open so Org B's (immediate) read wins the race,
+    // then release A's stale response.
+    let releaseA: (value: MembershipList) => void = () => {};
+    const realListMembers = client.listMembers.bind(client);
+    const spy = vi.spyOn(client, "listMembers").mockImplementation((organizationId) => {
+      if (organizationId === orgA.id) {
+        return new Promise<MembershipList>((resolve) => {
+          releaseA = resolve;
+        });
+      }
+      return realListMembers(organizationId);
+    });
+
+    render(<AdminConsole api={client} currentUserId={FAKE_ALICE} userLabel={labels()} />);
+
+    const orgBButton = await screen.findByRole("button", { name: /Org B/ });
+    const user = userEvent.setup();
+    await user.click(orgBButton);
+
+    // Org B has only Alice; Bob must never appear from Org A's stale response.
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
+    releaseA(await realListMembers(orgA.id));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(screen.queryByText("Bob")).not.toBeInTheDocument();
+    spy.mockRestore();
+  });
+
+  it("surfaces a permission error from the server in the UI when a write is rejected", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+      ],
+    });
+    // The UI offers the control (Alice has manage_roles), but the server can
+    // still reject the write; the console must show the error, not crash.
+    vi.spyOn(client, "changeMemberRole").mockRejectedValueOnce(
+      new ApiError({ message: "you do not have permission to manage roles", status: 403 }),
+    );
+
     await renderConsole(client);
 
-    // The admin cannot mint an owner; the select never offers it, so force the
-    // path by calling the API directly and confirm the console renders the
-    // resulting error rather than throwing.
-    const bob = (await client.listMembers(org.id)).items.find((m) => m.user_id === FAKE_BOB)!;
-    await expect(
-      client.changeMemberRole(org.id, bob.id, { role: "org_owner" }),
-    ).rejects.toMatchObject({ status: 403 });
+    const select = await screen.findByLabelText("Role for Bob");
+    const user = userEvent.setup();
+    await user.selectOptions(select, "org_admin");
+
+    expect(
+      await screen.findByText("You do not have permission to do that."),
+    ).toBeInTheDocument();
+    // The optimistic change did not stick.
+    expect(screen.getByLabelText("Role for Bob")).toHaveValue("org_member");
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { NotesApi } from "../api/client";
 import { ApiError } from "../api/errors";
@@ -80,10 +80,20 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
     [organizations, selectedId],
   );
 
+  // Guards against a stale response: switching organizations mid-load must not
+  // let the previous organization's members overwrite the newly selected one.
+  const latestRequestedOrg = useRef<string | null>(null);
+
   const loadDetail = useCallback(
     async (organizationId: string) => {
+      latestRequestedOrg.current = organizationId;
       setLoadingDetail(true);
       setDetailError(null);
+      // Clear the previous organization's data so it cannot flash while the
+      // new one loads.
+      setMembers([]);
+      setUnits([]);
+      setTeams([]);
       try {
         const [memberList, unitList, teamList]: [MembershipList, OrgUnitList, TeamList] =
           await Promise.all([
@@ -91,13 +101,15 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
             api.listOrgUnits(organizationId),
             api.listTeams(organizationId),
           ]);
+        if (latestRequestedOrg.current !== organizationId) return;
         setMembers(memberList.items);
         setUnits(unitList.items);
         setTeams(teamList.items);
       } catch (error) {
+        if (latestRequestedOrg.current !== organizationId) return;
         setDetailError(describe(error, "Could not load this organization's details."));
       } finally {
-        setLoadingDetail(false);
+        if (latestRequestedOrg.current === organizationId) setLoadingDetail(false);
       }
     },
     [api],
