@@ -15,7 +15,12 @@ import { Banner } from "../components/Banner";
 import { EmptyState } from "../components/EmptyState";
 import { AdminOrgChart } from "./AdminOrgChart";
 import { AdminMembers } from "./AdminMembers";
-import { hasCapability, organizationStatusLabel, ROLE_LABELS } from "./helpers";
+import {
+  hasCapability,
+  organizationStatusLabel,
+  ROLE_LABELS,
+  type LifecycleAction,
+} from "./helpers";
 
 interface AdminConsoleProps {
   api: NotesApi;
@@ -122,6 +127,9 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
   const canManageRoles = selected
     ? hasCapability(selected.caller_capabilities, "manage_roles")
     : false;
+  const canManageMemberships = selected
+    ? hasCapability(selected.caller_capabilities, "manage_memberships")
+    : false;
 
   const onRoleChange = useCallback(
     async (membership: Membership, role: OrganizationRole) => {
@@ -134,6 +142,22 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
         );
       } catch (error) {
         setActionError(describe(error, "Could not change that member's role."));
+      }
+    },
+    [api, selected],
+  );
+
+  const onLifecycleAction = useCallback(
+    async (membership: Membership, action: LifecycleAction) => {
+      if (!selected) return;
+      setActionError(null);
+      try {
+        const updated = await applyLifecycle(api, selected.id, membership.id, action);
+        setMembers((current) =>
+          current.map((m) => (m.id === updated.id ? updated : m)),
+        );
+      } catch (error) {
+        setActionError(describe(error, "Could not update that member."));
       }
     },
     [api, selected],
@@ -244,8 +268,10 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   callerRole={selected.caller_role}
                   currentUserId={currentUserId}
                   canManageRoles={canManageRoles}
+                  canManageMemberships={canManageMemberships}
                   userLabel={userLabel}
                   onRoleChange={onRoleChange}
+                  onLifecycleAction={onLifecycleAction}
                 />
               ) : (
                 <AdminOrgChart units={units} teams={teams} />
@@ -266,7 +292,26 @@ function describe(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
     if (error.status === 403) return "You do not have permission to do that.";
     if (error.status === 404) return "That organization is no longer available to you.";
+    // Everything else (e.g. a 422 rejected state change such as removing the
+    // last administrator) is best explained by the server's own message.
     return error.message;
   }
   return fallback;
+}
+
+/** Dispatch a lifecycle action to the matching API method. */
+function applyLifecycle(
+  api: NotesApi,
+  organizationId: string,
+  membershipId: string,
+  action: LifecycleAction,
+): Promise<Membership> {
+  switch (action) {
+    case "suspend":
+      return api.suspendMember(organizationId, membershipId);
+    case "reactivate":
+      return api.reactivateMember(organizationId, membershipId);
+    case "deprovision":
+      return api.deprovisionMember(organizationId, membershipId);
+  }
 }

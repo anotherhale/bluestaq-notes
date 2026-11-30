@@ -88,3 +88,36 @@ export function membershipStatusLabel(status: MembershipStatus): string {
 export function isDeprovisioned(status: MembershipStatus): boolean {
   return status === "deprovisioned";
 }
+
+/** A membership lifecycle action the console can offer. */
+export type LifecycleAction = "suspend" | "reactivate" | "deprovision";
+
+/**
+ * The lifecycle actions that make sense for a membership in a given state.
+ *
+ * Mirrors the server's domain transitions (`OrganizationMembership`):
+ * - `active` → may be suspended or deprovisioned;
+ * - `suspended` → may be reactivated or deprovisioned;
+ * - `deprovisioned` → terminal, no action is offered (reactivate would be a
+ *   rejected state change, so the console does not present it).
+ *
+ * The caller's capability is applied separately by the component, so this
+ * function answers only "what transitions does the *state* permit".
+ */
+export function lifecycleActions(status: MembershipStatus): LifecycleAction[] {
+  switch (status) {
+    case "active":
+      return ["suspend", "deprovision"];
+    case "suspended":
+      return ["reactivate", "deprovision"];
+    case "deprovisioned":
+      return [];
+  }
+}
+
+/** Human label for a lifecycle action button. */
+export const LIFECYCLE_LABELS: Record<LifecycleAction, string> = {
+  suspend: "Suspend",
+  reactivate: "Reactivate",
+  deprovision: "Deprovision",
+};
