@@ -147,3 +147,121 @@ export interface PermissionGrantInput {
   user_id: string;
   permission: PermissionLevel;
 }
+
+// ---------------------------------------------------------------------------
+// Organization administration (`/api/v1/organizations/...`).
+//
+// Mirrors `presentation/schemas.py` exactly. These are the tenant-admin types
+// the admin console renders. `caller_role` / `caller_capabilities` are the
+// caller's *own* view, computed server-side; the console uses them to decide
+// which controls to offer, but the server remains the sole authority.
+// ---------------------------------------------------------------------------
+
+export type OrganizationStatus = "active" | "suspended" | "archived";
+
+export type OrganizationRole =
+  | "org_owner"
+  | "org_admin"
+  | "org_security_admin"
+  | "org_auditor"
+  | "org_member";
+
+/** Administrative capability (`OrgPermission`). The unit the console gates on. */
+export type OrgCapability =
+  | "view_organization"
+  | "manage_organization"
+  | "manage_units"
+  | "manage_teams"
+  | "manage_memberships"
+  | "manage_roles"
+  | "view_audit"
+  | "approve_agent_action";
+
+export type MembershipStatus = "active" | "suspended" | "deprovisioned";
+
+export type UnitStatus = "active" | "archived";
+
+export type TeamStatus = "active" | "archived";
+
+export type OrgUnitType = "division" | "department" | "branch" | "program";
+
+/** `OrganizationResponse`. */
+export interface Organization {
+  id: string;
+  slug: string;
+  name: string;
+  status: OrganizationStatus;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  /** The caller's own role in this organization (never another member's). */
+  caller_role: OrganizationRole;
+  /** The caller's own capabilities, derived from `caller_role` server-side. */
+  caller_capabilities: OrgCapability[];
+}
+
+export interface OrganizationList {
+  items: Organization[];
+  meta: PageMeta;
+}
+
+/** `OrganizationUnitResponse`. */
+export interface OrgUnit {
+  id: string;
+  organization_id: string;
+  name: string;
+  slug: string;
+  unit_type: OrgUnitType;
+  parent_id: string | null;
+  status: UnitStatus;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OrgUnitList {
+  items: OrgUnit[];
+  meta: PageMeta;
+}
+
+/** `TeamResponse`. */
+export interface Team {
+  id: string;
+  organization_id: string;
+  unit_id: string;
+  name: string;
+  slug: string;
+  parent_team_id: string | null;
+  status: TeamStatus;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeamList {
+  items: Team[];
+  meta: PageMeta;
+}
+
+/** `MembershipResponse`. */
+export interface Membership {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  role: OrganizationRole;
+  status: MembershipStatus;
+  manager_user_id: string | null;
+  title: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MembershipList {
+  items: Membership[];
+  meta: PageMeta;
+}
+
+/** Request body for changing a member's organization role. */
+export interface MemberRoleChangeInput {
+  role: OrganizationRole;
+}
