@@ -1,16 +1,12 @@
 {
-  "active_task": {
-    "id": "NEX-124",
-    "phase": "recon-complete / design-pending",
-    "note": "resume at: design organization_audit_events table + emit on org mutations"
-  },
+  "active_task": "NEX-124 -- resume at: design organization_audit_events table + emit on org mutations (recon-complete / design-pending)",
   "blockers": [
     "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
-  "ci_status": "success on PR #34 @ ee65232 (backend 2m41s, frontend 33s); ai-dev now 12c4ab8",
-  "commit": "12c4ab8 (squash of PR #34)",
+  "ci_status": "green on ai-dev tip c6d1660 (PR #34 @ ee65232: backend 2m41s, frontend 33s); PR #30's code landed earlier at 89e21ab",
+  "commit": "c6d16609654c94c937c76a30f90b8adc7dd11c06",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -141,17 +137,33 @@
       "verdict": "APPROVE_WITH_NOTES"
     },
     {
+      "branch": "feat/admin-structure-editing",
+      "completed": "2026-11-30",
       "id": "NEX-123",
       "issue": 2,
-      "pr": 34,
-      "branch": "feat/admin-structure-editing",
-      "title": "Admin console structure editing (create units/teams, re-parent units)",
-      "verdict": "APPROVE_WITH_NOTES",
-      "reviewed_sha": "ee6523259e639bd9a9320434330eb92ce7ba1291",
       "merge_commit": "12c4ab8",
       "merge_verified_by": "gh pr view 34 + git show origin/ai-dev:frontend/src/admin/AdminOrgChart.tsx",
+      "pr": 34,
       "remediation_cycles": 1,
-      "completed": "2026-11-30"
+      "reviewed_sha": "ee6523259e639bd9a9320434330eb92ce7ba1291",
+      "title": "Admin console structure editing (create units/teams, re-parent units)",
+      "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "ac": "AC6, AC7, AC8, AC9",
+      "authored_as": "NEX-120 (renumbered twice: NEX-120 and NEX-123 were both claimed by parallel runs before this entry was visible)",
+      "branch": "nexus/18-durable-recovery",
+      "completed": "2026-11-30",
+      "id": "NEX-125",
+      "issue": 18,
+      "merge_commit": "89e21ab22295ddf4a28485a7d819c9c75b36567e",
+      "merge_verified_by": "nexus_merge (VERIFIED)",
+      "note": "nexus_watch supervisor (health FRESH/EXPIRED/STALLED/DEAD, exit 0/12/13), recovery-injection tests at every AC8 crash point, and a nexus_resume ALREADY_COMPLETED guard so a merged-but-still-open issue is not re-selected. THEMIS found a HIGH silent-failure defect at a47cfba: the heartbeat shape the module docstring documents (no progress_since) could never reach STALLED, so wedge detection was dead in the documented case while every test set the field by hand. Remediated at 285ba6f by having the watcher stamp the token itself from a --remember sidecar. LOW remains: the tools cannot start the fresh session if the OH runtime is gone; an external cron/event must.",
+      "pr": 30,
+      "remediation_cycles": 1,
+      "reviewed_sha": "71308e7dc00befb3f40701ae0fb4a9d01571d649",
+      "title": "Durable recovery: detect, classify and resume a dead autonomous run",
+      "verdict": "APPROVE_WITH_NOTES"
     }
   ],
   "decisions_this_run": [
@@ -163,19 +175,22 @@
     "Dogfooded the tool on real merged PRs before declaring it done: #24 -> VERIFIED, #22 -> CI_NOT_GREEN. A gate that has never been run against the history it exists to catch is a claim."
   ],
   "last_completed": {
-    "id": "NEX-123",
-    "issue": 2,
-    "pr": 34,
-    "branch": "feat/admin-structure-editing",
-    "title": "Admin console structure editing (create units/teams, re-parent units)",
-    "verdict": "APPROVE_WITH_NOTES",
-    "reviewed_sha": "ee6523259e639bd9a9320434330eb92ce7ba1291",
-    "merge_commit": "12c4ab8",
-    "merge_verified_by": "gh pr view 34 + git show origin/ai-dev:frontend/src/admin/AdminOrgChart.tsx",
+    "ac": "AC6, AC7, AC8, AC9",
+    "authored_as": "NEX-120 (renumbered twice: NEX-120 and NEX-123 were both claimed by parallel runs before this entry was visible)",
+    "branch": "nexus/18-durable-recovery",
+    "completed": "2026-11-30",
+    "id": "NEX-125",
+    "issue": 18,
+    "merge_commit": "89e21ab22295ddf4a28485a7d819c9c75b36567e",
+    "merge_verified_by": "nexus_merge (VERIFIED)",
+    "note": "nexus_watch supervisor (health FRESH/EXPIRED/STALLED/DEAD, exit 0/12/13), recovery-injection tests at every AC8 crash point, and a nexus_resume ALREADY_COMPLETED guard so a merged-but-still-open issue is not re-selected. THEMIS found a HIGH silent-failure defect at a47cfba: the heartbeat shape the module docstring documents (no progress_since) could never reach STALLED, so wedge detection was dead in the documented case while every test set the field by hand. Remediated at 285ba6f by having the watcher stamp the token itself from a --remember sidecar. LOW remains: the tools cannot start the fresh session if the OH runtime is gone; an external cron/event must.",
+    "pr": 30,
     "remediation_cycles": 1,
-    "completed": "2026-11-30"
+    "reviewed_sha": "71308e7dc00befb3f40701ae0fb4a9d01571d649",
+    "title": "Durable recovery: detect, classify and resume a dead autonomous run",
+    "verdict": "APPROVE_WITH_NOTES"
   },
-  "next_action": "Scope NEX-124 as a backend slice: (1) new append-only organization_audit_events table + migration (idempotent/reversible); (2) emit a structured event from every org admin mutation in application/use_cases/organization.py (unit create/move, team create, member invite/role/lifecycle/manager); (3) GET /api/v1/organizations/{id}/audit gated on view_audit with server-side filters + counted total + CSV export; (4) FakeApiClient + conformance tests + live e2e; (5) admin Audit tab in AdminConsole gated on view_audit with empty/error/loading states. Decide org-scoping explicitly: events are org-scoped; agents are owner-scoped, so org audit = admin mutations, not agent tool calls. Open PR -> THEMIS at exact head -> merge gate -> checkpoint.",
+  "next_action": "Close issue #18: all acceptance criteria met (code and tests on ai-dev at 89e21ab; AC3 fresh-session recovery demonstrated by this run resuming from the checkpoint and continuing). Also close issue #7, whose PR #29 merged as 0d6003a but left the issue open -- the merged-but-open pattern NEX-125 detects. NEX-124 (org audit events) remains the active parallel task.",
   "next_recommended": "The pre-merge half of the same defect. nexus_merge now refuses to record a merge whose CI was red, but nexus_review.evaluate() will still return APPROVED at a red head, so the loop can authorise a merge it should never start. At 4a655f2 it did exactly that. Same treatment: an observed CI fact that defaults to unknown and blocks.",
   "next_task": "NEX-124 (Issue #2 / ROADMAP M4.3) admin AUDIT VIEWER. Recon done: spec admin module #9 wants filter-by actor/org/agent/delegated-user/action/resource/result/date/correlation-id + CSV export (admin permission), server-side paging. DESIGN GAP: no org-scoped audit-event table exists; OrgCapability.VIEW_AUDIT is defined but consumed by no endpoint; only trail is agent-scoped tool_invocations (owner-only). AgentRow has owner_user_id only, no organization_id.",
   "pr_state": "PR #34 MERGED into ai-dev (squash 12c4ab8); branch feat/admin-structure-editing deleted.",
@@ -186,8 +201,9 @@
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "risks": [
     "THEMIS review is performed by the same agent that implemented; independence is procedural, not enforced. Recorded as a limitation, not claimed as separation.",
-    "nexus_review.evaluate() still has no CI notion: it can return APPROVED at a red head. The post-merge gate now catches this, but only after the merge. Tracked as #27.",
-    "THEMIS review is performed by the same agent that implemented; independence is procedural, not enforced. Recorded as a limitation, not claimed as separation."
+    "The recovery tools detect and recover a dead run but cannot start a fresh session if the OH runtime itself is gone; an external cron/event wake is required and is not shipped. Documented in RECOVERY_PROTOCOL.md section 6.",
+    "PR #10 targets main, not ai-dev; retargeting is an owner decision.",
+    "PR #35 (a stale tracking branch cut before PR #34) was closed as superseded; it would have dropped the PR #32/#33 THEMIS verdicts from reviews.json. This entry is landed on a branch cut from the current ai-dev instead."
   ],
   "run_id": "NEXUS-122",
   "run_summary": "Closed #25: nexus_merge verified where a merge landed and never whether the branch was healthy. PRs #22 and #23 had merged into ai-dev with main untouched while the backend job was failing, and both were recorded VERIFIED. Added an observed CiState (UNKNOWN/GREEN/RED) to MergeFacts, defaulting to UNKNOWN so a caller that never asked GitHub cannot pass by omission; RED and UNKNOWN block with a distinct CI_NOT_GREEN (exit 11). The CLI reads statusCheckRollup itself rather than accepting a --ci-green flag. Three states not a bool because 'I did not look' and 'I looked and it was red' have different remedies. Mutation battery 15/15 red, 0 survivors; the one survivor (exit 11 aliased to 0) exposed a hand-listed distinctness test that had omitted the new code. THEMIS reviewed 6907af0 (APPROVE_WITH_NOTES after remediating two of its own findings: undocumented exit 11 in the skill, and a self-contradictory 'moved from 48ef6fc to 48ef6fc' message). Merged a92b4d5 and verified with the fixed tool: PR #26 VERIFIED, PR #22 correctly CI_NOT_GREEN against live GitHub.",

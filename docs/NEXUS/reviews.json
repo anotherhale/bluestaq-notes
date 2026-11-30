@@ -458,6 +458,140 @@
       {
         "evidence": "",
         "impact": "",
+        "location": "docs/NEXUS/RECOVERY_PROTOCOL.md",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "tools detect and recover a dead run but cannot start the fresh session if the OH runtime itself is gone; an external cron or event must do that"
+      }
+    ],
+    "notes": [
+      "HIGH defect found at a47cfba (documented heartbeat shape could never reach STALLED) remediated at 285ba6f with a regression test over the exact documented shape",
+      "ALREADY_COMPLETED guard independently verified through the real nexus_resume CLI, not only unit tests"
+    ],
+    "pr": 30,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "root cause and evidence documented"
+      },
+      {
+        "satisfied": true,
+        "text": "mission state survives session termination"
+      },
+      {
+        "satisfied": true,
+        "text": "fresh-session recovery demonstrated"
+      },
+      {
+        "satisfied": true,
+        "text": "no duplicate work after recovery"
+      },
+      {
+        "satisfied": true,
+        "text": "recovery bounded and classified"
+      },
+      {
+        "satisfied": true,
+        "text": "failure injection tests pass"
+      },
+      {
+        "satisfied": true,
+        "text": "canonical documentation updated"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "285ba6f4383abfb2800491f34f78ee6ad1775e3b",
+    "validation": [
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy --strict",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/RECOVERY_PROTOCOL.md",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "tools detect and recover a dead run but cannot start the fresh session if the OH runtime itself is gone; an external cron or event must do that"
+      }
+    ],
+    "notes": [
+      "re-reviewed after merging ai-dev 0d6003a (#7 MCP decisioning) into the branch; 2615 passed / 4 skipped on the merged tree, mutation battery 20/20, so the previous 285ba6f approval is superseded",
+      "HIGH defect found at a47cfba (documented heartbeat shape could never reach STALLED) remediated at 285ba6f and still covered on the merged tree"
+    ],
+    "pr": 30,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "root cause and evidence documented"
+      },
+      {
+        "satisfied": true,
+        "text": "mission state survives session termination"
+      },
+      {
+        "satisfied": true,
+        "text": "fresh-session recovery demonstrated"
+      },
+      {
+        "satisfied": true,
+        "text": "no duplicate work after recovery"
+      },
+      {
+        "satisfied": true,
+        "text": "recovery bounded and classified"
+      },
+      {
+        "satisfied": true,
+        "text": "failure injection tests pass"
+      },
+      {
+        "satisfied": true,
+        "text": "canonical documentation updated"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "71308e7dc00befb3f40701ae0fb4a9d01571d649",
+    "validation": [
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy --strict",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
         "location": "frontend/src/admin/AdminConsole.tsx:291",
         "recommendation": "",
         "severity": "LOW",

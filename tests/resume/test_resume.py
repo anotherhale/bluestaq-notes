@@ -145,9 +145,18 @@ class TestTheRealCheckpoint:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = cli.main(["--input", str(path)])
-        # No active work, no PRs, no tickets: the honest answer is idle, not an error.
-        assert code == 6, buf.getvalue()
-        assert json.loads(buf.getvalue())["action"] == "IDLE"
+        # The point of this test is that the shipped file *parses*. Which
+        # decision it yields depends on live state (a run may legitimately have
+        # work in flight), so pin the parse, not a snapshot of the answer. The
+        # exit code must be one the tool actually documents, and never a parse
+        # error.
+        out = json.loads(buf.getvalue())
+        assert "error" not in out, buf.getvalue()
+        assert out["action"] in {"IDLE", "CONTINUE_TASK"}
+        assert code in {cli.EXIT_IDLE, cli.EXIT_CONTINUE_TASK}, buf.getvalue()
+        # With no active work the honest answer is idle, not an error.
+        if out["action"] == "IDLE":
+            assert code == cli.EXIT_IDLE
 
     def test_a_prose_completion_is_accepted_and_ignored(self) -> None:
         # Prose carries no PR number, so it cannot contradict GitHub: it must not
