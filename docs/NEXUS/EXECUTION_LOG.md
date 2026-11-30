@@ -13246,3 +13246,43 @@ AC10 (end-to-end proof of continuation and idle behaviour) is next. Each mechani
 is now proven alone — selection, review, merge — but nothing proves they compose
 into one run that selects, reviews, merges, records, and then correctly reports
 idle rather than inventing work.
+
+## NEXUS-115 — NEX-115 / issue #11 AC10
+
+**Selected because** AC10 was the composition criterion: every mechanism was
+proven alone, and none answered "what is the single next action?".
+
+**Implemented** `tools/nexus_cycle`, a pure decision over an observed world. It
+resolves nothing itself. Five outcomes, ordered deliberately: `ESCALATE` outranks
+`MERGE` because an exhausted PR or one aimed at the release branch is never "just
+needs review"; `MERGE`/`REVIEW` outrank `START` because half-delivered work comes
+before new work; `IDLE` is last and always explained.
+
+**The first live run found a real defect.** Dogfooding against actual GitHub state
+answered "REVIEW PR #10" — an open PR based on `main`. Following that advice merges
+autonomous work into the release branch. The planner now composes
+`nexus_select.misdirected_prs` and escalates; re-run against live state it returns
+`ESCALATE`, exit 7, naming the wrong base.
+
+**THEMIS found a second defect at `706965a`**: a non-open PR in the open list was
+accepted, so a stale read produced "MERGE a merged PR". Fixed at `25e273d` by
+refusing a stale world.
+
+**A battery lesson worth keeping.** The first mutation run was unreliable: Python
+invalidates `.pyc` by (mtime, size), and a same-size mutation written in the same
+second as the previous run is invisible to that check. The subprocess imported
+stale bytecode and reported GREEN on mutated source. Caught when a re-run said
+`EXIT_IDLE = 6` on disk but `0` at import. The harness now clears the affected
+`__pycache__` per mutation and runs with `PYTHONDONTWRITEBYTECODE`. 18 mutations,
+17 red, C15 documented equivalent.
+
+**Validation**: ruff format 369 files, ruff check clean, mypy 157 files, pytest
+2316 passed / 4 skipped.
+
+**Integrated**: PR #21 → `ai-dev` at `32d6afb`, verified by `nexus_merge`
+(`VERIFIED`, release branch unchanged).
+
+### Carried forward
+
+AC11 is the last criterion: a final report listing implementation, artifacts,
+proof evidence, limitations, and the owner-controlled `ai-dev` → `main` process.

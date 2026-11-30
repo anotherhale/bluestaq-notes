@@ -238,5 +238,78 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_cycle/__init__.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "planner has no notion of a ticket claimed by another worker; the claim registry is not consulted, so two workers could both answer START for one ticket"
+      }
+    ],
+    "notes": [
+      "Reviewed diff at 25e273d independently. Found the stale-world defect at 706965a by probe (a CLOSED PR yielded REVIEW), confirmed refused at this SHA.",
+      "Prior approval for 706965a is void: head moved."
+    ],
+    "pr": 21,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "loop continues: START when an eligible ticket and nothing in flight"
+      },
+      {
+        "satisfied": true,
+        "text": "loop reports idle when nothing is eligible, and explains it"
+      },
+      {
+        "satisfied": true,
+        "text": "an exhausted PR escalates rather than looping forever"
+      },
+      {
+        "satisfied": true,
+        "text": "a PR targeting the release branch escalates instead of merging"
+      },
+      {
+        "satisfied": true,
+        "text": "in-flight work precedes new work"
+      },
+      {
+        "satisfied": true,
+        "text": "a stale world is refused, not acted on"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "25e273df5e9c8ff9967bddd1163a3e43b9c242dd",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mutation battery 18 (17 red, C15 equivalent)",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

@@ -1,11 +1,12 @@
 {
   "active_task": null,
   "blockers": [
-    "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One"
+    "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One",
+    "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
   "ci_status": "see GitHub",
-  "commit": "520383f98841b6ad61b337dd80644bca9036a42b",
+  "commit": "32d6afbc01817f5f477b1de04e93fe1ca0c35141",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -39,6 +40,20 @@
       "reviewed_sha": "a0ee85554a6acb521aa15c20f2e19a86b6d7e685",
       "title": "Safely merge to ai-dev and verify the merge",
       "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "ac": "AC10",
+      "branch": "nexus/11-ac10-cycle-planner",
+      "completed": "2026-11-30",
+      "id": "NEX-115",
+      "issue": 11,
+      "merge_commit": "32d6afbc01817f5f477b1de04e93fe1ca0c35141",
+      "merge_verified_by": "nexus_merge (VERIFIED)",
+      "pr": 21,
+      "remediation_cycles": 1,
+      "reviewed_sha": "25e273df5e9c8ff9967bddd1163a3e43b9c242dd",
+      "title": "End-to-end proof the loop continues and reaches idle",
+      "verdict": "APPROVE_WITH_NOTES"
     }
   ],
   "decisions_this_run": [
@@ -47,12 +62,12 @@
     "Scanned NEXUS skills as policy sources, not just Markdown, because AC2 names the skills and a stale skill outranks correct prose -- it is the instruction the agent follows.",
     "Did not retarget PR #10 to ai-dev. It is an owner-visible decision about an existing open PR; recorded as follow-up instead of rewritten mid-flight."
   ],
-  "last_completed": "NEX-114 / issue #11 AC8: merge verification enforced by tools/nexus_merge (PR #20, merged 520383f)",
-  "next_action": "AC10: compose the mechanisms into one end-to-end run.",
+  "last_completed": "NEX-115 / issue #11 AC10: composition planner tools/nexus_cycle decides the single next action and can report IDLE (PR #21, merged 32d6afb)",
+  "next_action": "AC11: write the final report from the merged state.",
   "next_recommended": "Issue #11 AC4: autonomous task selection must avoid blocked, duplicate and in-progress tickets. Still prose in the standing directive -- nothing prevents the loop from picking up a ticket another agent holds. The same treatment as AC5/AC6/AC7 applies: make the exclusion rule a derived fact over issue/PR state rather than an instruction the coordinator is trusted to follow.",
-  "next_task": "Issue #11 AC10: end-to-end proof that the loop continues and reaches idle. Each mechanism is proven alone; nothing yet proves they compose into a run that selects, reviews, merges, records, and then correctly reports idle.",
-  "pr_state": "PR #20 merged into ai-dev; PR #19 merged earlier",
-  "product_commit": "520383f98841b6ad61b337dd80644bca9036a42b",
+  "next_task": "Issue #11 AC11: the final report (implementation, artifacts, proof evidence, limitations, owner-controlled ai-dev to main process)",
+  "pr_state": "PR #19, #20, #21 merged into ai-dev; PR #10 still open against main (escalated)",
+  "product_commit": "32d6afbc01817f5f477b1de04e93fe1ca0c35141",
   "product_commit_note": "ai-dev head after PR #17 squash merge. main remains 48ef6fcec86aaba99466b1e89cff3bf993b68064, untouched; promotion to main is owner-controlled.",
   "project_phase": "Issue #11 AC5, AC6 and AC7 are all enforced by tools/nexus_review: the verdict is SHA-bound, the remediation loop is counted, and validation evidence is required. AC3 resolved as a non-defect.",
   "push_status": "pushed",
@@ -60,7 +75,7 @@
   "risks": [
     "THEMIS review is performed by the same agent that implemented; independence is procedural, not enforced. Recorded as a limitation, not claimed as separation."
   ],
-  "run_id": "NEXUS-114",
+  "run_id": "NEXUS-115",
   "run_summary": "Created ai-dev, codified the branch policy as JSON, reconciled four documents and one runtime skill, widened CI to every declared work-branch prefix, and added 26 guard tests. Three THEMIS cycles: REJECT (prohibition never asserted), REJECT (enumeration does not converge), then APPROVE_WITH_NOTES after the structural rewrite, plus two self-found defects (dead duplicate constants; AC2's skills surface uncovered). Merged to ai-dev at 551e62a. main untouched at 48ef6fc.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
@@ -69,14 +84,14 @@
     "NEX-101": "VERIFIED at product ff8b6e63. CI PASSED at the product commit itself ff8b6e63 -- runs 46163954848 (push) and 46163960436 (pull_request), both completed/success. Read per job and per step via `gh run view <id> --json jobs`: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped, zero in any other state. This is the strongest anchor available: the verdict is on the product commit, not a later docs-only head. Local gates on the same tree: ruff format 330, ruff check clean, mypy 144 clean, pytest 1901 passed / 0 failed / 0 errors / 4 skipped.",
     "NEX-107": "VERIFIED and MERGED to ai-dev at squash 551e62a. CI success on both runs at head cd5b49b (push 46348148577, pull_request 46348153445), read per job and per step: Backend success, Frontend success, zero failed. Local gates on the same tree: ruff format 341 unchanged, ruff check clean, mypy 145 clean, pytest 2082 passed / 0 failed / 0 errors / 4 skipped."
   },
-  "timestamp": "2026-11-30T05:37:29+00:00",
+  "timestamp": "2026-11-30T06:04:12+00:00",
   "tracking_issue": "#11 open -- AC1 (ai-dev exists and is documented as the integration target) and AC2 (NEXUS prompt/skills forbid merging main, no longer contradict policy) are satisfied. Issue stays open: AC3-AC11 are program-level.",
   "uncommitted_work": "None in product paths. Untracked local scratch files (.openhands/, *.sh, solo-dev-profile*.json, github-*-backups/) are agent-local and not part of any PR.",
   "validation": {
-    "mypy": "154 files clean",
-    "pytest": "2271 passed, 4 skipped",
+    "mypy": "157 files clean",
+    "pytest": "2316 passed, 4 skipped",
     "ruff_check": "clean",
-    "ruff_format": "362 files formatted"
+    "ruff_format": "369 files formatted"
   },
-  "validation_status": "green on ai-dev @ 520383f"
+  "validation_status": "green on ai-dev @ 32d6afb"
 }
