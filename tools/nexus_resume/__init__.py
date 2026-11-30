@@ -61,6 +61,15 @@ class CompletedWork:
     Only the two fields that can *contradict* GitHub are carried: the PR number
     and the issue. The prose is not needed to decide anything, and parsing it
     would invite guesses.
+
+    ``pr`` is ``None`` for a prose entry. The real ``CHECKPOINT.json`` mixes both
+    shapes: early runs recorded completions as free text ("Merged PR #13 into
+    ai-dev after three THEMIS remediation cycles"), later runs as
+    ``{"issue": 11, "pr": 21}``. Refusing the prose entries made the tool unable
+    to read the actual checkpoint, which is worse than not reading them at all.
+    A prose entry cannot contradict GitHub -- it carries no number to compare --
+    so it contributes nothing to the conflict check. That is a limitation worth
+    stating, not a licence to pattern-match the prose for a number.
     """
 
     issue: int

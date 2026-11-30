@@ -80,8 +80,12 @@ def _checkpoint(raw: object) -> Checkpoint:
         raise ResumeError("checkpoint 'completed' must be a list")
     completed: list[CompletedWork] = []
     for entry in completed_raw:
+        # The real checkpoint mixes prose and objects. A prose entry is skipped:
+        # it cannot contradict GitHub because it carries no number to compare.
+        if isinstance(entry, str):
+            continue
         if not isinstance(entry, dict):
-            raise ResumeError("each completed entry must be an object")
+            raise ResumeError("each completed entry must be an object or a string")
         pr_number = entry.get("pr")
         if pr_number is not None and (
             not isinstance(pr_number, int) or isinstance(pr_number, bool)

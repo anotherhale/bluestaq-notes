@@ -7,6 +7,11 @@ second time -- or merges the second copy over the first.
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+from pathlib import Path
+
 import pytest
 
 from nexus_resume import (
@@ -116,3 +121,51 @@ class TestMalformedCheckpointsAreRefused:
     def test_a_non_positive_issue_is_refused(self) -> None:
         with pytest.raises(ResumeError, match="non-positive issue"):
             CompletedWork(issue=0)
+
+
+class TestTheRealCheckpoint:
+    """The file this repo actually ships must be readable by the tool.
+
+    This class is the one whose absence let a real defect through: the real
+    ``CHECKPOINT.json`` mixes prose completions (early runs) with objects (later
+    runs), and a parser accepting only objects could not read the checkpoint at
+    all. Dogfooding against a hand-written file hid it.
+    """
+
+    def test_the_real_checkpoint_is_readable(self, tmp_path: Path) -> None:
+        from nexus_resume import cli
+
+        real = Path(__file__).resolve().parents[2] / "docs/NEXUS/CHECKPOINT.json"
+        if not real.exists():  # pragma: no cover - checkout without docs
+            pytest.skip("CHECKPOINT.json not present")
+        raw = json.loads(real.read_text())
+        path = tmp_path / "in.json"
+        path.write_text(json.dumps({"checkpoint": raw, "tickets": [], "pull_requests": []}))
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = cli.main(["--input", str(path)])
+        # No active work, no PRs, no tickets: the honest answer is idle, not an error.
+        assert code == 6, buf.getvalue()
+        assert json.loads(buf.getvalue())["action"] == "IDLE"
+
+    def test_a_prose_completion_is_accepted_and_ignored(self) -> None:
+        # Prose carries no PR number, so it cannot contradict GitHub: it must not
+        # crash the parse, and it must not be pattern-matched for a number either.
+        from nexus_resume import cli
+
+        checkpoint = cli._checkpoint(
+            {
+                "completed": [
+                    "Merged PR #13 into ai-dev after three THEMIS cycles",
+                    {"issue": 11, "pr": 21},
+                ]
+            }
+        )
+        assert checkpoint.completed == (CompletedWork(issue=11, pr=21),)
+
+    def test_a_non_object_non_string_entry_is_refused(self) -> None:
+        from nexus_resume import cli
+
+        with pytest.raises(ResumeError, match="object or a string"):
+            cli._checkpoint({"completed": [42]})
