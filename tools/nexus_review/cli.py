@@ -36,7 +36,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
-from nexus_ci import CiError, CiState, read_ci
+from nexus_ci import CiError, CiObservation, CiState, observe_ci
 
 from . import (
     MAX_REMEDIATION_CYCLES,
@@ -188,16 +188,16 @@ def _requirement_from_spec(spec: str) -> Requirement:
     return Requirement(text=spec.strip(), satisfied=False)
 
 
-def _observe_ci(pr: int | None) -> CiState:
-    """Observe CI for a PR, or ``UNKNOWN`` when there is no PR to ask about.
+def _observe_ci(pr: int | None) -> CiObservation:
+    """Observe CI for a PR, or an unobserved reading when there is no PR to ask.
 
     ``UNKNOWN`` blocks, which is the honest answer for a caller that supplied no
     PR: no CI was observed, so none has passed. It is not an error -- a sha-only
     check still works -- but it cannot authorise a merge on its own.
     """
     if pr is None:
-        return CiState.UNKNOWN
-    return read_ci(pr)
+        return CiObservation(state=CiState.UNKNOWN, head=None)
+    return observe_ci(pr)
 
 
 def _cmd_check(args: argparse.Namespace, ledger: ReviewLedger) -> int:
@@ -213,12 +213,13 @@ def _cmd_check(args: argparse.Namespace, ledger: ReviewLedger) -> int:
         matches = [r for r in ledger.load() if r.sha == args.sha]
         review = matches[-1] if matches else None
     ci = _observe_ci(args.pr)
-    decision, reason = evaluate(review, head, ci=ci)
+    decision, reason = evaluate(review, head, ci=ci.state, ci_head=ci.head)
     payload: dict[str, object] = {
         "decision": decision.value,
         "reason": reason,
         "head": head,
-        "ci": ci.value,
+        "ci": ci.state.value,
+        "ci_head": ci.head,
         "reviewed_sha": review.sha if review else None,
         "verdict": review.verdict.value if review else None,
     }

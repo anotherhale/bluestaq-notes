@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol, cast
 
@@ -124,7 +125,7 @@ def from_gh_output(stdout: str) -> CiState:
 
 
 def read_ci(pr: int, *, runner: Runner | None = None) -> CiState:
-    """Observe a PR head's CI from GitHub.
+    """Observe a PR head's CI from GitHub, discarding the commit it describes.
 
     ``runner`` is injectable so tests need no live ``gh``; it defaults to
     ``subprocess.run``. The observation is read, never accepted as an argument -- a
@@ -132,9 +133,30 @@ def read_ci(pr: int, *, runner: Runner | None = None) -> CiState:
     to check, the same reason ``nexus_merge`` reads refs with ``ls-remote`` instead
     of trusting them.
     """
+    return observe_ci(pr, runner=runner).state
+
+
+@dataclass(frozen=True)
+class CiObservation:
+    """A CI reading and the commit it describes.
+
+    The head is carried with the state because the two come from one ``gh`` call
+    and must not be separated. Green CI at commit Y says nothing about head X, and
+    resolving the head from a *different* source (``git ls-remote``) invites
+    exactly that mismatch: a push between the two calls would let a passing build
+    of the old commit authorise the new one.
+    """
+
+    state: CiState
+    #: The commit the rollup describes, or ``None`` when ``gh`` did not report one.
+    head: str | None
+
+
+def observe_ci(pr: int, *, runner: Runner | None = None) -> CiObservation:
+    """Observe a PR's CI together with the head commit it was read at."""
     run: Runner = runner if runner is not None else cast(Runner, subprocess.run)
     result = run(
-        ["gh", "pr", "view", str(pr), "--json", "statusCheckRollup"],
+        ["gh", "pr", "view", str(pr), "--json", "statusCheckRollup,headRefOid"],
         capture_output=True,
         text=True,
     )
@@ -144,4 +166,12 @@ def read_ci(pr: int, *, runner: Runner | None = None) -> CiState:
         # operator nothing about what broke.
         detail = result.stderr.strip() or f"exit {result.returncode}, no stderr"
         raise CiError(f"gh pr view failed: {detail}")
-    return from_gh_output(result.stdout)
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise CiError(f"gh returned unparseable JSON: {exc}") from exc
+    head = payload.get("headRefOid") if isinstance(payload, dict) else None
+    return CiObservation(
+        state=parse_rollup(payload),
+        head=head if isinstance(head, str) and head else None,
+    )

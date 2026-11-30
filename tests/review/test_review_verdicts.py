@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from nexus_ci import CiState
+from nexus_ci import CiObservation, CiState
 from nexus_review import (
     MAX_REMEDIATION_CYCLES,
     Check,
@@ -722,6 +722,52 @@ class TestCliCiGate:
         out = json.loads(capsys.readouterr().out)
         assert out["ci"] == "GREEN"
 
+    def test_a_green_build_of_a_different_commit_does_not_authorise(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        # The head comes from ``git ls-remote`` and the rollup from ``gh pr view``;
+        # they are two calls, so a push between them can leave green CI describing
+        # an older commit than the head being merged. A passing build of commit Y is
+        # not evidence for commit X.
+        older = "b" * 40
+        green_at_older = json.dumps(
+            {
+                "statusCheckRollup": [{"status": "COMPLETED", "conclusion": "SUCCESS"}],
+                "headRefOid": older,
+            }
+        )
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n", ci_stdout=green_at_older)
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        code = cli.main(
+            ["--ledger", str(self._ledger(tmp_path)), "check", "--branch", "topic", "--pr", "13"]
+        )
+        out = json.loads(capsys.readouterr().out)
+        assert code == cli.EXIT_CI_NOT_GREEN
+        assert out["decision"] == "CI_NOT_GREEN"
+        assert out["ci"] == "GREEN"
+        assert out["ci_head"] == older
+
+    def test_a_green_build_at_the_head_permits_exit_zero(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        green_at_head = json.dumps(
+            {
+                "statusCheckRollup": [{"status": "COMPLETED", "conclusion": "SUCCESS"}],
+                "headRefOid": SHA_A,
+            }
+        )
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n", ci_stdout=green_at_head)
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        code = cli.main(
+            ["--ledger", str(self._ledger(tmp_path)), "check", "--branch", "topic", "--pr", "13"]
+        )
+        assert code == cli.EXIT_OK
+
     def test_a_sha_only_check_has_no_ci_and_blocks(
         self,
         tmp_path: Path,
@@ -915,7 +961,7 @@ class TestRemediationIsBounded:
         ledger.append(_review(head, Verdict.APPROVE, pr=7))
 
         monkeypatch.setattr(cli, "_live_head", lambda *a, **k: head)
-        monkeypatch.setattr(cli, "_observe_ci", lambda pr: GREEN)
+        monkeypatch.setattr(cli, "_observe_ci", lambda pr: CiObservation(CiState.GREEN, None))
         code = cli.main(["--ledger", str(ledger_path), "check", "--branch", "x", "--pr", "7"])
         out = json.loads(capsys.readouterr().out)
         assert out["decision"] == "APPROVED"
@@ -943,7 +989,7 @@ class TestRemediationIsBounded:
         head = shas[1]
 
         monkeypatch.setattr(cli, "_live_head", lambda *a, **k: head)
-        monkeypatch.setattr(cli, "_observe_ci", lambda pr: GREEN)
+        monkeypatch.setattr(cli, "_observe_ci", lambda pr: CiObservation(CiState.GREEN, None))
         code = cli.main(["--ledger", str(ledger_path), "check", "--branch", "x", "--pr", "7"])
         out = json.loads(capsys.readouterr().out)
         assert code == cli.EXIT_OK

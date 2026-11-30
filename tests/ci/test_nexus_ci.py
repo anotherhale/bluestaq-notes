@@ -16,7 +16,14 @@ import subprocess
 
 import pytest
 
-from nexus_ci import CiError, CiState, from_gh_output, parse_rollup, read_ci
+from nexus_ci import (
+    CiError,
+    CiState,
+    from_gh_output,
+    observe_ci,
+    parse_rollup,
+    read_ci,
+)
 
 SUCCESS = {"status": "COMPLETED", "conclusion": "SUCCESS"}
 FAILURE = {"status": "COMPLETED", "conclusion": "FAILURE"}
@@ -122,11 +129,34 @@ class TestObservation:
         fake = _FakeRun(json.dumps(rollup(SUCCESS)))
         assert read_ci(26, runner=fake) is CiState.GREEN
         assert fake.calls[0][:4] == ["gh", "pr", "view", "26"]
-        assert "statusCheckRollup" in fake.calls[0]
+        assert any("statusCheckRollup" in arg for arg in fake.calls[0])
+
+    def test_the_observed_head_comes_from_the_same_call_as_the_state(self) -> None:
+        # The state and the commit it describes must not be separable. Reading them
+        # from different sources is how a green build of an old commit certifies a
+        # new head that was pushed between the two reads.
+        payload = {"statusCheckRollup": [SUCCESS], "headRefOid": "a" * 40}
+        fake = _FakeRun(json.dumps(payload))
+        observation = observe_ci(26, runner=fake)
+        assert observation.state is CiState.GREEN
+        assert observation.head == "a" * 40
+        assert len(fake.calls) == 1
+        assert any("headRefOid" in arg for arg in fake.calls[0])
+
+    def test_a_missing_head_is_reported_as_absent_not_invented(self) -> None:
+        fake = _FakeRun(json.dumps({"statusCheckRollup": [SUCCESS]}))
+        assert observe_ci(26, runner=fake).head is None
 
     def test_a_failed_gh_call_raises_rather_than_guessing(self) -> None:
         # A broken observation is a broken gate. Reporting UNKNOWN would be safe
         # but would hide that the query itself failed, so the caller must see it.
         fake = _FakeRun(returncode=1, stderr="HTTP 404")
         with pytest.raises(CiError, match="HTTP 404"):
+            read_ci(26, runner=fake)
+
+    def test_a_failed_gh_call_with_no_stderr_still_names_the_exit_status(self) -> None:
+        # gh can fail with empty stderr. An error whose message is empty tells the
+        # operator nothing about what broke.
+        fake = _FakeRun(returncode=137, stderr="   ")
+        with pytest.raises(CiError, match="137"):
             read_ci(26, runner=fake)

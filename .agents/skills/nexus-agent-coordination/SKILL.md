@@ -353,6 +353,13 @@ Every open PR must carry its observed CI in `world.json`; a PR whose build was n
 observed is refused rather than assumed green or assumed red. The number `11` means
 "fix the build" in `nexus_review`, `nexus_merge` and `nexus_cycle` alike.
 
+The observed CI also carries the commit it describes. `nexus_review check` reads
+the head from `git ls-remote` and the rollup from `gh pr view`; they are two calls,
+so a push in between can leave a green build describing an older commit than the
+head about to merge. A green build of commit Y is not evidence for commit X, so a
+mismatch between the observed CI head and the live head is reported as `11`, not
+as `0`.
+
 Idle is a result, not a failure. A loop that cannot say "done" cannot be trusted
 to say "next": given no way to report the backlog exhausted, an agent will
 manufacture a reason to continue. Report idle and stop.

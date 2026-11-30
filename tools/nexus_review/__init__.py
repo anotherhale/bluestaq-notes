@@ -310,6 +310,7 @@ def evaluate(
     current_head: str,
     *,
     ci: CiState = CiState.UNKNOWN,
+    ci_head: str | None = None,
 ) -> tuple[Decision, str]:
     """Decide whether ``review`` authorises integration at ``current_head``.
 
@@ -380,6 +381,16 @@ def evaluate(
             Decision.CI_NOT_GREEN,
             f"verdict is {review.verdict.value} at {review.sha[:12]}, but CI there is "
             f"{ci.value}; an acceptable review does not outvote a build that did not pass",
+        )
+    if ci_head is not None and ci_head != current_head:
+        # Green, but green *somewhere else*. The rollup was read at one commit and
+        # the head resolved at another; a push between the two calls would otherwise
+        # let a passing build of the old commit authorise the new one. The build we
+        # must trust is the one at the head we are about to merge.
+        return (
+            Decision.CI_NOT_GREEN,
+            f"CI is {ci.value} at {ci_head[:12]}, but the head is {current_head[:12]}; "
+            "the passing build describes a different commit, so it is not evidence here",
         )
     return Decision.APPROVED, f"reviewed and approved at {review.sha[:12]}"
 
