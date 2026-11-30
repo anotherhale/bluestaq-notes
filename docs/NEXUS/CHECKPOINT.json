@@ -1,12 +1,12 @@
 {
-  "active_task": "NEX-109 -- issue #11 AC6: bound the remediation/re-review loop at three cycles with escalation, enforced by the mechanism rather than by prose. COMPLETE, MERGED.",
+  "active_task": "NEX-110 -- issue #11 AC7: validation evidence must be truthful, recorded, and required for an autonomous merge decision. COMPLETE, MERGED.",
   "blockers": [
     "None for NEX-107.",
     "Issue #7 (Jev/System One) remains blocked: no authoritative vendor contract exists or is reachable."
   ],
   "branch": "ai-dev",
-  "ci_status": "PASSED on ai-dev @ 8597977 (push event, all jobs).",
-  "commit": "8597977a605fdbeabc6cb9fde92c4e917143e091",
+  "ci_status": "PASSED on ai-dev @ 36ab1a2 (push event, all jobs).",
+  "commit": "36ab1a2116e3553cc9838272ba8de22172a3f86c",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -22,31 +22,30 @@
     "Did not retarget PR #10 to ai-dev. It is an owner-visible decision about an existing open PR; recorded as follow-up instead of rewritten mid-flight."
   ],
   "last_completed": {
-    "ac": "AC6 - remediation bounded at 3 cycles, escalation enforced in the exit code",
-    "branch": "nexus/11-ac6-bounded-remediation",
+    "ac": "AC7 - validation evidence structured, required, and load-bearing in evaluate()",
+    "branch": "nexus/11-ac7-required-evidence",
     "findings": [
-      "LOW self-found: check exited 0 while payload said escalate - FIXED (EXIT_EXHAUSTED=6)",
-      "LOW: remaining could go negative above the limit - FIXED (floored at zero, regression added)"
+      "LOW: a reviewer can still claim an exit code they did not observe - documented, not fixable in this layer (only CI can prove a suite ran)"
     ],
     "issue": 11,
-    "merge_commit": "8597977a605fdbeabc6cb9fde92c4e917143e091",
-    "merged_at": "2026-11-30T04:25:00Z",
-    "mutation_battery": "9/9 red, restored byte-identical",
-    "pr": 16,
-    "pr_url": "https://github.com/anotherhale/bluestaq-notes/pull/16",
+    "merge_commit": "36ab1a2116e3553cc9838272ba8de22172a3f86c",
+    "merged_at": "2026-11-30T04:52:00Z",
+    "mutation_battery": "12 mutations, 11 red, 1 documented equivalent (M3)",
+    "pr": 17,
+    "pr_url": "https://github.com/anotherhale/bluestaq-notes/pull/17",
     "remediation_cycles": 0,
-    "reviewed_sha": "1dc83bb4f501d1ceb1e526ee0b1cf18a11e0af5f",
+    "reviewed_sha": "58e40881c01e8d5c97b8533be7fa30565ab7ac78",
     "themis_verdict": "APPROVE_WITH_NOTES",
-    "ticket": "NEX-109",
-    "validation": "ruff format --check 348 files; ruff check clean; mypy 148 files; pytest 2136 passed / 4 skipped; CI green on ai-dev @ 8597977"
+    "ticket": "NEX-110",
+    "validation": "ruff format --check 348 files; ruff check clean; mypy 148 files; pytest 2158 passed / 4 skipped; CI 4/4 jobs pass on PR #17 and on ai-dev @ 36ab1a2"
   },
-  "next_action": "Issue #11 AC7: validation evidence must be truthful, recorded, and required for autonomous merge decisions. AC5 and AC6 now make the verdict and the cycle count machine-checkable; AC7 is the remaining piece of the same seam -- today `validation` is a free-text field a reviewer types, so a merge decision cannot tell a run suite from a claimed one.",
-  "next_recommended": "Issue #11 AC7: validation evidence must be truthful, recorded, and required for autonomous merge decisions. AC5 and AC6 now make the verdict and the cycle count machine-checkable; AC7 is the remaining piece of the same seam -- today `validation` is a free-text field a reviewer types, so a merge decision cannot tell a run suite from a claimed one.",
-  "next_task": "Issue #11 AC7: validation evidence must be truthful, recorded, and required for autonomous merge decisions. AC5 and AC6 now make the verdict and the cycle count machine-checkable; AC7 is the remaining piece of the same seam -- today `validation` is a free-text field a reviewer types, so a merge decision cannot tell a run suite from a claimed one.",
+  "next_action": "Issue #11 AC4: autonomous task selection must avoid blocked, duplicate and in-progress tickets. Still prose in the standing directive -- nothing prevents the loop from picking up a ticket another agent holds. The same treatment as AC5/AC6/AC7 applies: make the exclusion rule a derived fact over issue/PR state rather than an instruction the coordinator is trusted to follow.",
+  "next_recommended": "Issue #11 AC4: autonomous task selection must avoid blocked, duplicate and in-progress tickets. Still prose in the standing directive -- nothing prevents the loop from picking up a ticket another agent holds. The same treatment as AC5/AC6/AC7 applies: make the exclusion rule a derived fact over issue/PR state rather than an instruction the coordinator is trusted to follow.",
+  "next_task": "Issue #11 AC4: autonomous task selection must avoid blocked, duplicate and in-progress tickets. Still prose in the standing directive -- nothing prevents the loop from picking up a ticket another agent holds. The same treatment as AC5/AC6/AC7 applies: make the exclusion rule a derived fact over issue/PR state rather than an instruction the coordinator is trusted to follow.",
   "pr_state": "PR #13 MERGED 2026-11-30T03:41:14Z (squash) into ai-dev at 551e62a. Branch nexus/11-ai-dev-integration-target retained, not deleted.",
-  "product_commit": "8597977a605fdbeabc6cb9fde92c4e917143e091",
-  "product_commit_note": "ai-dev head after PR #16 squash merge. main remains 48ef6fcec86aaba99466b1e89cff3bf993b68064, untouched; promotion to main is owner-controlled.",
-  "project_phase": "Issue #11 AC5 (SHA-bound review) and AC6 (bounded remediation) enforced by tools/nexus_review. AC3 resolved as a non-defect (session-lifetime snapshot), not an outstanding task.",
+  "product_commit": "36ab1a2116e3553cc9838272ba8de22172a3f86c",
+  "product_commit_note": "ai-dev head after PR #17 squash merge. main remains 48ef6fcec86aaba99466b1e89cff3bf993b68064, untouched; promotion to main is owner-controlled.",
+  "project_phase": "Issue #11 AC5, AC6 and AC7 are all enforced by tools/nexus_review: the verdict is SHA-bound, the remediation loop is counted, and validation evidence is required. AC3 resolved as a non-defect.",
   "push_status": "Pushed. ai-dev remote head 551e62a, confirmed by `git ls-remote --heads origin ai-dev`.",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "risks": [
@@ -54,7 +53,7 @@
     "The contradiction rule reads English heuristically. It guards the defect class that existed (a doc naming main as the autonomous target) and is pinned by examples in both directions, but a novel wording outside the verb list could still pass.",
     "STATE.md and EXECUTION_LOG.md narrate history and legitimately mention main, so they are not scanned by the rule. STATE.md's branch-policy row was corrected by hand; its historical rows still describe main as where past work landed, which is true of those runs."
   ],
-  "run_id": "NEXUS-111",
+  "run_id": "NEXUS-112",
   "run_summary": "Created ai-dev, codified the branch policy as JSON, reconciled four documents and one runtime skill, widened CI to every declared work-branch prefix, and added 26 guard tests. Three THEMIS cycles: REJECT (prohibition never asserted), REJECT (enumeration does not converge), then APPROVE_WITH_NOTES after the structural rewrite, plus two self-found defects (dead duplicate constants; AC2's skills surface uncovered). Merged to ai-dev at 551e62a. main untouched at 48ef6fc.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",

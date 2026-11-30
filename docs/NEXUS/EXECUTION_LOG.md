@@ -13059,3 +13059,86 @@ fires. Battery M8/M9 added and both red.
 AC7 is the remaining piece of the same seam: `validation` is still free text a
 reviewer types, so a merge decision cannot distinguish a run suite from a claimed
 one. That is the next slice.
+
+---
+
+## Run NEXUS-112 — NEX-110: evidence a merge can stand on (issue #11 AC7)
+
+| Field | Value |
+| --- | --- |
+| Run ID | `NEXUS-112` |
+| Branch | `nexus/11-ac7-required-evidence` |
+| Starting commit | `87a7a1f` (`ai-dev`) |
+| Ending commit | `36ab1a2` (`ai-dev`, after squash merge) |
+| Phase | Issue #11 AC7 |
+
+### The defect
+
+`Review.validation` was a `str`, and `evaluate()` never read it. A reviewer could
+record `"pytest, ruff, mypy -- all green"`, or record nothing at all, and `check`
+still returned `APPROVED`. The evidence was a claim, and the decision that
+consumed it could not tell a claim from a fact.
+
+This is the third instance of one pattern on this branch, which is why it was
+worth finishing rather than leaving: AC5 made the *verdict* machine-checkable,
+AC6 made the *cycle count* machine-checkable, AC7 makes the *evidence*
+machine-checkable. Each time, the fix was to derive the fact instead of trusting
+the sentence.
+
+### The shape
+
+```python
+Check(command: str, exit_code: int = 0, ran: bool = True)
+Requirement(text: str, satisfied: bool = False)
+```
+
+`evaluate()` now refuses `APPROVED` when: there are no checks; any check failed;
+any check is `ran=False`; or any requirement is unmet.
+
+The defaults carry the intent, and they are the part most likely to be "tidied"
+into a bug later:
+
+- `Requirement.satisfied` defaults to **False**, so a criterion nobody marked
+  refuses the merge. Defaulting to True would grant integration to whatever the
+  reviewer forgot to check.
+- `Check(ran=False, exit_code=0)` is **unconstructible**. An unrun check has no
+  outcome; recording one as passing is the precise untruth this field exists to
+  prevent. `:notrun` therefore must carry a non-zero code.
+
+### Ordering was a deliberate choice
+
+Staleness is checked *before* missing evidence. Both block, so a test cannot tell
+the two orders apart on the decision alone — only on the reason. That matters:
+an operator holding a stale verdict must be told to re-review the new commit, not
+sent off to add checks to a review that is void regardless.
+
+### Legacy records lose authority rather than inheriting it
+
+The ledger on disk predates this shape. A string `validation` loads as a check
+with `ran=False`; a string `requirements` loads as an unmet criterion. Verified
+against the real `docs/NEXUS/reviews.json`: both records load, and PR #14's
+evidence-free approval no longer authorises anything. The safe direction for a
+format change is to lose the approval, not to inherit it.
+
+### Verification
+
+- Gates: `ruff format --check` 348 files, `ruff check` clean, `mypy` 148 files,
+  `pytest` **2158 passed / 4 skipped**. CI 4/4 on PR #17 and on `ai-dev @ 36ab1a2`.
+- Mutation battery **12 mutations, 11 red**. Two survivors in the first run, and
+  they were different kinds of finding:
+  - **M10** (requirement defaults to satisfied) was a **real gap** — nothing
+    pinned the default. Regression added; now red.
+  - **M3** (unrun check counts as passing) is an **equivalent mutant**: the `ran`
+    conjunct in `Check.passed` is unreachable because `__post_init__` forbids
+    `ran=False, exit_code=0`. Recorded in the battery as equivalent rather than
+    deleted, and the invariant that makes it equivalent is pinned separately by
+    `test_an_unrun_check_cannot_claim_success`; M4 proves removing that invariant
+    is caught. Deleting M3 would hide the redundancy from the next reader.
+- The probe that found the AC6 defect was run again here against the new code
+  (nine adversarial inputs, three shape guards, legacy-string loading) rather than
+  trusting the suite to have covered the same ground.
+
+### Carried forward
+
+AC4 (selection must avoid blocked/duplicate/in-progress tickets) is the next
+prose-only requirement. Same treatment applies.
