@@ -68,7 +68,7 @@ known-first-party = ["notes_service"]
 [tool.mypy]
 python_version = "3.12"
 mypy_path = "src:tools"
-packages = ["notes_service", "nexus_coord", "nexus_review", "nexus_select", "nexus_merge", "nexus_cycle", "nexus_resume"]
+packages = ["notes_service", "nexus_coord", "nexus_review", "nexus_select", "nexus_merge", "nexus_cycle", "nexus_resume", "nexus_retry"]
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]

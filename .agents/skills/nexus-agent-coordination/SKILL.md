@@ -346,3 +346,30 @@ PR per finished item), and the same `tickets`/`pull_requests` as the cycle.
 GitHub wins every disagreement. A checkpoint is a claim about the past; GitHub is
 the present. When the two cannot both be true, escalate rather than pick one —
 picking is how a stale checkpoint becomes a duplicated merge.
+
+### Retry a blip, never a defect
+
+When a phase fails, classify the failure before retrying it. A single retry
+counter will happily spend three attempts on a broken test or a corrupt
+checkpoint and call the waste "resilience". The kind decides whether retrying
+can help; the count only bounds it:
+
+```bash
+python -m nexus_retry --input failure.json
+```
+
+`failure.json` carries `failure.kind`, `failure.fingerprint` (a stable error
+line or code — hash it with `nexus_retry.fingerprint_of`), `attempt` (1-based),
+and optionally `previous` and `max_attempts`.
+
+- `0` — `RETRY`: retry after `delay_seconds` (exponential, jittered, capped at 60s).
+- `4` — `BLOCKED`: another run holds this work. Stop; it is not yours to retry.
+- `7` — `ESCALATE`: not retryable, budget spent, or the same failure repeated
+  unchanged. Stop and say why.
+- `1` — error: the input is malformed; fix the invocation, do not retry it.
+
+Only `TRANSIENT` and `NETWORK` retry. A failing test, a corrupt checkpoint, an
+ambiguous destructive action, a duplicate claim and a session crash all stop —
+a session crash resumes through `nexus_resume`, not by replaying the phase that
+died. A repeat with the same kind and fingerprint escalates immediately: the
+world did not move, so another attempt would fail the same way.
