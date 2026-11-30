@@ -321,3 +321,28 @@ that has exhausted remediation, is never "just needs review" — acting on it me
 either merging into `main` or grinding forever, so it goes to the owner instead of
 being buried under new work. `2` and `3` are not used here; they mean "lease held"
 and "no task" in `nexus_coord`.
+
+### Recover before you plan
+
+`nexus_cycle` reads GitHub and nothing else. That is wrong for a run that died
+mid-implementation: `active_task` is set, no PR exists yet, and the cycle answers
+`START` — so the ticket is implemented a second time and the copy may be merged
+over the first. Run the recovery check first, and let it win:
+
+```bash
+python -m nexus_resume --input resume.json   # checkpoint + observed GitHub state
+```
+
+`resume.json` carries `checkpoint.active_task`, `checkpoint.completed` (issue and
+PR per finished item), and the same `tickets`/`pull_requests` as the cycle.
+
+- `0` — `START`: nothing active; this ticket is eligible.
+- `8` — `CONTINUE_PR`: an open PR exists. Resume its lifecycle; do not start a ticket.
+- `9` — `CONTINUE_TASK`: interrupted mid-implementation. Resume that work; do not re-select.
+- `6` — `IDLE`: nothing active, nothing eligible.
+- `7` — `ESCALATE`: the checkpoint and GitHub disagree — two open PRs, or a PR the
+  checkpoint calls complete is still open. A human resolves it.
+
+GitHub wins every disagreement. A checkpoint is a claim about the past; GitHub is
+the present. When the two cannot both be true, escalate rather than pick one —
+picking is how a stale checkpoint becomes a duplicated merge.
