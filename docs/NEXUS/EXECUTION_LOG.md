@@ -13372,3 +13372,117 @@ A local gate run is only evidence about CI if it ran with CI's environment. An
 exported `PYTHONPATH` made two separate test files pass locally and fail in CI, and
 the exported variable was invisible in the output — the suite just said "passed".
 When a gate is green locally and red in CI, suspect the shell before the code.
+
+## NEXUS-118 — The merge gate must refuse a merge whose CI was not green (#25)
+
+**Date**: 2026-11-29 · **PR**: #26 · **Reviewed SHA**: `6907af0` · **Merge**: `a92b4d5` · **Verdict**: APPROVE_WITH_NOTES
+
+### Why this, and not the supervisor
+
+AC6 of #18 is still the next *feature*. But THEMIS's MEDIUM finding on #24 was a
+live defect in the gate that had already let two PRs land on a red build. Fixing
+the thing that lets bad work through outranks adding new work.
+
+### What the gate was doing
+
+`nexus_merge` answered "did the merge land where it was allowed to?" It never asked
+"was it safe to merge?". PRs #22 and #23 merged into `ai-dev` with `main` untouched
+while the backend job was failing, and both were recorded `VERIFIED`. The
+verification was *correct* — they did land in the right place. It simply had no
+opinion about the build.
+
+`nexus_review.evaluate()` has the same blind spot from the other side: it checks the
+review record, and CI is not in that record. At `4a655f2` it returned `APPROVED` for
+a PR whose backend job was red.
+
+### What was built
+
+An observed `CiState` on `MergeFacts`, read from `statusCheckRollup`:
+
+```
+UNKNOWN → blocks (exit 11)   "an unchecked build is not a passing one"
+RED     → blocks (exit 11)   "a build that never passed"
+GREEN   → proceeds
+```
+
+Three states, not a bool, because "I did not look" and "I looked and it was red" have
+different remedies — a broken gate versus a broken build. The default is `UNKNOWN`,
+so a caller that never asked GitHub cannot pass by saying nothing.
+
+The CLI reads the rollup itself. A `--ci-green` flag would let the caller assert the
+very fact the gate exists to check — the same reason the module already reads refs
+with `ls-remote` instead of trusting them.
+
+Ordering is deliberate: `WRONG_BASE` and `RELEASE_MOVED` are checked before
+`CI_NOT_GREEN`. A merge into `main` must be named as a boundary breach even when the
+build was also red, or the operator fixes the build and believes the destination was
+fine.
+
+### Dogfooded on real history
+
+A gate that has never been run against the history it exists to catch is a claim,
+not evidence. After the fix, against live GitHub:
+
+```
+PR #24 → VERIFIED     (exit 0)    CI green
+PR #22 → CI_NOT_GREEN (exit 11)   merged over a failing backend
+```
+
+### Two defects the tests found, and one the battery found
+
+**Pending checks were treated as malformed.** A CheckRun in flight is
+`status: IN_PROGRESS, conclusion: null`. The first version raised on it. It is
+*pending*, not malformed, and pending is not green.
+
+**The mutation battery produced one survivor**: `EXIT_CI_NOT_GREEN = 0`, aliasing a
+red build to success — the most dangerous possible mutation. It survived because
+`test_the_codes_are_all_distinct` hand-listed five codes and had never been updated
+for the sixth. The test now derives its set from `MergeOutcome`. This is the second
+time in this repo that a hand-maintained set silently omitted a new member; the first
+was `nexus_retry`'s unreachable `BLOCKED`.
+
+Final battery: **15/15 red, 0 survivors.**
+
+### THEMIS review of `4e81eaa` — and remediation
+
+THEMIS found two things on the first SHA, both real:
+
+- **MEDIUM**: the coordination skill still listed only exits `0/8/9/10`. A
+  coordinator following it would not know `11` exists. This is exactly the
+  mechanism/guidance drift that `test_merge_contract.py` exists to catch, and the
+  test did not cover it. Two contract tests now derive documented outcomes from
+  `MergeOutcome`; verified by redacting the skill and watching the test fail.
+- **LOW**: an abbreviated `--release-before` against a full SHA produced `main moved
+  from 48ef6fc to 48ef6fc` — fail-safe, but it reads as a contradiction and hides
+  that the real problem is a short SHA. Refs are now reported as given.
+
+Re-reviewed at `6907af0` → **APPROVE_WITH_NOTES**. The remaining MEDIUM is the
+pre-merge gate, carried forward as #27.
+
+### Validation
+
+| Gate | Result |
+| --- | --- |
+| `ruff format --check` | 382 files already formatted |
+| `ruff check` | All checks passed |
+| `mypy` | Success, 163 source files |
+| `pytest` | **2449 passed, 4 skipped** |
+| CI at `6907af0` | both runs success, Backend + Frontend, 0 failed steps |
+
+Merged at `a92b4d5`, verified with the fixed tool: `VERIFIED`, `main` unchanged at
+`48ef6fc`.
+
+### Carried forward
+
+- **#27**: `nexus_review.evaluate()` still has no CI notion. The post-merge gate now
+  catches a red merge, but only *after* the merge. The loop can still authorise one
+  it should never start. Same treatment applies.
+- **AC6 of #18** remains: an independent supervisor, preferring an external observer
+  over a heartbeat the run writes about itself.
+
+### Lesson
+
+A gate that checks one axis reports success on every other axis it never looked at.
+`VERIFIED` read as "this merge is fine"; it meant "this merge landed in the right
+place". Two PRs rode through on that gap. When a verdict word sounds total, check
+what it actually quantifies over — the unchecked axes are where the failures are.

@@ -311,5 +311,66 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "MEDIUM",
+        "title": "nexus_merge verifies destination and CI, but nexus_review.evaluate() still has no CI notion, so a review can approve a red build (unfixed, follow-up)"
+      }
+    ],
+    "notes": [],
+    "pr": 26,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "issue #25 AC1:merge record carries observed CI"
+      },
+      {
+        "satisfied": true,
+        "text": "issue #25 AC2:red and unknown both block with distinct outcome"
+      },
+      {
+        "satisfied": true,
+        "text": "issue #25 AC3:unobserved CI cannot be green by omission"
+      },
+      {
+        "satisfied": true,
+        "text": "issue #25 AC4:regression test for red CI refused"
+      },
+      {
+        "satisfied": true,
+        "text": "issue #25 AC5:CLI exposes observation and own exit code"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "6907af0cf3cb25a074e5a6dcbdaf9e90f38f4031",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
