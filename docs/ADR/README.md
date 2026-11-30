@@ -24,6 +24,7 @@ and immutable; superseding a decision means adding a new ADR.
 | [ADR-016](ADR-016-risk-based-approval.md) | Risk is derived from the capability, and it can only raise the gate |
 | [ADR-017](ADR-017-operator-access-log-retention.md) | The operator access log is retained on a bounded window; erasing it is its own authority |
 | [ADR-018](ADR-018-table-wide-constraints-must-admit-history.md) | A table-wide constraint must admit the history it will be evaluated against |
+| [ADR-019](ADR-019-organization-audit-trail.md) | The organization audit trail is written in the mutation's own transaction |
 
 
 See also the [Enterprise Authorization Architecture](../AUTHORIZATION_ARCHITECTURE.md) and [Authorization Policy Model](../AUTHORIZATION_POLICY_MODEL.md).

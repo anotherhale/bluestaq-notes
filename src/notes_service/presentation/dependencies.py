@@ -46,6 +46,32 @@ def get_principal(request: Request, container: ContainerDep) -> Principal:
 
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
 
+#: Request header a client may set to tie several calls to one logical action.
+CORRELATION_ID_HEADER = "X-Correlation-ID"
+_MAX_CORRELATION_ID_LENGTH = 128
+
+
+def get_correlation_id(request: Request) -> str | None:
+    """Read the caller-supplied ``X-Correlation-ID``, if any.
+
+    This is a *tracing* hint, not an authorization input, so it is optional and
+    never trusted for anything but grouping audit rows. It is bounded and
+    stripped so a hostile client cannot use it to bloat the audit table or smuggle
+    control characters into logs; an over-long or empty value is simply ignored
+    rather than rejected, because a bad trace id must not fail the mutation it
+    merely annotates.
+    """
+    raw = request.headers.get(CORRELATION_ID_HEADER)
+    if raw is None:
+        return None
+    value = raw.strip()
+    if not value or len(value) > _MAX_CORRELATION_ID_LENGTH:
+        return None
+    return value
+
+
+CorrelationIdDep = Annotated[str | None, Depends(get_correlation_id)]
+
 
 def enforce_rate_limit(principal: PrincipalDep, container: ContainerDep) -> None:
     """Apply the configured rate limit to every protected API request.

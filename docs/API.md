@@ -364,6 +364,42 @@ Revoke a collaborator's access.
 
 ---
 
+## Organization audit trail
+
+### `GET /api/v1/organizations/{organization_id}/audit-events`
+
+Read a filtered, paged slice of the organization's administrative audit trail —
+who changed what, when. Every administrative mutation (organization create/update,
+unit create/move, team create, member invite/role/manager/suspend/reactivate/
+deprovision, team-member add/remove) appends one event in the mutation's own
+transaction. Gated on the `view_audit` capability (Auditor and Security-admin
+hold it).
+
+Query parameters (all optional; an unset one does not filter):
+
+- `action` — one `AuditAction`, e.g. `member.role_changed`.
+- `actor_user_id` — only events performed by this user.
+- `resource_type` — only events touching this resource kind.
+- `result` — `success` or `denied` (nothing writes `denied` yet).
+- `correlation_id` — only events sharing this `X-Correlation-ID`.
+- `since` — inclusive lower bound on `occurred_at`.
+- `until` — **exclusive** upper bound, so adjacent windows do not double-count
+  the boundary event.
+- `limit` (`1..200`, default 50) and `offset` (`>= 0`).
+
+Newest first. `meta.total` is the size of the **filtered** set, not `len(items)`,
+so a caller can tell a complete trail from a capped page.
+
+**200** with `{ "items": [...], "meta": { "total", "limit", "offset" } }`. Each
+item carries `id`, `organization_id`, `actor_user_id`, `action`, `resource_type`,
+`resource_id`, `result`, `occurred_at`, `correlation_id`, and a `metadata` object
+of action-specific detail (never note content).
+
+`404` if the caller is not a member (no tenant enumeration); `403` if the caller
+is a member without `view_audit`. See `docs/ADR/ADR-019`.
+
+---
+
 ## Tool gateway (agents)
 
 Agent-only surface. It is the HTTP edge over the same governed use case that

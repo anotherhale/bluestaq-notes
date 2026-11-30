@@ -159,8 +159,10 @@ These checks fail the build if the boundaries erode.
 - The rate limiter is process-local (see `docs/SECURITY.md`).
 - `Readiness` does not perform a database round-trip; it is intentionally cheap.
   A deeper check can be added behind the same endpoint.
-- There is no event/audit bus; `granted_by`/`created_at` on permissions are the
-  only audit trail.
+- There is no event/audit bus. Two purpose-built trails exist instead:
+  `tool_invocations` (agent-scoped, owner-only) and
+  `organization_audit_events` (org-scoped, read under `view_audit`; see
+  `docs/ADR/ADR-019`). Neither is a general event stream.
 
 
 ## Enterprise authorization target

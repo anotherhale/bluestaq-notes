@@ -99,6 +99,40 @@ class TestMigrationChain:
         assert _tables(migrated_db) >= ORGANIZATION_TABLES
 
 
+class TestAuditEventSchemaParity:
+    """The migrated ``organization_audit_events`` must match the ORM model.
+
+    Tests build their schema with ``Base.metadata.create_all``; deployments run
+    the migration. If the two disagree, the tests validate a schema production
+    never has. ``alembic check`` catches missing tables/indexes but **not**
+    column server defaults, so this compares the defaults directly.
+    """
+
+    def test_migrated_defaults_match_the_model(self, migrated_db: Path) -> None:
+        from notes_service.infrastructure.db.models import OrganizationAuditRow
+
+        model_defaults = {
+            column.name: None if column.server_default is None else column.server_default.arg
+            for column in OrganizationAuditRow.__table__.columns
+        }
+        with sqlite3.connect(migrated_db) as connection:
+            migrated = {
+                row[1]: row[4]  # column name -> dflt_value
+                for row in connection.execute("PRAGMA table_info(organization_audit_events)")
+            }
+
+        for name, model_default in model_defaults.items():
+            if model_default is None:
+                assert migrated[name] is None, f"{name}: model has no default, migration does"
+            else:
+                # SQLite stores the default textually, quoting a string literal.
+                expected = str(model_default).strip("'")
+                assert migrated[name] is not None, f"{name}: migration is missing a default"
+                assert expected in migrated[name], (
+                    f"{name}: model default {expected!r} != migrated {migrated[name]!r}"
+                )
+
+
 class TestApprovalValidityBackfill:
     """The approval-validity backfill must run against a *non-empty* table.
 

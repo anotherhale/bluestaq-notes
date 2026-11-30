@@ -649,6 +649,68 @@ class ToolInvocationRow(Base):
     )
 
 
+class OrganizationAuditRow(Base):
+    """One administrative mutation of an organization (NEX-124, ROADMAP M4.3).
+
+    The org-scoped counterpart to ``tool_invocations``: that table records what
+    an *agent* did and is readable only by the owner, while this one records what
+    an *administrator* did and is readable by any holder of ``VIEW_AUDIT``. They
+    are kept apart deliberately — merging them would expose owner-private agent
+    activity to every auditor in the tenant.
+
+    Append-only by construction: the adapter has no update or delete path and
+    ``add`` only ever inserts. Unlike ``operator_access_log`` the ordering key is
+    the ``occurred_at`` timestamp (the event's own time), with ``id`` as a
+    tiebreak, because an audit read is filtered by date range and "newest first"
+    must agree with that filter; a monotonic surrogate would order by insertion
+    and disagree with ``occurred_at`` once a caller supplies an explicit time.
+
+    ``organization_id`` is a foreign key that cascades: deleting a tenant should
+    remove its trail, because the trail has no meaning without the tenant.
+    ``actor_user_id`` is **not** a foreign key and does not cascade: the record
+    must outlive the deletion of the account that made it. Cascading would let
+    deleting a user erase the evidence of what that user changed, which is the
+    one thing an audit trail must never permit. The id is stored as a value.
+    """
+
+    __tablename__ = "organization_audit_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUIDType, primary_key=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType,
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(UUIDType, nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    result: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="success", server_default="success"
+    )
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, index=True)
+    correlation_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    #: JSON object of action-specific detail. Text, not JSON, for the same
+    #: reason ``PolicyVersionRow.rules`` is: the column is a durable record of
+    #: what happened, not a queryable dimension. Never holds note content.
+    metadata_json: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}", server_default="{}"
+    )
+
+    __table_args__ = (
+        CheckConstraint("result IN ('success','denied')", name="audit_result_valid"),
+        CheckConstraint("length(action) >= 1", name="audit_action_not_empty"),
+        CheckConstraint("length(resource_type) >= 1", name="audit_resource_type_not_empty"),
+        CheckConstraint("length(resource_id) >= 1", name="audit_resource_id_not_empty"),
+        Index(
+            "ix_organization_audit_events_org_occurred_at",
+            "organization_id",
+            "occurred_at",
+        ),
+    )
+
+
 class AgentRunRow(Base):
     """One durable agent run: an ordered plan of governed tool steps.
 
@@ -955,6 +1017,7 @@ __all__ = [
     "NoteStarRow",
     "OperatorAccessRow",
     "OperatorGrantRow",
+    "OrganizationAuditRow",
     "OrganizationMembershipRow",
     "OrganizationRow",
     "OrganizationUnitRow",
