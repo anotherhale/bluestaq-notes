@@ -38,8 +38,10 @@ from typing import NoReturn
 
 from . import (
     MAX_REMEDIATION_CYCLES,
+    Check,
     Decision,
     Finding,
+    Requirement,
     Review,
     ReviewError,
     ReviewLedger,
@@ -113,8 +115,8 @@ def _cmd_record(args: argparse.Namespace, ledger: ReviewLedger) -> int:
             verdict=Verdict(args.verdict),
             reviewer=args.reviewer,
             pr=args.pr,
-            requirements=args.requirements or "",
-            validation=args.validation or "",
+            requirements=tuple(_requirement_from_spec(spec) for spec in (args.requirement or [])),
+            validation=tuple(_check_from_spec(spec) for spec in (args.check or [])),
             findings=findings,
             notes=tuple(args.note or ()),
         )
@@ -138,6 +140,44 @@ def _finding_from_spec(spec: str) -> Finding:
     severity, title = parts[0].strip().upper(), parts[1].strip()
     location = parts[2].strip() if len(parts) > 2 else ""
     return Finding(severity=severity, title=title, location=location)
+
+
+def _check_from_spec(spec: str) -> Check:
+    """Parse ``command`` or ``command=exit_code``, optionally ``command=exit:notrun``.
+
+    The command is the part that must be quoted truthfully, so it comes first and
+    takes the whole string up to the last ``=``; a command may itself contain
+    ``=`` (``pytest -k a=b``), and splitting on the first would truncate it.
+    """
+    ran = True
+    body = spec.strip()
+    if body.endswith(":notrun"):
+        ran, body = False, body[: -len(":notrun")]
+    if "=" in body:
+        command, _, tail = body.rpartition("=")
+        try:
+            exit_code = int(tail)
+        except ValueError as exc:
+            raise ReviewError(f"check {spec!r} must end with an integer exit code") from exc
+    else:
+        command, exit_code = body, 0
+    if not ran and exit_code == 0:
+        # Check.__post_init__ refuses this too; failing here names the flag.
+        raise ReviewError(f"check {spec!r} is marked :notrun, so it cannot carry exit code 0")
+    return Check(command=command.strip(), exit_code=exit_code, ran=ran)
+
+
+def _requirement_from_spec(spec: str) -> Requirement:
+    """Parse ``text`` or ``text=met``.
+
+    Unsatisfied is the default on purpose: a criterion is unmet until the reviewer
+    says otherwise, so forgetting the suffix blocks the merge rather than granting
+    it.
+    """
+    text, _, tail = spec.rpartition("=")
+    if text and tail.strip().lower() == "met":
+        return Requirement(text=text.strip(), satisfied=True)
+    return Requirement(text=spec.strip(), satisfied=False)
 
 
 def _cmd_check(args: argparse.Namespace, ledger: ReviewLedger) -> int:
@@ -199,8 +239,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     record.add_argument("--reviewer", required=True)
     record.add_argument("--pr", type=int, default=None)
-    record.add_argument("--requirements", default=None)
-    record.add_argument("--validation", default=None)
+    record.add_argument(
+        "--requirement",
+        action="append",
+        default=None,
+        help="an acceptance criterion: 'text' (unmet) or 'text=met' (satisfied)",
+    )
+    record.add_argument(
+        "--check",
+        action="append",
+        default=None,
+        help="a validation check: 'command' (exit 0), 'command=2', or 'command=1:notrun'",
+    )
     record.add_argument(
         "--finding",
         action="append",

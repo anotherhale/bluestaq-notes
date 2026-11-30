@@ -126,3 +126,26 @@ def test_the_remediation_limit_constant_matches_the_documented_three() -> None:
     assert "3 cycles" in SKILL.read_text(), (
         "the skill no longer states the 3-cycle limit in the words the constant encodes"
     )
+
+
+def test_the_skill_names_the_evidence_flags() -> None:
+    # AC7: validation evidence must be required, not typed into a free-text field.
+    # The flags are the interface; if the skill stops naming them, a reviewer will
+    # record a verdict with no checks and only find out when the merge is refused.
+    text = SKILL.read_text()
+    assert "--check" in text, "the skill must tell reviewers to record checks with --check"
+    assert "--requirement" in text, (
+        "the skill must tell reviewers to record acceptance criteria with --requirement"
+    )
+
+
+def test_the_mechanism_requires_evidence_for_approval() -> None:
+    # The load-bearing property of AC7, asserted against the real function rather
+    # than the prose: an otherwise perfect approval with no checks is refused.
+    from nexus_review import Decision, Review, Verdict, evaluate
+
+    sha = "a" * 40
+    review = Review(sha=sha, verdict=Verdict.APPROVE, reviewer="themis")
+    decision, reason = evaluate(review, sha)
+    assert decision is Decision.BLOCKED
+    assert "no validation evidence" in reason

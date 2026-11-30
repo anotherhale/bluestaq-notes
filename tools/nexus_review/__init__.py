@@ -92,6 +92,77 @@ class Finding:
 
 
 @dataclass(frozen=True)
+class Check:
+    """One validation command, its outcome, and whether it was actually run.
+
+    AC7 requires validation evidence to be truthful and *required*. A free-text
+    field satisfies neither: a reviewer can type a command they never ran, and
+    nothing can tell the difference. Splitting it into a command, an exit status
+    and an explicit ``ran`` flag does not make a liar honest -- a reviewer can
+    still claim an exit code -- but it does make the claim *checkable*: the shape
+    rejects "passed" with no command, and ``evaluate`` can refuse a merge whose
+    evidence is missing rather than trusting a sentence.
+
+    ``ran`` is separate from ``exit_code`` on purpose. The dangerous case is not
+    a failing check (which blocks anyway) but a check reported as passing that was
+    never executed -- so the one thing a caller must state, and cannot imply, is
+    whether it ran.
+    """
+
+    command: str
+    exit_code: int = 0
+    ran: bool = True
+
+    def __post_init__(self) -> None:
+        if not self.command.strip():
+            raise ReviewError("a validation check needs the command that was run")
+        if not self.ran and self.exit_code == 0:
+            raise ReviewError(
+                f"check {self.command!r} is recorded as not run but with exit_code 0; "
+                "an unrun check has no outcome, and recording it as passing is exactly "
+                "the untruthful evidence this field exists to prevent"
+            )
+
+    @property
+    def passed(self) -> bool:
+        return self.ran and self.exit_code == 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"command": self.command, "exit_code": self.exit_code, "ran": self.ran}
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> Check:
+        return cls(
+            command=str(raw["command"]),
+            exit_code=int(raw.get("exit_code", 0)),
+            ran=bool(raw.get("ran", True)),
+        )
+
+
+@dataclass(frozen=True)
+class Requirement:
+    """One acceptance criterion and whether the reviewer found it satisfied.
+
+    Recorded rather than assumed so that "the requirements were addressed" is a
+    list of things that were checked, not a sentence that asserts they were.
+    """
+
+    text: str
+    satisfied: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.text.strip():
+            raise ReviewError("a requirement needs its text")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"text": self.text, "satisfied": self.satisfied}
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> Requirement:
+        return cls(text=str(raw["text"]), satisfied=bool(raw.get("satisfied", False)))
+
+
+@dataclass(frozen=True)
 class Review:
     """One reviewer's verdict on one commit, and nothing else.
 
@@ -103,8 +174,8 @@ class Review:
     verdict: Verdict
     reviewer: str
     pr: int | None = None
-    requirements: str = ""
-    validation: str = ""
+    requirements: tuple[Requirement, ...] = field(default_factory=tuple)
+    validation: tuple[Check, ...] = field(default_factory=tuple)
     findings: tuple[Finding, ...] = field(default_factory=tuple)
     notes: tuple[str, ...] = field(default_factory=tuple)
 
@@ -127,14 +198,22 @@ class Review:
     def blocking_findings(self) -> tuple[Finding, ...]:
         return tuple(f for f in self.findings if f.blocking)
 
+    @property
+    def failed_checks(self) -> tuple[Check, ...]:
+        return tuple(c for c in self.validation if not c.passed)
+
+    @property
+    def unmet_requirements(self) -> tuple[Requirement, ...]:
+        return tuple(r for r in self.requirements if not r.satisfied)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "sha": self.sha,
             "verdict": self.verdict.value,
             "reviewer": self.reviewer,
             "pr": self.pr,
-            "requirements": self.requirements,
-            "validation": self.validation,
+            "requirements": [r.to_dict() for r in self.requirements],
+            "validation": [c.to_dict() for c in self.validation],
             "findings": [
                 {
                     "severity": f.severity,
@@ -176,11 +255,43 @@ class Review:
             verdict=verdict,
             reviewer=reviewer,
             pr=int(pr) if isinstance(pr, int) else None,
-            requirements=str(raw.get("requirements", "")),
-            validation=str(raw.get("validation", "")),
+            requirements=_requirements_from(raw.get("requirements", [])),
+            validation=_checks_from(raw.get("validation", [])),
             findings=findings,
             notes=tuple(str(n) for n in raw.get("notes", [])),
         )
+
+
+def _requirements_from(raw: object) -> tuple[Requirement, ...]:
+    """Read requirements from the current list form or the legacy string form.
+
+    The ledger on disk predates this shape. A record written before it is a plain
+    string; refusing to load it would make the audit trail unreadable, and reading
+    it as *no* requirements would silently turn an old approval into one that
+    satisfies AC7. So a legacy string becomes a single requirement marked
+    unsatisfied: the merge is then refused until someone re-records it properly,
+    which is the safe direction for a format change.
+    """
+    if isinstance(raw, str):
+        return (Requirement(text=raw, satisfied=False),) if raw.strip() else ()
+    if not isinstance(raw, list):
+        raise ReviewError("requirements must be a list of {text, satisfied} records")
+    return tuple(Requirement.from_dict(item) for item in raw)
+
+
+def _checks_from(raw: object) -> tuple[Check, ...]:
+    """Read validation checks from the current list form or the legacy string form.
+
+    Same reasoning as ``_requirements_from``: a legacy string becomes a check that
+    is explicitly recorded as *not run*, so it cannot authorise a merge. The
+    alternative -- treating a typed sentence as a passing check -- is the exact
+    defect AC7 exists to close.
+    """
+    if isinstance(raw, str):
+        return (Check(command=raw, exit_code=1, ran=False),) if raw.strip() else ()
+    if not isinstance(raw, list):
+        raise ReviewError("validation must be a list of {command, exit_code, ran} records")
+    return tuple(Check.from_dict(item) for item in raw)
 
 
 def _is_full_sha(value: str) -> bool:
@@ -215,6 +326,33 @@ def evaluate(review: Review | None, current_head: str) -> tuple[Decision, str]:
         return (
             Decision.BLOCKED,
             f"verdict is {review.verdict.value} but unresolved blocking findings remain ({titles})",
+        )
+    # AC7: validation evidence is required, not decorative. The verdict says what
+    # the reviewer concluded; the checks say what was actually run. A merge that
+    # rests on a verdict alone rests on a sentence.
+    if not review.validation:
+        return (
+            Decision.BLOCKED,
+            "no validation evidence is recorded; a verdict with no checks behind it "
+            "cannot authorise integration",
+        )
+    failed = review.failed_checks
+    if failed:
+        details = ", ".join(
+            f"{c.command} (exit {c.exit_code})" if c.ran else f"{c.command} (not run)"
+            for c in failed
+        )
+        return (
+            Decision.BLOCKED,
+            f"verdict is {review.verdict.value} but validation did not pass: {details}",
+        )
+    unmet = review.unmet_requirements
+    if unmet:
+        texts = "; ".join(r.text for r in unmet)
+        return (
+            Decision.BLOCKED,
+            f"verdict is {review.verdict.value} but acceptance criteria are recorded as "
+            f"unmet: {texts}",
         )
     return Decision.APPROVED, f"reviewed and approved at {review.sha[:12]}"
 

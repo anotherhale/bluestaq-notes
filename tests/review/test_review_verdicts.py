@@ -20,8 +20,10 @@ import pytest
 
 from nexus_review import (
     MAX_REMEDIATION_CYCLES,
+    Check,
     Decision,
     Finding,
+    Requirement,
     Review,
     ReviewError,
     ReviewLedger,
@@ -41,6 +43,10 @@ def _review(sha: str = SHA_A, verdict: Verdict = Verdict.APPROVE, **kw: object) 
     # unless the case is specifically about findings.
     if verdict is Verdict.REJECT and "findings" not in kw:
         kw["findings"] = (Finding(severity="HIGH", title="blocks integration"),)
+    # AC7 requires validation evidence to integrate, so the default review carries
+    # a passing check. Cases about the evidence itself pass their own.
+    if "validation" not in kw:
+        kw["validation"] = (Check(command="pytest", exit_code=0),)
     return Review(sha=sha, verdict=verdict, reviewer="themis", **kw)  # type: ignore[arg-type]
 
 
@@ -139,12 +145,139 @@ class TestRecordIntegrity:
             SHA_A,
             Verdict.APPROVE_WITH_NOTES,
             pr=13,
-            requirements="AC5",
-            validation="pytest",
+            requirements=(Requirement(text="AC5", satisfied=True),),
+            validation=(Check(command="pytest", exit_code=0), Check("ruff", exit_code=2)),
             findings=(Finding("LOW", "tidy", location="a.py:1"),),
             notes=("follow up",),
         )
         assert Review.from_dict(review.to_dict()) == review
+
+
+class TestValidationEvidenceIsRequired:
+    """AC7: a verdict with no checks behind it cannot authorise integration.
+
+    The property is that the *evidence* is load-bearing, not that the reviewer is
+    trusted. Each case below removes or corrupts one piece of evidence while
+    leaving the verdict acceptable, and every one must be refused.
+    """
+
+    def test_a_verdict_with_no_evidence_is_blocked(self) -> None:
+        decision, reason = evaluate(_review(validation=()), SHA_A)
+        assert decision is Decision.BLOCKED
+        assert "no validation evidence" in reason
+
+    def test_a_failing_check_blocks_even_though_the_verdict_approves(self) -> None:
+        review = _review(validation=(Check("pytest", exit_code=1),))
+        decision, reason = evaluate(review, SHA_A)
+        assert decision is Decision.BLOCKED
+        assert "pytest" in reason and "exit 1" in reason
+
+    def test_a_check_that_never_ran_blocks(self) -> None:
+        # The dangerous case: evidence-shaped, but nothing happened. It must not
+        # be able to pass by looking like a check.
+        review = _review(validation=(Check("pytest", exit_code=1, ran=False),))
+        decision, reason = evaluate(review, SHA_A)
+        assert decision is Decision.BLOCKED
+        assert "not run" in reason
+
+    def test_an_unmet_requirement_blocks(self) -> None:
+        review = _review(requirements=(Requirement(text="AC7", satisfied=False),))
+        decision, reason = evaluate(review, SHA_A)
+        assert decision is Decision.BLOCKED
+        assert "AC7" in reason
+
+    def test_one_failing_check_among_passing_ones_blocks(self) -> None:
+        # Passing checks must not outvote a failing one. Averaging evidence is
+        # how a real failure gets buried under green neighbours.
+        review = _review(
+            validation=(
+                Check("ruff"),
+                Check("mypy"),
+                Check("pytest", exit_code=1),
+            )
+        )
+        decision, _ = evaluate(review, SHA_A)
+        assert decision is Decision.BLOCKED
+
+    def test_evidence_and_requirements_together_authorise(self) -> None:
+        # The positive control: with real evidence and met criteria, the merge is
+        # allowed. Without this, "block everything" would pass the suite above.
+        review = _review(
+            requirements=(Requirement(text="AC7", satisfied=True),),
+            validation=(Check("pytest"), Check("ruff")),
+        )
+        decision, _ = evaluate(review, SHA_A)
+        assert decision is Decision.APPROVED
+
+    def test_staleness_is_reported_before_missing_evidence(self) -> None:
+        # Ordering matters for the operator: a stale verdict must be re-reviewed,
+        # not merely topped up with checks. Telling them "no evidence" would send
+        # them to fix the wrong thing.
+        decision, reason = evaluate(_review(SHA_A, validation=()), SHA_B)
+        assert decision is Decision.STALE
+        assert "head is now" in reason
+
+
+class TestCheckShape:
+    def test_a_check_needs_a_command(self) -> None:
+        with pytest.raises(ReviewError, match="needs the command"):
+            Check(command="   ")
+
+    def test_an_unrun_check_cannot_claim_success(self) -> None:
+        with pytest.raises(ReviewError, match="not run but with exit_code 0"):
+            Check(command="pytest", exit_code=0, ran=False)
+
+    def test_an_unrun_check_may_record_a_failure(self) -> None:
+        # Not running a check is not itself a shape error -- it is an outcome the
+        # evaluator must be able to see and refuse. Forbidding the record would
+        # push callers to just omit the check, which hides it.
+        check = Check(command="pytest", exit_code=1, ran=False)
+        assert check.passed is False
+
+    def test_a_requirement_needs_text(self) -> None:
+        with pytest.raises(ReviewError, match="needs its text"):
+            Requirement(text=" ")
+
+    def test_a_requirement_defaults_to_unmet(self) -> None:
+        # The default is the safety property, not a convenience: a criterion the
+        # reviewer forgot to mark is unmet, so the merge is refused. Defaulting to
+        # satisfied would grant integration to whatever nobody remembered to check.
+        assert Requirement("AC7").satisfied is False
+
+
+class TestLegacyRecords:
+    """The ledger predates this shape; old records must not silently pass.
+
+    A record written when ``validation`` was a string must not be read as
+    satisfying AC7. The safe direction for a format change is to *lose* the
+    approval, not to inherit it.
+    """
+
+    def test_a_legacy_string_validation_is_read_as_not_run(self) -> None:
+        raw = _review().to_dict()
+        raw["validation"] = "pytest, ruff, mypy -- all green"
+        loaded = Review.from_dict(raw)
+        assert loaded.validation == (
+            Check(command="pytest, ruff, mypy -- all green", exit_code=1, ran=False),
+        )
+        decision, _ = evaluate(loaded, SHA_A)
+        assert decision is Decision.BLOCKED
+
+    def test_a_legacy_string_requirement_is_read_as_unmet(self) -> None:
+        raw = _review().to_dict()
+        raw["requirements"] = "AC7"
+        loaded = Review.from_dict(raw)
+        assert loaded.requirements == (Requirement(text="AC7", satisfied=False),)
+        decision, _ = evaluate(loaded, SHA_A)
+        assert decision is Decision.BLOCKED
+
+    def test_an_empty_legacy_string_is_no_evidence(self) -> None:
+        raw = _review().to_dict()
+        raw["validation"] = ""
+        loaded = Review.from_dict(raw)
+        assert loaded.validation == ()
+        decision, _ = evaluate(loaded, SHA_A)
+        assert decision is Decision.BLOCKED
 
 
 class TestLedger:
@@ -300,6 +433,8 @@ class TestCli:
                     "themis",
                     "--pr",
                     "13",
+                    "--check",
+                    "pytest",
                 ]
             )
             == cli.EXIT_OK
@@ -350,6 +485,88 @@ class TestCli:
         review = ReviewLedger(path).load()[0]
         assert review.findings[0].severity == "HIGH"
         assert review.findings[0].location == "api/notes.py:44"
+
+    def test_record_parses_check_and_requirement_specs(self, tmp_path: Path) -> None:
+        path = tmp_path / "reviews.json"
+        assert (
+            cli.main(
+                [
+                    "--ledger",
+                    str(path),
+                    "record",
+                    "--sha",
+                    SHA_A,
+                    "--verdict",
+                    "APPROVE",
+                    "--reviewer",
+                    "themis",
+                    "--check",
+                    "pytest -q",
+                    "--check",
+                    "ruff=2",
+                    "--check",
+                    "mypy=1:notrun",
+                    "--requirement",
+                    "AC7=met",
+                    "--requirement",
+                    "AC8",
+                ]
+            )
+            == cli.EXIT_OK
+        )
+        review = ReviewLedger(path).load()[0]
+        assert review.validation == (
+            Check("pytest -q", exit_code=0),
+            Check("ruff", exit_code=2),
+            Check("mypy", exit_code=1, ran=False),
+        )
+        assert review.requirements == (
+            Requirement("AC7", satisfied=True),
+            Requirement("AC8", satisfied=False),
+        )
+
+    def test_a_command_containing_an_equals_sign_keeps_its_full_text(self) -> None:
+        # `pytest -k a=b` must not be truncated to `pytest -k a`. Splitting on the
+        # first '=' would corrupt the one field whose accuracy matters most.
+        check = cli._check_from_spec("pytest -k a=b=0")
+        assert check.command == "pytest -k a=b"
+        assert check.exit_code == 0
+
+    def test_a_non_integer_exit_code_is_refused(self) -> None:
+        with pytest.raises(ReviewError, match="integer exit code"):
+            cli._check_from_spec("pytest=green")
+
+    def test_notrun_cannot_carry_a_passing_exit_code(self) -> None:
+        with pytest.raises(ReviewError, match="cannot carry exit code 0"):
+            cli._check_from_spec("pytest=0:notrun")
+
+    def test_record_without_evidence_cannot_be_checked_through(self, tmp_path: Path) -> None:
+        # End to end through the CLI: record an approval with no --check, and the
+        # merge decision must still refuse it. This is the AC7 guarantee at the
+        # only boundary an automated caller touches.
+        path = tmp_path / "reviews.json"
+        assert (
+            cli.main(
+                [
+                    "--ledger",
+                    str(path),
+                    "record",
+                    "--sha",
+                    SHA_A,
+                    "--verdict",
+                    "APPROVE",
+                    "--reviewer",
+                    "themis",
+                ]
+            )
+            == cli.EXIT_OK
+        )
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n")
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(cli.subprocess, "run", fake)
+            assert (
+                cli.main(["--ledger", str(path), "check", "--branch", "topic"]) == cli.EXIT_BLOCKED
+            )
 
 
 def test_module_entry_point_exists() -> None:
