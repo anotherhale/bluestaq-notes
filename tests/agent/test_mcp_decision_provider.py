@@ -349,7 +349,12 @@ def test_a_jsonrpc_error_member_is_a_provider_error() -> None:
 
 
 def test_a_tool_level_is_error_is_a_provider_error() -> None:
-    """``isError: true`` is a tool failure; its content must not be parsed."""
+    """``isError: true`` is a provider-side failure, not a malformed answer.
+
+    The tool ran and failed; that is the vendor's problem, the same situation as a
+    5xx — so it maps to ``PROVIDER_ERROR``, and its (possibly partial) content is
+    never parsed as an answer.
+    """
     handler = _json_response(
         {
             "jsonrpc": "2.0",
@@ -362,13 +367,22 @@ def test_a_tool_level_is_error_is_a_provider_error() -> None:
             },
         }
     )
-    _assert_abstained(_provider(handler), AbstentionReason.MALFORMED_OUTPUT)
+    _assert_abstained(_provider(handler), AbstentionReason.PROVIDER_ERROR)
 
 
 def test_a_missing_result_is_malformed() -> None:
     _assert_abstained(
         _provider(_json_response({"jsonrpc": "2.0", "id": 1})), AbstentionReason.MALFORMED_OUTPUT
     )
+
+
+def test_an_unrecognised_result_without_is_error_is_malformed_not_provider_error() -> None:
+    """The other side of the ``isError`` split: a well-formed envelope whose result
+    is simply not a shape we recognise is *malformed*, not a provider failure. If
+    the two were conflated, an operator could not tell a broken tool from a bad
+    answer."""
+    handler = _json_response({"jsonrpc": "2.0", "id": 1, "result": {"foo": "bar"}})
+    _assert_abstained(_provider(handler), AbstentionReason.MALFORMED_OUTPUT)
 
 
 def test_a_result_with_no_recognisable_payload_is_malformed() -> None:

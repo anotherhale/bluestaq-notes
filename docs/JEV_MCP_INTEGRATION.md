@@ -116,9 +116,9 @@ problem from a network one:
 | transport error, timeout, connection dropped mid-read | `PROVIDER_ERROR` |
 | non-200 HTTP status (body never read) | `PROVIDER_ERROR` |
 | JSON-RPC `error` member present | `PROVIDER_ERROR` |
+| result carries `isError: true` (tool-level failure) | `PROVIDER_ERROR` |
 | `jsonrpc` is not `"2.0"` | `MALFORMED_OUTPUT` |
 | response `id` does not match the request id | `MALFORMED_OUTPUT` |
-| result carries `isError: true` (tool-level failure) | `MALFORMED_OUTPUT` |
 | result is neither `structuredContent` nor a JSON text block | `MALFORMED_OUTPUT` |
 | non-JSON body, non-object body, oversized declared/streamed body | `MALFORMED_OUTPUT` |
 | payload field out of bounds, or a choice not offered | `MALFORMED_OUTPUT` |

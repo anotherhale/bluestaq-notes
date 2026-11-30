@@ -52,7 +52,8 @@ problem from a network one:
   answers the wrong call, or a multiplexed stream);
 * a JSON-RPC ``error`` member (a protocol-level failure) versus a successful
   ``result`` that nevertheless carries ``isError: true`` (a tool-level failure) —
-  both become ``PROVIDER_ERROR`` but are distinguished in the rationale path;
+  both are provider-side failures and become ``PROVIDER_ERROR``, distinct from a
+  structurally unrecognisable result, which is ``MALFORMED_OUTPUT``;
 * a ``result`` that is neither a ``structuredContent`` object nor a JSON
   ``content`` text block — MCP allows both shapes, and a server is free to use
   either, so both are accepted and normalised, and anything else is malformed.
@@ -177,8 +178,19 @@ def _sse_payload(body: bytes) -> bytes:
     return last if last is not None else body
 
 
-def _normalise_tool_result(result: Any) -> dict[str, Any] | None:
-    """Turn an MCP ``tools/call`` result into the decision payload, or ``None``.
+def _normalise_tool_result(result: Any) -> tuple[dict[str, Any] | None, bool]:
+    """Turn an MCP ``tools/call`` result into the decision payload.
+
+    Returns ``(payload, tool_error)``:
+
+    * ``(payload, False)`` — a recognisable answer in either MCP shape;
+    * ``(None, True)`` — the tool reported ``isError: true``, i.e. the tool ran
+      and failed. That is a *provider-side* failure, the same operational
+      situation as a JSON-RPC error or a 5xx, so the caller maps it to
+      ``PROVIDER_ERROR`` rather than blaming the payload;
+    * ``(None, False)`` — the result is structurally unrecognisable (missing, a
+      non-object, a text block that is not a JSON object), i.e. a *malformed*
+      answer.
 
     MCP allows a tool to return its answer in two shapes:
 
@@ -187,21 +199,18 @@ def _normalise_tool_result(result: Any) -> dict[str, Any] | None:
     * ``content`` — a list of content blocks, where a ``text`` block whose text
       is a JSON object carries the same payload.
 
-    Both are accepted, because a server is free to use either and neither is more
-    "correct". Anything else (a missing result, a non-object, a text block that
-    is not JSON, an ``isError: true`` result) is ``None`` — the caller turns that
-    into an abstention. Note that ``isError`` is checked first: a tool that
-    reports an error must not have its (possibly partial) content parsed as an
-    answer.
+    Both are accepted, because a server is free to use either. ``isError`` is
+    checked first: a tool that reports an error must not have its (possibly
+    partial) content parsed as an answer.
     """
     if not isinstance(result, dict):
-        return None
+        return None, False
     if result.get("isError") is True:
-        return None
+        return None, True
 
     structured = result.get("structuredContent")
     if isinstance(structured, dict):
-        return structured
+        return structured, False
 
     content = result.get("content")
     if isinstance(content, list):
@@ -218,8 +227,8 @@ def _normalise_tool_result(result: Any) -> dict[str, Any] | None:
             except ValueError:
                 continue
             if isinstance(parsed, dict):
-                return parsed
-    return None
+                return parsed, False
+    return None, False
 
 
 def _jsonrpc_error_is_present(message: dict[str, Any]) -> bool:
@@ -325,7 +334,11 @@ class McpDecisionProvider:
         if _jsonrpc_error_is_present(message):
             return Decision.abstain(request.kind, AbstentionReason.PROVIDER_ERROR)
 
-        payload = _normalise_tool_result(message.get("result"))
+        payload, tool_error = _normalise_tool_result(message.get("result"))
+        if tool_error:
+            # The tool ran and reported failure. That is the vendor's problem,
+            # not a malformed answer from it — the same situation as a 5xx.
+            return Decision.abstain(request.kind, AbstentionReason.PROVIDER_ERROR)
         if payload is None:
             return Decision.abstain(request.kind, AbstentionReason.MALFORMED_OUTPUT)
 
