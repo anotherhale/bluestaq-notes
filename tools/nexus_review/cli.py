@@ -52,6 +52,11 @@ EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_STALE = 4
 EXIT_BLOCKED = 5
+#: The remediation limit is spent. Distinct from EXIT_BLOCKED because the
+#: required action differs: a blocked PR needs a review, an exhausted one needs
+#: the owner. Reusing EXIT_OK here was a real defect -- an automated caller that
+#: reads only the exit code would merge a PR whose payload says "escalate".
+EXIT_EXHAUSTED = 6
 
 _DECISION_EXIT = {
     Decision.APPROVED: EXIT_OK,
@@ -168,6 +173,11 @@ def _cmd_check(args: argparse.Namespace, ledger: ReviewLedger) -> int:
                 f"remediation limit reached ({state.cycles} of {MAX_REMEDIATION_CYCLES} cycles); "
                 "stop the loop and escalate to the owner"
             )
+            _emit(payload)
+            # The escalation must be visible in the exit code, not only in the
+            # payload: a caller that reads one and not the other would merge a
+            # PR this decision says to stop on.
+            return EXIT_EXHAUSTED
     _emit(payload)
     return _DECISION_EXIT[decision]
 

@@ -175,6 +175,10 @@ python -m nexus_review check --branch <head branch> --pr <number>
 - `5` — BLOCKED: no acceptable verdict for this head (never reviewed, `REJECT`,
   or an accepting verdict that still carries an unresolved CRITICAL/HIGH
   finding).
+- `6` — EXHAUSTED: the remediation limit is spent. Stop the loop and escalate to
+  the owner, whatever the verdict says. Distinct from `5` because the required
+  action differs: a blocked PR needs a review, an exhausted one needs a decision
+  that NEXUS cannot make.
 
 There is no override and no ancestry exemption. An earlier commit being an
 ancestor of the head is precisely the case a stale approval tries to smuggle

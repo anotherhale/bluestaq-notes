@@ -497,8 +497,34 @@ class TestRemediationIsBounded:
 
         monkeypatch.setattr(cli, "_live_head", lambda *a, **k: head)
         code = cli.main(["--ledger", str(ledger_path), "check", "--branch", "x", "--pr", "7"])
-        assert code == 0
         out = json.loads(capsys.readouterr().out)
         assert out["decision"] == "APPROVED"
         assert out["remediation_exhausted"] is True
         assert "escalate" in out
+        # The escalation must reach the exit code. A caller that reads only the
+        # exit status would otherwise merge a PR the payload says to stop on.
+        assert code == cli.EXIT_EXHAUSTED
+        assert code != cli.EXIT_OK
+
+    def test_an_approved_pr_within_the_limit_still_exits_zero(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        # The counterpart to the test above: raising the alarm everywhere is as
+        # useless as raising it nowhere. A healthy PR must still read as a green
+        # light, or the escalation code loses its meaning.
+        ledger_path = tmp_path / "reviews.json"
+        ledger = ReviewLedger(ledger_path)
+        shas = [c * 40 for c in "ab"]
+        ledger.append(_review(shas[0], Verdict.REJECT, pr=7))
+        ledger.append(_review(shas[1], Verdict.APPROVE, pr=7))
+        head = shas[1]
+
+        monkeypatch.setattr(cli, "_live_head", lambda *a, **k: head)
+        code = cli.main(["--ledger", str(ledger_path), "check", "--branch", "x", "--pr", "7"])
+        out = json.loads(capsys.readouterr().out)
+        assert code == cli.EXIT_OK
+        assert "remediation_exhausted" not in out
+        assert out["remediation_remaining"] == MAX_REMEDIATION_CYCLES - 1
