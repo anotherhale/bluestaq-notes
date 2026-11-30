@@ -175,11 +175,33 @@ python -m nexus_review check --branch <head branch> --pr <number>
 - `5` — BLOCKED: no acceptable verdict for this head (never reviewed, `REJECT`,
   or an accepting verdict that still carries an unresolved CRITICAL/HIGH
   finding).
+- `6` — EXHAUSTED: the remediation limit is spent. Stop the loop and escalate to
+  the owner, whatever the verdict says. Distinct from `5` because the required
+  action differs: a blocked PR needs a review, an exhausted one needs a decision
+  that NEXUS cannot make.
 
 There is no override and no ancestry exemption. An earlier commit being an
 ancestor of the head is precisely the case a stale approval tries to smuggle
 through, so equality is the only comparison. Record the verdict with this tool
 in addition to writing the structured review above.
+
+### The remediation limit is counted, not remembered
+
+The 3-cycle limit in the contract below is also enforced by the same tool. When
+`check` is given `--pr`, it counts the completed remediation cycles from the
+ledger and reports them:
+
+- `remediation_cycles` — rejections that have since been re-reviewed.
+- `remediation_remaining` — cycles left before the loop must stop.
+- `remediation_exhausted` / `escalate` — present once the limit is reached,
+  including on a PR whose current verdict happens to be acceptable. A PR at the
+  limit that looks approvable is exactly the case a reader would not think to
+  check, so the tool says so unprompted.
+
+A rejection with no subsequent review is **not** a completed cycle: it is a PR
+waiting on NEXUS, and counting it would spend the budget before any remediation
+work was done. The count is derived from the review history rather than stored,
+so it cannot drift out of step with the reviews it counts.
 
 
 ## NEXUS Review Loop Contract
