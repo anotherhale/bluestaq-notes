@@ -747,5 +747,141 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_review",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "PR37's own verdict is deferred to a later state commit by construction"
+      }
+    ],
+    "notes": [
+      "Verified diff: +1 ledger entry, 0 lost, 4 checkpoint field edits. active_task type is str."
+    ],
+    "pr": 37,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "PR #36 verdict landed against reviewed SHA"
+      },
+      {
+        "satisfied": true,
+        "text": "reviews.json pure append, no verdict lost"
+      },
+      {
+        "satisfied": true,
+        "text": "checkpoint points at real merge commit"
+      },
+      {
+        "satisfied": true,
+        "text": "active_task remains string-or-null"
+      },
+      {
+        "satisfied": true,
+        "text": "CI green on reviewed SHA"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "c16bbf42eb4a50a4cd3457e0ede1d14c4f4f46ff",
+    "validation": [
+      {
+        "command": "gh pr checks 37",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/domain/organization/audit.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "AuditResult.DENIED modelled but never written (documented in ADR-019)"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "no backfill for pre-existing mutations (deliberate, documented)"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "no console UI or CSV export yet (documented follow-up)"
+      }
+    ],
+    "notes": [
+      "Reviewed fix commit and atomicity test; both bite under mutation."
+    ],
+    "pr": 38,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "admin mutations recorded with actor+action+metadata"
+      },
+      {
+        "satisfied": true,
+        "text": "failed mutation records nothing (same transaction)"
+      },
+      {
+        "satisfied": true,
+        "text": "read requires view_audit: 403 member-no-cap, 404 non-member"
+      },
+      {
+        "satisfied": true,
+        "text": "server-side filter and paging"
+      },
+      {
+        "satisfied": true,
+        "text": "meta.total counts filtered set not page"
+      },
+      {
+        "satisfied": true,
+        "text": "newest-first total order"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "e24a4d84ea1dd90cd81ee23c7644ddb9af0681c3",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mutation_battery_audit",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

@@ -1,12 +1,12 @@
 {
-  "active_task": "NEX-124 -- resume at: design organization_audit_events table + emit on org mutations (recon-complete / design-pending)",
+  "active_task": null,
   "blockers": [
     "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
-  "ci_status": "PR #36 merged as 1e4f9aa; branch CI green at the reviewed SHA 7915a89 (backend 2m19s, frontend 30s). Merge-commit CI is the post-merge check.",
-  "commit": "1e4f9aa5c2d7e5871728be24559d64a7e59eb604",
+  "ci_status": "PR #38 merged as d656572 after CI 4/4 green at reviewed SHA e24a4d8 (backend 2m20s, frontend 1m3s). Merge verified by nexus_merge (VERIFIED).",
+  "commit": "d65657261b71415bcefe1ed99bfc1f540bf71079",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -166,6 +166,21 @@
       "state_pr": 36,
       "title": "Durable recovery: detect, classify and resume a dead autonomous run",
       "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "id": "NEX-124",
+      "issue": 2,
+      "ac": "ROADMAP M4.3 / Issue #2 admin audit viewer (backend slice)",
+      "branch": "nexus/124-audit",
+      "pr": 38,
+      "merge_commit": "d65657261b71415bcefe1ed99bfc1f540bf71079",
+      "merge_verified_by": "nexus_merge (VERIFIED); ai-dev d656572, main unchanged 48ef6fc",
+      "reviewed_sha": "e24a4d84ea1dd90cd81ee23c7644ddb9af0681c3",
+      "verdict": "APPROVE_WITH_NOTES",
+      "remediation_cycles": 2,
+      "completed": "2026-11-29",
+      "title": "Organization audit trail: emit on admin mutations + VIEW_AUDIT read endpoint",
+      "note": "Two remediation rounds, both self-found before recording the verdict. (1) HIGH at 8274fcc: the ORM CHECK-constraint names carried an extra 'audit_' prefix while the migration hard-coded ck_organization_audit_events_<name>, so a migrated DB and a create_all DB diverged; fixed by de-prefixing the four names (43409d7) and adding a regex parity test that extracts constraint names from the migrated SQL and compares them to model metadata. (2) MEDIUM coverage gap found on re-review of 43409d7: no test proved the load-bearing invariant 'the event commits/rolls back with the mutation'. test_invalid_mutation_records_nothing fails *before* _record (validate-first), so a refactor giving the audit adapter its own session (the operator_access_log pattern this design rejects) would keep the suite green. Added TestTransactionAtomicity (commit() raises after both rows are staged; neither survives) and proved it bites by swapping in the own-session design (assert 2 == 1), then added that swap as a 16th mutant to the battery. Final: 2657 passed / 4 skipped, 16/16 mutants killed, CI 4/4 green at e24a4d8."
     }
   ],
   "decisions_this_run": [
@@ -177,27 +192,26 @@
     "Dogfooded the tool on real merged PRs before declaring it done: #24 -> VERIFIED, #22 -> CI_NOT_GREEN. A gate that has never been run against the history it exists to catch is a claim."
   ],
   "last_completed": {
-    "ac": "AC6, AC7, AC8, AC9",
-    "authored_as": "NEX-120 (renumbered twice: NEX-120 and NEX-123 were both claimed by parallel runs before this entry was visible)",
-    "branch": "nexus/18-durable-recovery",
-    "completed": "2026-11-30",
-    "id": "NEX-125",
-    "issue": 18,
-    "merge_commit": "89e21ab22295ddf4a28485a7d819c9c75b36567e",
-    "merge_verified_by": "nexus_merge (VERIFIED)",
-    "note": "nexus_watch supervisor (health FRESH/EXPIRED/STALLED/DEAD, exit 0/12/13), recovery-injection tests at every AC8 crash point, and a nexus_resume ALREADY_COMPLETED guard so a merged-but-still-open issue is not re-selected. THEMIS found a HIGH silent-failure defect at a47cfba: the heartbeat shape the module docstring documents (no progress_since) could never reach STALLED, so wedge detection was dead in the documented case while every test set the field by hand. Remediated at 285ba6f by having the watcher stamp the token itself from a --remember sidecar. LOW remains: the tools cannot start the fresh session if the OH runtime is gone; an external cron/event must.",
-    "pr": 30,
-    "remediation_cycles": 1,
-    "reviewed_sha": "71308e7dc00befb3f40701ae0fb4a9d01571d649",
-    "title": "Durable recovery: detect, classify and resume a dead autonomous run",
-    "verdict": "APPROVE_WITH_NOTES"
+    "id": "NEX-124",
+    "issue": 2,
+    "ac": "ROADMAP M4.3 / Issue #2 admin audit viewer (backend slice)",
+    "branch": "nexus/124-audit",
+    "pr": 38,
+    "merge_commit": "d65657261b71415bcefe1ed99bfc1f540bf71079",
+    "merge_verified_by": "nexus_merge (VERIFIED); ai-dev d656572, main unchanged 48ef6fc",
+    "reviewed_sha": "e24a4d84ea1dd90cd81ee23c7644ddb9af0681c3",
+    "verdict": "APPROVE_WITH_NOTES",
+    "remediation_cycles": 2,
+    "completed": "2026-11-29",
+    "title": "Organization audit trail: emit on admin mutations + VIEW_AUDIT read endpoint",
+    "note": "Two remediation rounds, both self-found before recording the verdict. (1) HIGH at 8274fcc: the ORM CHECK-constraint names carried an extra 'audit_' prefix while the migration hard-coded ck_organization_audit_events_<name>, so a migrated DB and a create_all DB diverged; fixed by de-prefixing the four names (43409d7) and adding a regex parity test that extracts constraint names from the migrated SQL and compares them to model metadata. (2) MEDIUM coverage gap found on re-review of 43409d7: no test proved the load-bearing invariant 'the event commits/rolls back with the mutation'. test_invalid_mutation_records_nothing fails *before* _record (validate-first), so a refactor giving the audit adapter its own session (the operator_access_log pattern this design rejects) would keep the suite green. Added TestTransactionAtomicity (commit() raises after both rows are staged; neither survives) and proved it bites by swapping in the own-session design (assert 2 == 1), then added that swap as a 16th mutant to the battery. Final: 2657 passed / 4 skipped, 16/16 mutants killed, CI 4/4 green at e24a4d8."
   },
   "next_action": "Close issue #18: all acceptance criteria met (code and tests on ai-dev at 89e21ab; AC3 fresh-session recovery demonstrated by this run resuming from the checkpoint and continuing). Also close issue #7, whose PR #29 merged as 0d6003a but left the issue open -- the merged-but-open pattern NEX-125 detects. NEX-124 (org audit events) remains the active parallel task.",
   "next_recommended": "The pre-merge half of the same defect. nexus_merge now refuses to record a merge whose CI was red, but nexus_review.evaluate() will still return APPROVED at a red head, so the loop can authorise a merge it should never start. At 4a655f2 it did exactly that. Same treatment: an observed CI fact that defaults to unknown and blocks.",
   "next_task": "NEX-124 (Issue #2 / ROADMAP M4.3) admin AUDIT VIEWER. Recon done: spec admin module #9 wants filter-by actor/org/agent/delegated-user/action/resource/result/date/correlation-id + CSV export (admin permission), server-side paging. DESIGN GAP: no org-scoped audit-event table exists; OrgCapability.VIEW_AUDIT is defined but consumed by no endpoint; only trail is agent-scoped tool_invocations (owner-only). AgentRow has owner_user_id only, no organization_id.",
-  "pr_state": "PR #34 MERGED into ai-dev (squash 12c4ab8); branch feat/admin-structure-editing deleted.",
-  "product_commit": "cd96a46bbc18c078237885c447fbcc9beffa7894",
-  "product_commit_note": "ai-dev head after PR #26 squash merge. main remains 48ef6fcec86aaba99466b1e89cff3bf993b68064, untouched; promotion is owner-controlled.",
+  "pr_state": "PR #38 MERGED into ai-dev (squash d656572); branch nexus/124-audit retained locally.",
+  "product_commit": "d65657261b71415bcefe1ed99bfc1f540bf71079",
+  "product_commit_note": "ai-dev head after PR #38 squash merge (NEX-124 audit trail). main remains 48ef6fcec86aaba99466b1e89cff3bf993b68064, untouched; promotion is owner-controlled.",
   "project_phase": "Issue #7 JEV MCP transport slice merged (live integration remains blocked on a missing vendor contract); Issue #2 admin console now covers directory, roles, lifecycle, and reporting line. Both issues stay open: structure editing and audit views remain, and the JEV acceptance criteria are program-level.",
   "push_status": "pushed",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
@@ -205,10 +219,11 @@
     "THEMIS review is performed by the same agent that implemented; independence is procedural, not enforced. Recorded as a limitation, not claimed as separation.",
     "The recovery tools detect and recover a dead run but cannot start a fresh session if the OH runtime itself is gone; an external cron/event wake is required and is not shipped. Documented in RECOVERY_PROTOCOL.md section 6.",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision.",
-    "PR #35 (a stale tracking branch cut before PR #34) was closed as superseded; it would have dropped the PR #32/#33 THEMIS verdicts from reviews.json. This entry is landed on a branch cut from the current ai-dev instead."
+    "NEX-124 delivered the audit *backend* slice only: no console UI viewer and no CSV export yet (both named in the admin-module spec). Issue #2 stays open.",
+    "AuditResult.DENIED is modelled but never written; only successful mutations are recorded. Denied-attempt auditing is a deliberate follow-up, not an oversight (documented in ADR-019)."
   ],
-  "run_id": "NEXUS-122",
-  "run_summary": "Closed #25: nexus_merge verified where a merge landed and never whether the branch was healthy. PRs #22 and #23 had merged into ai-dev with main untouched while the backend job was failing, and both were recorded VERIFIED. Added an observed CiState (UNKNOWN/GREEN/RED) to MergeFacts, defaulting to UNKNOWN so a caller that never asked GitHub cannot pass by omission; RED and UNKNOWN block with a distinct CI_NOT_GREEN (exit 11). The CLI reads statusCheckRollup itself rather than accepting a --ci-green flag. Three states not a bool because 'I did not look' and 'I looked and it was red' have different remedies. Mutation battery 15/15 red, 0 survivors; the one survivor (exit 11 aliased to 0) exposed a hand-listed distinctness test that had omitted the new code. THEMIS reviewed 6907af0 (APPROVE_WITH_NOTES after remediating two of its own findings: undocumented exit 11 in the skill, and a self-contradictory 'moved from 48ef6fc to 48ef6fc' message). Merged a92b4d5 and verified with the fixed tool: PR #26 VERIFIED, PR #22 correctly CI_NOT_GREEN against live GitHub.",
+  "run_id": "NEXUS-124",
+  "run_summary": "Delivered NEX-124, the organization audit trail backend slice: every admin mutation now records exactly one OrganizationAuditEvent inside the mutation's own UoW before commit, so the event and the mutation share one transaction. Added GET /organizations/{id}/audit-events gated on OrgCapability.VIEW_AUDIT with 403 (member, no capability) / 404 (non-member) split per ADR-008, server-side filters (action, actor_user_id, resource_type, result, since/until), and bounded paging whose meta.total counts the filtered set rather than the page. THEMIS found a HIGH model/migration CHECK-constraint name divergence (fixed + parity test) and a MEDIUM atomicity coverage gap (fixed + TestTransactionAtomicity + a new mutant). Merged to ai-dev at d656572; main untouched.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
   "task_statuses": {
@@ -216,14 +231,14 @@
     "NEX-101": "VERIFIED at product ff8b6e63. CI PASSED at the product commit itself ff8b6e63 -- runs 46163954848 (push) and 46163960436 (pull_request), both completed/success. Read per job and per step via `gh run view <id> --json jobs`: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped, zero in any other state. This is the strongest anchor available: the verdict is on the product commit, not a later docs-only head. Local gates on the same tree: ruff format 330, ruff check clean, mypy 144 clean, pytest 1901 passed / 0 failed / 0 errors / 4 skipped.",
     "NEX-107": "VERIFIED and MERGED to ai-dev at squash 551e62a. CI success on both runs at head cd5b49b (push 46348148577, pull_request 46348153445), read per job and per step: Backend success, Frontend success, zero failed. Local gates on the same tree: ruff format 341 unchanged, ruff check clean, mypy 145 clean, pytest 2082 passed / 0 failed / 0 errors / 4 skipped."
   },
-  "timestamp": "2026-11-30T15:40:00Z",
+  "timestamp": "2026-11-29T20:30:00Z",
   "tracking_issue": "#2 open (admin platform; console frontend slice delivered, structure editing / lifecycle / audit remain). #7 open (JEV MCP transport slice delivered; real live Jev/System One integration blocked - no authoritative vendor contract exists).",
   "uncommitted_work": "None in product paths. Untracked local scratch files (.openhands/, *.sh, solo-dev-profile*.json, github-*-backups/) are agent-local and not part of any PR.",
   "validation": {
-    "backend": "2565 passed / 4 skipped (PYTHONPATH=tools pytest)",
-    "ci_pr33": "4/4 checks pass (backend 2m12s, frontend 45s)",
-    "frontend": "159 passed (vitest); tsc -b --force; eslint; vite build",
-    "org_api": "42 passed in tests/api/test_organizations_api.py (+5 TestReportingLine)"
+    "backend": "2657 passed / 4 skipped (PYTHONPATH=src:tools pytest)",
+    "gates": "ruff format 403 unchanged; ruff check clean; mypy 172 clean",
+    "mutation_battery": "16/16 mutants killed (tools/mutation_battery_audit.py)",
+    "ci_pr38": "4/4 checks pass at e24a4d8 (backend, frontend x2 runs)"
   },
   "validation_status": "PASSED"
 }
