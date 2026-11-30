@@ -13286,3 +13286,89 @@ stale bytecode and reported GREEN on mutated source. Caught when a re-run said
 
 AC11 is the last criterion: a final report listing implementation, artifacts,
 proof evidence, limitations, and the owner-controlled `ai-dev` → `main` process.
+## NEXUS-117 — Classify a failure before retrying it (#18, retry-policy slice)
+
+**Date**: 2026-11-29 · **PR**: #24 · **Reviewed SHA**: `4a7cf7f` · **Merge**: `6e7414a` · **Verdict**: APPROVE
+
+### Why this, and why not the whole of #18
+
+#18 is "make the mission survive a session failure". #22 already answered *where do I
+resume*. Nothing answered *should I try again*. A loop with only a counter is not
+resilient — three identical failures is a loop wearing the word retry. So this slice
+is the policy; the supervisor that would consult it is still AC6.
+
+### What was built
+
+`tools/nexus_retry`: nine `FailureKind`s, `RETRYABLE = {TRANSIENT, NETWORK}`, and a
+`decide()` that consults kind first, budget second, and the previous failure third
+(an unchanged repeat is not a retry). Exit codes `0` RETRY, `4` BLOCKED, `7` ESCALATE,
+disjoint from `nexus_cycle` and `nexus_resume`.
+
+### Two things found by not trusting my own tests
+
+**The mutation battery found a design error, not a gap.** R16 survived because the
+`BLOCKED` exit code was untested — and untestable, since `DUPLICATE_WORK` escalated
+and the `BLOCKED` branch was unreachable. A survivor in unreachable code is a
+question about the design, so `DUPLICATE_WORK` was remapped to BLOCKED. Another run
+holding the work is not something to page a human about.
+
+**Adversarial probing after the first commit found two live defects.**
+`backoff_seconds(10**18)` raised `OverflowError` — a raw crash on caller-controlled
+input, not the bounded answer the module promises. And jitter at `0.999…` produced a
+delay of `2.2e-16`, so RETRY returned at once: a busy loop wearing the word backoff.
+Both fixed, both pinned by regression tests including `sys.maxsize`, battery grown to
+20 mutations. 20/20 red, 0 survivors.
+
+### The finding that mattered more than the feature
+
+While validating, CI failed where local passed. Cause: `PYTHONPATH=tools` was exported
+in my shell, so `from nexus_cycle import …` resolved locally. It does not in CI,
+because `pip install -e ".[dev]"` packages only `src/notes_service`.
+
+Proven with a throwaway venv built exactly as CI builds it:
+
+```
+$ /tmp/cienv/bin/python -c "import nexus_cycle"
+ModuleNotFoundError: No module named 'nexus_cycle'
+```
+
+So `tests/architecture/test_cycle_contract.py` has been uncollectable since #21, and
+`gh run list --branch ai-dev` shows the backend job failing from `32d6afb` onward —
+including the runs for #22 and #23. **Two PRs merged over a red build.** My first
+"gates green" claim for this PR was contaminated the same way; the honest number came
+only from the CI-faithful venv.
+
+Fixed at the project level — `pythonpath = ["src", "tools"]` in pytest config — not
+per-test, plus explicit `PYTHONPATH` for the two tests that spawn a child interpreter
+(`pythonpath` does not reach a subprocess). One of those two was pre-existing from
+#22; fixing only mine would have left CI red.
+
+### Validation
+
+Run in a venv built as CI builds it, with no `PYTHONPATH`:
+
+| Gate | Result |
+| --- | --- |
+| `ruff format --check` | 382 files already formatted |
+| `ruff check` | All checks passed |
+| `mypy` | clean, 163 source files |
+| `pytest` | **2428 passed, 4 skipped** |
+
+`ai-dev` CI: **success at `6e7414a`** — the first green build on that branch since
+`32d6afb`. `main` unchanged at `48ef6fc`.
+
+### Carried forward
+
+- **AC6 of #18** is next: an independent supervisor. Prefer an external observer over
+  a heartbeat the run writes about itself — a wedged run also stops writing its
+  heartbeat, so a self-reported liveness check calls it healthy.
+- **THEMIS MEDIUM on #24, unfixed**: `nexus_merge` verifies that a PR merged and that
+  `main` did not move, but not that CI was green. That is the mechanism that let #22
+  and #23 land on a broken build. "Merged successfully" is not "merged safely".
+
+### Lesson
+
+A local gate run is only evidence about CI if it ran with CI's environment. An
+exported `PYTHONPATH` made two separate test files pass locally and fail in CI, and
+the exported variable was invisible in the output — the suite just said "passed".
+When a gate is green locally and red in CI, suspect the shell before the code.
