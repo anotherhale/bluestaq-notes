@@ -12961,3 +12961,101 @@ captured everything.
 that is *not* evidence of a discovery defect: PR #12 merged at 03:09:57Z, after
 this session began, so the list predates the skill. Recorded rather than acted
 on. A fresh session is the test.
+
+---
+
+## Run NEXUS-111 — NEX-109: the remediation limit is counted, not remembered (issue #11 AC6)
+
+| Field | Value |
+| --- | --- |
+| Run ID | `NEXUS-111` |
+| Branch | `nexus/11-ac6-bounded-remediation` |
+| Starting commit | `d2805ef` (`ai-dev`) |
+| Ending commit | `8597977` (`ai-dev`, after squash merge) |
+| Phase | Issue #11 AC6 |
+
+### AC3 first: settled as a non-defect, with the actual cause
+
+The open question from run 110 was why THEMIS is not invocable while the
+`nexus-*` skills are. The run-110 note said the skill list predates PR #12's
+merge. That was directionally right but not the mechanism, and the mechanism is
+what decides whether anything needs fixing.
+
+Evidence chain:
+
+```text
+session-start HEAD (reflog)   5037eab  -> 5 nexus-* skills, no themis
+20:13 pull --ff-only          -> 48ef6fc -> themis present
+agent-server start            10:50:24 (local)
+themis first committed        20:04:30, present at 48ef6fc
+```
+
+The injected list contains exactly the five skills that existed at `5037eab`
+and nothing added by the 20:13 pull. So the list is a faithful snapshot of the
+session-start working tree, not a registration failure, and not a defect in the
+skill. Two tempting theories were tested and discarded first:
+
+- *Snapshot of the server process's working tree at boot* — dead: `nexus-autonomous-recovery`
+  was committed at 20:41, also after the server's 10:50 boot, yet is invocable.
+- *Frontmatter/parse defect* — dead: the three skills' frontmatter is structurally
+  identical, and `POST /api/skills/sync` succeeded without changing anything.
+
+Consequence: nothing is broken, so nothing was changed to chase it. Recorded here
+because the next agent will otherwise re-run this investigation from scratch.
+
+### AC6: implementation
+
+The 3-cycle limit existed only as prose in the directive and the skill — the same
+arrangement that failed for AC5. `remediation_state(history, pr)` now derives the
+count from the ledger:
+
+```python
+cycle = a REJECT followed by a re-review
+```
+
+Two neighbouring definitions were rejected on purpose. Counting rejections
+overstates by one (the final rejection is the outcome, not a completed
+remediation, so it spends the budget before any work is done). Counting reviews
+counts the first look, which remediated nothing. Derived rather than stored: a
+counter beside the reviews is a second source of truth, and the one that is wrong
+is always the counter.
+
+`check --pr N` reports `remediation_cycles` / `remediation_remaining`, and adds
+`remediation_exhausted` + `escalate` once the limit is reached — including on a PR
+whose verdict is acceptable, which is the case a reader would not think to check.
+
+### The defect this PR found in itself
+
+The first commit made the escalation *advisory*: `check` printed
+`"remediation_exhausted": true, "escalate": "..."` and then exited **0 /
+APPROVED**. An automated caller that reads only the exit code would merge a PR the
+payload says to stop on. Found by an adversarial probe written while reviewing the
+PR, not by any test that existed at the time.
+
+Fixed in `1dc83bb`: `EXIT_EXHAUSTED = 6`, distinct from `EXIT_BLOCKED = 5` because
+a blocked PR needs a review and an exhausted one needs a decision NEXUS is not
+authorised to make. Both directions pinned — exhausted exits 6, a healthy PR still
+exits 0 — because an alarm that fires everywhere is as useless as one that never
+fires. Battery M8/M9 added and both red.
+
+### Verification
+
+- Gates bare, as CI does: `ruff format --check` 348 files, `ruff check` clean,
+  `mypy` 148 files, `pytest` **2136 passed / 4 skipped**.
+- Mutation battery **9/9 red**, source restored byte-identical. M6 survived the
+  first run: nothing tested a PR already past the limit (reachable when reviews
+  predate the bound). Regression added; it now fails under M6.
+- Contract test proven to bite by renaming `remediation_cycles` in the skill:
+  exactly 1 failure, restored to 9 passed.
+- THEMIS reviewed `1dc83bb` (not `8bf4264` — the head moved, so that verdict was
+  void by the mechanism this repo just built). APPROVE_WITH_NOTES, no blocking
+  findings. Recorded via `nexus_review record`, and `check` returned APPROVED for
+  the merged head.
+- Merge: squash to `ai-dev` at `8597977`. Content diff PR-tip vs merged `ai-dev`
+  empty. `main` untouched at `48ef6fce`. CI green on `ai-dev @ 8597977`.
+
+### Carried forward
+
+AC7 is the remaining piece of the same seam: `validation` is still free text a
+reviewer types, so a merge decision cannot distinguish a run suite from a claimed
+one. That is the next slice.

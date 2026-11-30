@@ -7,7 +7,7 @@ truth; this file records intent and reconciliation.
 
 | Field | Value |
 | --- | --- |
-| Project phase | NEX-108 complete — AC5 SHA-bound review mechanism merged; AC3 discovery under investigation |
+| Project phase | NEX-109 complete — AC6 bounded remediation merged; AC5 SHA-bound review merged; AC3 settled as a non-defect |
 | Branch | `ai-dev` is the **autonomous integration branch** and the target of every autonomous PR; NEXUS merges THEMIS-approved work there. `main` is the **owner-controlled release branch** — no agent merges, pushes or force-pushes it, and the owner promotes `ai-dev` into `main` manually. This is enforced, not narrated: `docs/NEXUS/branch-policy.json` is the contract and `tests/architecture/test_branch_policy.py` holds `NEXUS.md`, `AGENTS.md` and the CI workflow to it. Before NEX-107 there was no `ai-dev` branch at all and this row described `main` as the integration branch. `feature/agentic-enterprise-platform` is **ahead of `main` by 253 commits but behind by 6** — it is not a superset. Treat it as a historical record, not a delivery target. |
 | Starting commit (run 100) | `36da4b7` — live remote head resolved with `git ls-remote`. This clone's fetch refspec maps only `refs/heads/main`, so `origin/feature/...` is a stale snapshot. |
 | Head commit (measured) | The live head moves with every state-record commit, so a SHA written here is stale by construction — resolve it with `git ls-remote`. Fixed and citable: the **product** commit for NEX-101 is `ff8b6e63` (`tests/architecture/test_operator_gate_boundaries.py`); the product commit for NEX-100 was `9afd120`. Any CI verdict anchors to a product commit. Never trust a SHA recorded in this file; use `git ls-remote`, never `git rev-parse origin/<branch>`. |
@@ -232,21 +232,27 @@ The guard measures syntax, not runtime: a route could name `PrincipalDep` and ig
 `get_principal` raises on a missing credential, but this is not a runtime proof — the API tests remain the
 behavioural evidence, and review catches a discarded dependency.
 
-## Next best actions (run `NEX-2026-11-28-100`)
+## Next best actions (run `NEXUS-111`)
 
-NEX-100 is VERIFIED and delivered. Do not extend the authentication-test family further without a concrete
-uncovered path.
+NEX-109 (AC6, bounded remediation) is VERIFIED and merged into `ai-dev` at `8597977`.
 
-1. **Select the next dependency-ready slice** from `BACKLOG.md` / `ROADMAP.md` — the first open Phase 5 item
-   whose dependencies are all VERIFIED, or a Phase 3 governance slice. Do not re-open the paging or
-   authentication-guard families; both are closed.
-2. **Do not start a new slice with under 10 minutes of window left.** Commit, push, deliver, record.
-3. **Standing hazard to plan around:** a docs commit supersedes the product commit in the CI concurrency
-   group, so the product run reads `cancelled`. Anchor the verdict to the docs head **only** after proving
-   `git diff <product> <docs>` touches no product path.
+1. **Issue #11 AC7 — validation evidence must be truthful, recorded and required for
+   autonomous merge decisions.** This is the remaining piece of the same seam AC5 and AC6
+   closed. Today `nexus_review record --validation` is free text a reviewer types, so a merge
+   decision cannot distinguish a suite that ran from one that was claimed. The cheap shape is
+   the one AC6 used: derive the fact instead of accepting the assertion.
+2. **Then AC4 / AC8** — autonomous selection avoids blocked/duplicate/in-progress tickets, and
+   the merge itself verifies its outcome. Both are still prose in the directive.
+3. **Do not start a new slice with under 10 minutes of window left.** Commit, push, deliver, record.
+4. **Standing hazard to plan around:** a docs commit supersedes the product commit in the CI
+   concurrency group, so the product run reads `cancelled`. Anchor the verdict to the docs head
+   **only** after proving `git diff <product> <docs>` touches no product path.
 
-**Do not redo** NEX-100 or anything before it. **Do not** re-append NEX-079…NEX-099b to PR #5's body —
-all of them are already in it; append only NEX-100.
+**AC3 needs no further work.** It was resolved in run `NEXUS-111`: the injected skill list is a
+snapshot of the session-start working tree (`5037eab`, five `nexus-*` skills, no THEMIS), and
+THEMIS arrived via the 20:13 pull. Not a registration defect. Do not re-investigate.
+
+**Do not redo** NEX-108 or NEX-109, or anything before them.
 
 ## NEX-098 (run `NEX-2026-11-28-98`) — the organization roster was a whole-set read whose total was its own length
 
