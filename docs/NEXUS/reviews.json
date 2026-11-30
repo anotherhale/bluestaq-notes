@@ -372,5 +372,85 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_cycle/__init__.py",
+        "recommendation": "",
+        "severity": "MEDIUM",
+        "title": "stale-and-red PR is planned as REVIEW before CI_NOT_GREEN"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_review/cli.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "sha-only check cannot authorise a merge; reports CI_NOT_GREEN by design"
+      }
+    ],
+    "notes": [
+      "CI at c61f03c: all four checks COMPLETED/SUCCESS (gh pr view 28)",
+      "mutation battery 20/20 killed, re-run against the c61f03c source"
+    ],
+    "pr": 28,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "evaluate() refuses integration when CI was red"
+      },
+      {
+        "satisfied": true,
+        "text": "evaluate() refuses integration when CI was never observed"
+      },
+      {
+        "satisfied": true,
+        "text": "CI_NOT_GREEN is distinct from BLOCKED and STALE, with its own exit code"
+      },
+      {
+        "satisfied": true,
+        "text": "CI is observed from GitHub, never passed in by the caller"
+      },
+      {
+        "satisfied": true,
+        "text": "nexus_merge and nexus_review share one definition of green"
+      },
+      {
+        "satisfied": true,
+        "text": "regression: an honest approval at a red build is refused"
+      },
+      {
+        "satisfied": true,
+        "text": "a green build of a different commit does not authorise the merge"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "c61f03cb01393c89b34acb2bb1e939ff6fc19957",
+    "validation": [
+      {
+        "command": ".venv/bin/ruff format",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

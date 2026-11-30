@@ -5,8 +5,8 @@
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
-  "ci_status": "success on ai-dev @ a92b4d5",
-  "commit": "a92b4d5f7e79b060b33c956ee0f9bbe660830194",
+  "ci_status": "success on PR #28 @ c61f03c (all four checks); ai-dev now cd96a46",
+  "commit": "cd96a46bbc18c078237885c447fbcc9beffa7894",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -94,6 +94,19 @@
       "reviewed_sha": "6907af0cf3cb25a074e5a6dcbdaf9e90f38f4031",
       "title": "The merge gate must refuse a merge whose CI was not green",
       "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "id": "NEX-119",
+      "issue": 27,
+      "pr": 28,
+      "branch": "nexus/27-review-ci",
+      "title": "nexus_review can approve a red build: evaluate() has no CI notion",
+      "completed": "2026-11-30",
+      "reviewed_sha": "c61f03cb01393c89b34acb2bb1e939ff6fc19957",
+      "verdict": "APPROVE_WITH_NOTES",
+      "remediation_cycles": 1,
+      "merge_commit": "cd96a46bbc18c078237885c447fbcc9beffa7894",
+      "note": "Adds the pre-merge CI gate. Self-review after the first commit found the gate compared CI against a head read from a different source, so a green build of commit Y could authorise head X; CiObservation now carries the headRefOid from the same gh call. Planner bug found by the mutation battery: CI_NOT_GREEN was missing from the priority tuple and fell through to IDLE."
     }
   ],
   "decisions_this_run": [
@@ -104,12 +117,12 @@
     "Fixed the hand-listed distinctness test to derive from the enum. It is the second time in this repo a hand-maintained set silently omitted a new member (the first was nexus_retry's unreachable BLOCKED).",
     "Dogfooded the tool on real merged PRs before declaring it done: #24 -> VERIFIED, #22 -> CI_NOT_GREEN. A gate that has never been run against the history it exists to catch is a claim."
   ],
-  "last_completed": "NEX-118",
-  "next_action": "Issue #27 -- give nexus_review.evaluate() a CI notion, so a review cannot approve a red head",
+  "last_completed": "NEX-119",
+  "next_action": "Re-evaluate the backlog. Do not re-open #27 or #25: the pre-merge and post-merge gates both observe CI now.",
   "next_recommended": "The pre-merge half of the same defect. nexus_merge now refuses to record a merge whose CI was red, but nexus_review.evaluate() will still return APPROVED at a red head, so the loop can authorise a merge it should never start. At 4a655f2 it did exactly that. Same treatment: an observed CI fact that defaults to unknown and blocks.",
-  "next_task": "Issue #27: the pre-merge gate can still approve a red build; nexus_review.evaluate() has no CI signal",
-  "pr_state": "PR #19-#26 merged into ai-dev; PR #10 still open against main (owner's decision)",
-  "product_commit": "a92b4d5f7e79b060b33c956ee0f9bbe660830194",
+  "next_task": "Backlog re-evaluation: both CI gates now observe CI. Survey the open backlog for the next dependency-ready task.",
+  "pr_state": "PR #28 merged into ai-dev; PR #10 still open against main (owner's decision)",
+  "product_commit": "cd96a46bbc18c078237885c447fbcc9beffa7894",
   "product_commit_note": "ai-dev head after PR #26 squash merge. main remains 48ef6fcec86aaba99466b1e89cff3bf993b68064, untouched; promotion is owner-controlled.",
   "project_phase": "Issue #11 AC5, AC6 and AC7 are all enforced by tools/nexus_review: the verdict is SHA-bound, the remediation loop is counted, and validation evidence is required. AC3 resolved as a non-defect.",
   "push_status": "pushed",
@@ -119,7 +132,7 @@
     "nexus_review.evaluate() still has no CI notion: it can return APPROVED at a red head. The post-merge gate now catches this, but only after the merge. Tracked as #27.",
     "THEMIS review is performed by the same agent that implemented; independence is procedural, not enforced. Recorded as a limitation, not claimed as separation."
   ],
-  "run_id": "NEXUS-118",
+  "run_id": "NEXUS-119",
   "run_summary": "Closed #25: nexus_merge verified where a merge landed and never whether the branch was healthy. PRs #22 and #23 had merged into ai-dev with main untouched while the backend job was failing, and both were recorded VERIFIED. Added an observed CiState (UNKNOWN/GREEN/RED) to MergeFacts, defaulting to UNKNOWN so a caller that never asked GitHub cannot pass by omission; RED and UNKNOWN block with a distinct CI_NOT_GREEN (exit 11). The CLI reads statusCheckRollup itself rather than accepting a --ci-green flag. Three states not a bool because 'I did not look' and 'I looked and it was red' have different remedies. Mutation battery 15/15 red, 0 survivors; the one survivor (exit 11 aliased to 0) exposed a hand-listed distinctness test that had omitted the new code. THEMIS reviewed 6907af0 (APPROVE_WITH_NOTES after remediating two of its own findings: undocumented exit 11 in the skill, and a self-contradictory 'moved from 48ef6fc to 48ef6fc' message). Merged a92b4d5 and verified with the fixed tool: PR #26 VERIFIED, PR #22 correctly CI_NOT_GREEN against live GitHub.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
@@ -128,14 +141,9 @@
     "NEX-101": "VERIFIED at product ff8b6e63. CI PASSED at the product commit itself ff8b6e63 -- runs 46163954848 (push) and 46163960436 (pull_request), both completed/success. Read per job and per step via `gh run view <id> --json jobs`: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped, zero in any other state. This is the strongest anchor available: the verdict is on the product commit, not a later docs-only head. Local gates on the same tree: ruff format 330, ruff check clean, mypy 144 clean, pytest 1901 passed / 0 failed / 0 errors / 4 skipped.",
     "NEX-107": "VERIFIED and MERGED to ai-dev at squash 551e62a. CI success on both runs at head cd5b49b (push 46348148577, pull_request 46348153445), read per job and per step: Backend success, Frontend success, zero failed. Local gates on the same tree: ruff format 341 unchanged, ruff check clean, mypy 145 clean, pytest 2082 passed / 0 failed / 0 errors / 4 skipped."
   },
-  "timestamp": "2026-11-29T21:30:00+00:00",
+  "timestamp": "2026-11-30T14:20:00+00:00",
   "tracking_issue": "#11 open -- AC1 (ai-dev exists and is documented as the integration target) and AC2 (NEXUS prompt/skills forbid merging main, no longer contradict policy) are satisfied. Issue stays open: AC3-AC11 are program-level.",
   "uncommitted_work": "None in product paths. Untracked local scratch files (.openhands/, *.sh, solo-dev-profile*.json, github-*-backups/) are agent-local and not part of any PR.",
-  "validation": {
-    "mypy": "163 files clean",
-    "pytest": "2449 passed, 4 skipped",
-    "ruff_check": "clean",
-    "ruff_format": "382 files formatted"
-  },
-  "validation_status": "green on ai-dev @ a92b4d5, and on the reviewed SHA 6907af0 (CI both runs)"
+  "validation": "ruff format/check clean, mypy --strict clean over 164 files, pytest 2504 passed / 4 skipped, mutation battery 20/20 killed",
+  "validation_status": "green"
 }

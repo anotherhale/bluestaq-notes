@@ -13486,3 +13486,55 @@ A gate that checks one axis reports success on every other axis it never looked 
 `VERIFIED` read as "this merge is fine"; it meant "this merge landed in the right
 place". Two PRs rode through on that gap. When a verdict word sounds total, check
 what it actually quantifies over — the unchecked axes are where the failures are.
+
+## NEX-119 — Issue #27: the pre-merge gate can approve a red build
+
+**Problem.** `nexus_review.evaluate()` had no notion of CI. At `4a655f2` an honest
+review authorised a merge onto a failing backend job: every axis the gate
+inspected was truthful, but nothing it looked at could reveal the failing job.
+The post-merge gate (#25/#26) fires too late — it records that a bad merge
+happened, it does not prevent it.
+
+**What changed.** A new `nexus_ci` module holds the one definition of "green"
+both gates now share. `evaluate()` gained a `ci` axis, checked last, with
+`UNKNOWN` as the default so a caller that forgets to observe CI cannot pass.
+`CI_NOT_GREEN` is its own `Decision` and its own `Action` with exit `11`, in
+`nexus_review`, `nexus_merge` and `nexus_cycle` alike: a red build is not planned
+as `REVIEW`, because re-reviewing cannot make a build pass and would loop forever.
+
+**Defect found by self-review, not by the original design.** The head comes from
+`git ls-remote` and the rollup from `gh pr view` — two calls. A push landing
+between them leaves a green build describing commit Y while the gate decides
+about head X, so the older commit's passing build authorises the newer head. That
+is the same error the gate exists to prevent, one level up: a truthful
+observation of the wrong thing. `CiObservation` now carries the `headRefOid` from
+the same `gh` call and a mismatch is `CI_NOT_GREEN`.
+
+**Defect found by the mutation battery.** `Action.CI_NOT_GREEN` was added to the
+enum but not to the planner's priority tuple, so the planner fell through to
+`IDLE` — it would have reported "nothing to do" with a red build open. The
+battery's "planner drops CI_NOT_GREEN from its priority" mutant survived until
+the guard was written.
+
+**THEMIS.** `APPROVE_WITH_NOTES` at `c61f03cb01393c89b34acb2bb1e939ff6fc19957`.
+- MEDIUM: a PR that is both stale and red is planned as `REVIEW` before
+  `CI_NOT_GREEN`; it converges after the fresh review. Intentional ordering
+  (stale is checked first), documented rather than changed.
+- LOW: a `--sha`-only check has no PR to observe, so it reports `CI_NOT_GREEN`
+  and cannot authorise a merge alone. Deliberate.
+
+**Validation** at `c61f03cb01393c89b34acb2bb1e939ff6fc19957`: ruff format/check clean, `mypy --strict` clean
+over 164 files (was 163 — `nexus_ci` is registered in `[tool.mypy] packages`, so
+dropping it would silently go unchecked), pytest 2504 passed / 4 skipped.
+Mutation battery 20/20 guards killed.
+
+**Process note.** This worktree is shared with another agent that switched its
+branch mid-run (`ai-dev`, then `feat/jev-mcp-decision-adapter`). A gate run
+believed to be evidence about `c61f03c` actually executed `ai-dev`'s code, which
+has no CI axis, and reported `EXIT=0` without `ci` in its payload. All final
+evidence was re-taken in a detached worktree pinned to the reviewed SHA
+(`/tmp/wt27`). Lesson: in a shared worktree, bind every claim to a worktree
+pinned to the SHA, not to whatever `HEAD` happens to be.
+
+**Merged** as `cd96a46bbc18c078237885c447fbcc9beffa7894` (squash). Verified present in `ai-dev` by reading the
+files out of the merge commit, not by trusting the PR state.
