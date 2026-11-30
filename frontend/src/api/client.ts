@@ -19,6 +19,7 @@ import type {
   Folder,
   FolderInput,
   FolderList,
+  MemberManagerChangeInput,
   MemberRoleChangeInput,
   Membership,
   MembershipList,
@@ -90,6 +91,12 @@ export interface NotesApi {
   reactivateMember(organizationId: string, membershipId: string): Promise<Membership>;
   /** Deprovision a member (terminal offboarding). `manage_memberships`. */
   deprovisionMember(organizationId: string, membershipId: string): Promise<Membership>;
+  /** Set or clear a member's reporting line. `manage_memberships`. */
+  setMemberManager(
+    organizationId: string,
+    membershipId: string,
+    input: MemberManagerChangeInput,
+  ): Promise<Membership>;
 }
 
 /** The default backend origin when VITE_API_BASE_URL is not set. */
@@ -394,6 +401,18 @@ export class HttpNotesApi implements NotesApi {
     return this.request<Membership>(
       "POST",
       `/api/v1/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(membershipId)}/deprovision`,
+    );
+  }
+
+  setMemberManager(
+    organizationId: string,
+    membershipId: string,
+    input: MemberManagerChangeInput,
+  ): Promise<Membership> {
+    return this.request<Membership>(
+      "PATCH",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(membershipId)}/manager`,
+      { body: input },
     );
   }
 }

@@ -265,3 +265,9 @@ export interface MembershipList {
 export interface MemberRoleChangeInput {
   role: OrganizationRole;
 }
+
+/** Request body for setting or clearing a member's reporting line. */
+export interface MemberManagerChangeInput {
+  /** The manager's user id, or `null` to remove the reporting line. */
+  manager_user_id: string | null;
+}

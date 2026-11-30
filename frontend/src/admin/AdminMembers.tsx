@@ -24,6 +24,8 @@ interface AdminMembersProps {
   userLabel: (userId: string) => string;
   onRoleChange: (membership: Membership, role: OrganizationRole) => Promise<void>;
   onLifecycleAction: (membership: Membership, action: LifecycleAction) => Promise<void>;
+  /** Set or clear a member's reporting line. `manage_memberships`. */
+  onManagerChange: (membership: Membership, managerUserId: string | null) => Promise<void>;
 }
 
 /**
@@ -43,9 +45,11 @@ export function AdminMembers({
   userLabel,
   onRoleChange,
   onLifecycleAction,
+  onManagerChange,
 }: AdminMembersProps) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [pendingActionId, setPendingActionId] = useState<string | null>(null);
+  const [pendingManagerId, setPendingManagerId] = useState<string | null>(null);
 
   if (members.length === 0) {
     return (
@@ -56,6 +60,8 @@ export function AdminMembers({
   }
 
   const options = assignableRoles(callerRole);
+  // Only active members of this organization may be a manager (server rule).
+  const managerCandidates = members.filter((m) => m.status === "active");
 
   return (
     <table className="admin__table">
@@ -64,6 +70,7 @@ export function AdminMembers({
           <th scope="col">Member</th>
           <th scope="col">Role</th>
           <th scope="col">Status</th>
+          <th scope="col">Reports to</th>
           <th scope="col">Actions</th>
         </tr>
       </thead>
@@ -118,6 +125,21 @@ export function AdminMembers({
                 </span>
               </td>
               <td>
+                <ManagerCell
+                  member={member}
+                  candidates={managerCandidates.filter((m) => m.user_id !== member.user_id)}
+                  editable={canManageMemberships && !isSelf && !deprovisioned}
+                  busy={pendingManagerId === member.id}
+                  userLabel={userLabel}
+                  onChange={(managerUserId) => {
+                    setPendingManagerId(member.id);
+                    void onManagerChange(member, managerUserId).finally(() =>
+                      setPendingManagerId(null),
+                    );
+                  }}
+                />
+              </td>
+              <td>
                 <div className="admin__actions">
                   {actions.map((action) => {
                     // Deprovisioning is terminal, so it needs an explicit
@@ -152,5 +174,59 @@ export function AdminMembers({
         })}
       </tbody>
     </table>
+  );
+}
+
+interface ManagerCellProps {
+  member: Membership;
+  candidates: Membership[];
+  editable: boolean;
+  busy: boolean;
+  userLabel: (userId: string) => string;
+  onChange: (managerUserId: string | null) => void;
+}
+
+/**
+ * A member's reporting line. The select is only offered to a caller who may
+ * manage memberships; everyone else sees the current manager (or "—") as text.
+ * Clearing the line sends `null`, which the server treats as "remove manager".
+ */
+function ManagerCell({ member, candidates, editable, busy, userLabel, onChange }: ManagerCellProps) {
+  if (!editable) {
+    return member.manager_user_id ? (
+      <span className="admin__manager-static">{userLabel(member.manager_user_id)}</span>
+    ) : (
+      <span className="admin__muted">—</span>
+    );
+  }
+  const current = member.manager_user_id;
+  // A manager who is no longer active is not a valid *choice*, but the current
+  // line must still be shown, or the control would silently read "None" and
+  // misrepresent who the member actually reports to.
+  const orphanedManager =
+    current !== null && !candidates.some((c) => c.user_id === current) ? current : null;
+  return (
+    <select
+      className="admin__select"
+      aria-label={`Manager for ${userLabel(member.user_id)}`}
+      value={current ?? ""}
+      disabled={busy}
+      onChange={(event) => {
+        const value = event.target.value;
+        const next = value === "" ? null : value;
+        if (next === current) return;
+        onChange(next);
+      }}
+    >
+      <option value="">— None —</option>
+      {orphanedManager ? (
+        <option value={orphanedManager}>{userLabel(orphanedManager)} (inactive)</option>
+      ) : null}
+      {candidates.map((candidate) => (
+        <option key={candidate.user_id} value={candidate.user_id}>
+          {userLabel(candidate.user_id)}
+        </option>
+      ))}
+    </select>
   );
 }
