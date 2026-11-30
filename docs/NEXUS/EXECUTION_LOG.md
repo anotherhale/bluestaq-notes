@@ -13734,3 +13734,89 @@ typecheck/lint/build clean. Backend unchanged (ruff/mypy clean). CI on PR #34:
 both jobs green (backend 2m41s, frontend 33s). No agent touched `main`.
 Remaining Issue #2 follow-up: the audit view (`view_audit`); Issue #7 still
 blocked on a missing authoritative vendor contract.
+
+---
+
+## NEX-125 (run 2026-11-30) — Durable recovery: detect, classify, resume a dead run (#18)
+
+Authored as NEX-120; renumbered to NEX-125 because parallel runs claimed NEX-120
+(JEV MCP transport) and NEX-123 (admin structure editing, PR #34) first. The
+identifier is new; the work is not — PR #30 merged as `89e21ab`.
+
+### Why this entry exists at all
+
+PR #30's **code** landed on `ai-dev` at `89e21ab`, but its **tracking record**
+did not: `CHECKPOINT.json` on `ai-dev` had no entry for it, `reviews.json` on
+`ai-dev` had no PR #30 verdict, and the execution log never mentioned
+`nexus_watch`. A resumed run reading only the checkpoint would not know the
+supervisor existed. This entry closes that gap.
+
+### What shipped (PR #30, branch `nexus/18-durable-recovery`)
+
+- `tools/nexus_watch/` — an independent supervisor. `assess(beat, now, ttl,
+  stall_factor)` is a pure function over an observed heartbeat and a caller
+  clock, returning FRESH / EXPIRED / STALLED / DEAD with a stable action and
+  exit-code contract (0 continue, 12 recover, 13 escalate).
+- `tests/watch/test_recovery_injection.py` — the AC8 crash points, each driven
+  through the real watcher and the real resume reconciler: mid-task, after
+  selection, before PR, after PR before review, during review, after approval
+  before merge, after merge before checkpoint, corrupt/stale checkpoint,
+  duplicate recovery. Each asserts work is continued or started exactly once.
+- `nexus_resume` gains an `ALREADY_COMPLETED` guard: a ticket the checkpoint
+  records as done is rejected before `HAS_OPEN_PR`, because a merged PR does not
+  always close its issue (#27 merged and stayed open).
+
+### THEMIS finding — a silent failure in the documented shape (HIGH)
+
+At `a47cfba` the module docstring documents a heartbeat **without**
+`progress_since`. In that shape `STALLED` was unreachable: `progress_since`
+defaulted to `beat_at`, which is always fresh for a beating run, so a run
+looping on one token reported FRESH forever. Wedge detection — the reason the
+module exists — was dead in the documented case. Every test set
+`progress_since` by hand, so the suite was green and blind to it. Proven by
+sweeping ages 0..ttl over the documented shape: the only reachable health was
+FRESH.
+
+### Remediation (285ba6f)
+
+The watcher stamps the token itself. `--remember` writes
+`{progress, first_seen}` beside the heartbeat; an omitted `progress_since` is
+filled from that record (unchanged token keeps its first-sight time, a moved
+token is stamped now). A missing or malformed sidecar reads as a first
+observation, never a fabricated stall. Regression coverage drives the CLI over
+the exact documented shape across two invocations and asserts FRESH then
+STALLED; `_stamp_progress`'s contract is pinned directly because the stall
+branch's equality guard currently masks a wrong stamp for a moved token — an
+accident a later refactor would turn into a fabricated stall.
+
+### Validation
+
+Merged tree at `71308e7` (after folding in ai-dev `0d6003a`, #7): ruff
+format/check clean, `mypy --strict` clean over 169 files, pytest **2615 passed
+/ 4 skipped**. Mutation battery **20/20 killed**, now including "progress_since
+is not stamped" and "a moved token reuses the old first-sight time". On the
+current `ai-dev` tip `c6d1660`, `tests/watch` re-runs **55 passed**.
+
+### Merge
+
+Squash-merged as `89e21ab22295ddf4a28485a7d819c9c75b36567e`. Verified with
+`nexus_merge`: `VERIFIED`, `ai-dev` advanced to `89e21ab`, `main` unchanged at
+`48ef6fc`, CI green. The squash is an ancestor of `ai-dev` and the tool files
+are readable from the merge commit, so nothing was orphaned.
+
+### A tracking PR that had to be closed, not merged
+
+The first attempt at this record (PR #35) was cut from `ai-dev` before PR #34
+merged. Its `reviews.json` would have dropped the PR #32/#33 verdicts that had
+landed meanwhile. It was closed as superseded and this record rebuilt on a
+branch cut from the current tip, with `reviews.json` **unioned** (append-only,
+SHA-bound) rather than overwritten.
+
+### Honest limit
+
+The tools detect and recover a dead run within one runtime; they cannot start
+the fresh session if the OH runtime itself is gone. `RECOVERY_PROTOCOL.md`
+section 6 says so and names the external wake (cron/CI schedule or a GitHub
+event) as the operator's to wire. AC3 "fresh-session recovery demonstrated" is
+met by this run resuming from the checkpoint and continuing the backlog.
+
