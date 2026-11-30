@@ -30,10 +30,15 @@ import type {
   NoteMoveInput,
   NoteUpdateInput,
   OrganizationList,
+  OrgUnit,
+  OrgUnitCreateInput,
   OrgUnitList,
+  OrgUnitMoveInput,
   Permission,
   PermissionGrantInput,
   PermissionList,
+  Team,
+  TeamCreateInput,
   TeamList,
   UserList,
 } from "./types";
@@ -77,6 +82,12 @@ export interface NotesApi {
   listOrgUnits(organizationId: string): Promise<OrgUnitList>;
   /** Teams of one organization. */
   listTeams(organizationId: string): Promise<TeamList>;
+  /** Create a unit. `manage_units`. */
+  createOrgUnit(organizationId: string, input: OrgUnitCreateInput): Promise<OrgUnit>;
+  /** Re-parent a unit (null promotes to root). `manage_units`. */
+  moveOrgUnit(organizationId: string, unitId: string, input: OrgUnitMoveInput): Promise<OrgUnit>;
+  /** Create a team inside a unit. `manage_teams`. */
+  createTeam(organizationId: string, input: TeamCreateInput): Promise<Team>;
   /** Members of one organization (with role and lifecycle status). */
   listMembers(organizationId: string): Promise<MembershipList>;
   /** Change a member's organization role. Requires `manage_roles`. */
@@ -361,6 +372,30 @@ export class HttpNotesApi implements NotesApi {
     return this.request<TeamList>(
       "GET",
       `/api/v1/organizations/${encodeURIComponent(organizationId)}/teams`,
+    );
+  }
+
+  createOrgUnit(organizationId: string, input: OrgUnitCreateInput): Promise<OrgUnit> {
+    return this.request<OrgUnit>(
+      "POST",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/units`,
+      { body: input },
+    );
+  }
+
+  moveOrgUnit(organizationId: string, unitId: string, input: OrgUnitMoveInput): Promise<OrgUnit> {
+    return this.request<OrgUnit>(
+      "PATCH",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/units/${encodeURIComponent(unitId)}/parent`,
+      { body: input },
+    );
+  }
+
+  createTeam(organizationId: string, input: TeamCreateInput): Promise<Team> {
+    return this.request<Team>(
+      "POST",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/teams`,
+      { body: input },
     );
   }
 

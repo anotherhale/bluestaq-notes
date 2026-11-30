@@ -37,11 +37,16 @@ import type {
   OrganizationRole,
   OrganizationStatus,
   OrgCapability,
+  OrgUnit,
+  OrgUnitCreateInput,
   OrgUnitList,
+  OrgUnitMoveInput,
   OrgUnitType,
   Permission,
   PermissionGrantInput,
   PermissionList,
+  Team,
+  TeamCreateInput,
   TeamList,
   TeamStatus,
   UnitStatus,
@@ -843,6 +848,106 @@ export class FakeApiClient implements NotesApi {
     this.requireOrganization(organizationId);
     const items = this.teams.filter((t) => t.organization_id === organizationId);
     return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
+  }
+
+  async createOrgUnit(
+    organizationId: string,
+    input: OrgUnitCreateInput,
+  ): Promise<OrgUnit> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_units")) {
+      throw forbidden("you do not have permission to manage units");
+    }
+    if (input.parent_id) this.requireUnit(organizationId, input.parent_id);
+    if (
+      this.units.some(
+        (u) => u.organization_id === organizationId && u.slug === input.slug,
+      )
+    ) {
+      throw invalidInput("a unit with this slug already exists in the organization");
+    }
+    const unit: FakeUnit = {
+      id: nextId("unit"),
+      organization_id: organizationId,
+      name: input.name,
+      slug: input.slug,
+      unit_type: input.unit_type,
+      parent_id: input.parent_id ?? null,
+      status: "active",
+      version: 1,
+      created_at: ISO,
+      updated_at: ISO,
+    };
+    this.units.push(unit);
+    return unit;
+  }
+
+  async moveOrgUnit(
+    organizationId: string,
+    unitId: string,
+    input: OrgUnitMoveInput,
+  ): Promise<OrgUnit> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_units")) {
+      throw forbidden("you do not have permission to manage units");
+    }
+    const unit = this.requireUnit(organizationId, unitId);
+    if (input.parent_id !== null) {
+      if (input.parent_id === unitId) throw invalidInput("a unit cannot be its own parent");
+      this.requireUnit(organizationId, input.parent_id);
+      // Walk up from the prospective parent: meeting the unit means a cycle.
+      let cursor: string | null = input.parent_id;
+      let hops = 0;
+      while (cursor !== null && hops <= 32) {
+        if (cursor === unitId) throw invalidInput("moving this unit would create a cycle");
+        cursor = this.units.find((u) => u.id === cursor)?.parent_id ?? null;
+        hops += 1;
+      }
+    }
+    unit.parent_id = input.parent_id;
+    unit.version += 1;
+    unit.updated_at = ISO;
+    return unit;
+  }
+
+  async createTeam(organizationId: string, input: TeamCreateInput): Promise<Team> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_teams")) {
+      throw forbidden("you do not have permission to manage teams");
+    }
+    this.requireUnit(organizationId, input.unit_id);
+    if (
+      this.teams.some(
+        (t) => t.unit_id === input.unit_id && t.slug === input.slug,
+      )
+    ) {
+      throw invalidInput("a team with this slug already exists in the unit");
+    }
+    const team: FakeTeam = {
+      id: nextId("team"),
+      organization_id: organizationId,
+      unit_id: input.unit_id,
+      name: input.name,
+      slug: input.slug,
+      parent_team_id: input.parent_team_id ?? null,
+      status: "active",
+      version: 1,
+      created_at: ISO,
+      updated_at: ISO,
+    };
+    this.teams.push(team);
+    return team;
+  }
+
+  private requireUnit(organizationId: string, unitId: string): FakeUnit {
+    const unit = this.units.find(
+      (u) => u.id === unitId && u.organization_id === organizationId,
+    );
+    if (!unit) throw invalidInput("unit does not exist in this organization");
+    return unit;
   }
 
   async listMembers(organizationId: string): Promise<MembershipList> {

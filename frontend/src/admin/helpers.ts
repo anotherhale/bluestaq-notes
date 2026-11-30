@@ -11,6 +11,7 @@ import type {
   OrganizationRole,
   OrganizationStatus,
   OrgCapability,
+  OrgUnitType,
 } from "../api/types";
 
 /** Administrative rank, mirroring `OrganizationRole.rank` on the server. */
@@ -121,3 +122,18 @@ export const LIFECYCLE_LABELS: Record<LifecycleAction, string> = {
   reactivate: "Reactivate",
   deprovision: "Deprovision",
 };
+
+/** The unit types the console offers when creating a unit, with labels. */
+export const UNIT_TYPE_LABELS: Record<OrgUnitType, string> = {
+  division: "Division",
+  department: "Department",
+  branch: "Branch",
+  program: "Program",
+};
+
+export const UNIT_TYPE_ORDER: OrgUnitType[] = [
+  "division",
+  "department",
+  "branch",
+  "program",
+];

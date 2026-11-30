@@ -586,5 +586,45 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [],
+    "notes": [
+      "docs-only state PR; no product code changed. Verified CHECKPOINT.json and reviews.json parse and contain no duplicate task ids."
+    ],
+    "pr": 35,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "checkpoint records NEX-123 with merge commit and next action"
+      },
+      {
+        "satisfied": true,
+        "text": "execution log narrates the HIGH finding and remediation"
+      },
+      {
+        "satisfied": true,
+        "text": "THEMIS verdict ledger landed for PR 30"
+      },
+      {
+        "satisfied": true,
+        "text": "identifier collision resolved by renumbering the later claimant"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "c86c060aa226378be8a08230d99dd2b4010dced0",
+    "validation": [
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest tests/architecture",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE"
   }
 ]

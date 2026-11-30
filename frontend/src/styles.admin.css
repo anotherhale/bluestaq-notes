@@ -286,6 +286,47 @@
   font-size: 0.9rem;
 }
 
+.admin__structure-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+}
+
+.admin__structure-form,
+.admin__team-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.admin__team-form {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem;
+  background: transparent;
+}
+
+.admin__unit-parent {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-bottom: 0.5rem;
+}
+
+.admin__input {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+}
+
 @media (max-width: 720px) {
   .admin__layout {
     grid-template-columns: 1fr;
