@@ -1,9 +1,5 @@
 {
-  "active_task": {
-    "id": "NEX-124",
-    "note": "resume at: design organization_audit_events table + emit on org mutations",
-    "phase": "recon-complete / design-pending"
-  },
+  "active_task": "NEX-124 -- resume at: design organization_audit_events table + emit on org mutations (recon-complete / design-pending)",
   "blockers": [
     "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
