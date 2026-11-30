@@ -126,6 +126,31 @@ MUTANTS: list[tuple[str, Path, str, str]] = [
         "            .limit(limit)\n            .offset(offset)",
         "            .limit(limit)",
     ),
+    (
+        "event written on its own session (breaks atomicity)",
+        ADAPTER,
+        (
+            "                metadata_json=json.dumps(event.metadata, sort_keys=True),\n"
+            "            )\n"
+            "        )\n"
+        ),
+        (
+            "                metadata_json=json.dumps(event.metadata, sort_keys=True),\n"
+            "            )\n"
+            "        )\n"
+            "        from sqlalchemy.orm import Session as _S\n"
+            "        _own = _S(self._session.get_bind())\n"
+            "        _own.add(OrganizationAuditRow(id=event.id, "
+            "organization_id=_as_uuid(event.organization_id), "
+            "actor_user_id=_as_uuid(event.actor_user_id), action=event.action.value, "
+            "resource_type=event.resource_type, resource_id=event.resource_id, "
+            "result=event.result.value, occurred_at=event.occurred_at, "
+            "correlation_id=event.correlation_id, "
+            "metadata_json=json.dumps(event.metadata, sort_keys=True)))\n"
+            "        _own.commit()\n"
+            "        _own.close()\n"
+        ),
+    ),
 ]
 
 

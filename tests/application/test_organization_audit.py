@@ -35,6 +35,7 @@ from notes_service.application.use_cases.organization import (
     DeprovisionMember,
     InviteOrganizationMember,
     ListOrganizationAuditEvents,
+    ListOrganizationUnits,
     SetMemberManager,
     SuspendMember,
     UpdateOrganization,
@@ -367,6 +368,52 @@ class TestFailedMutationRecordsNothing:
             )
         assert harness.audit(org_id).total == after_first
         assert after_first == before + 1
+
+
+class TestTransactionAtomicity:
+    """The event shares the mutation's transaction, so neither can outlive the other.
+
+    ``test_invalid_mutation_records_nothing`` fails *before* the event is written
+    (the use case validates first), so on its own it does not prove the event is
+    in the same transaction — a refactor giving the audit adapter its own session
+    (the ``operator_access_log`` pattern this design deliberately rejects) would
+    still pass it. These tests fail *at commit*, after both the mutation and its
+    event are staged, which is the only point that distinguishes "one transaction"
+    from "two transactions that usually agree".
+    """
+
+    def test_commit_failure_leaves_neither_the_mutation_nor_its_event(
+        self, session_factory: sessionmaker[Session]
+    ) -> None:
+        harness = Harness(session_factory)
+        org = harness.make(CreateOrganization).run(
+            principal_for(ALICE), name="Atomic Co", slug="atomic"
+        )
+        org_id = org.organization.id
+        before_events = harness.audit(org_id).total
+
+        class CommitFails(SqlAlchemyUnitOfWork):
+            def commit(self) -> None:
+                raise RuntimeError("simulated commit failure")
+
+        def failing_uow() -> SqlAlchemyUnitOfWork:
+            return CommitFails(session_factory)
+
+        use_case = CreateOrganizationUnit(
+            uow_factory=failing_uow,
+            authorization=DefaultAuthorizationProvider(),
+            organization_authorization=DefaultOrganizationAuthorizationProvider(),
+            clock=SystemClock(),
+        )
+        with pytest.raises(RuntimeError, match="simulated commit failure"):
+            use_case.run(principal_for(ALICE), organization_id=org_id, name="Eng", slug="eng")
+
+        # Neither the unit nor the event it recorded survived the failed commit.
+        assert harness.audit(org_id).total == before_events
+        listed = harness.make(ListOrganizationUnits).run(
+            principal_for(ALICE), organization_id=org_id
+        )
+        assert all(unit.slug != "eng" for unit in listed)
 
 
 class TestFilteringAndPaging:
