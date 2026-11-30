@@ -687,5 +687,65 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tests/resume/test_resume.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "real-checkpoint test pinned a content snapshot"
+      }
+    ],
+    "notes": [
+      "Mutation check confirms the relaxed test still fails on a dict active_task.",
+      "Independence is procedural: same agent implemented and reviewed."
+    ],
+    "pr": 36,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "PR #30 tracking record present"
+      },
+      {
+        "satisfied": true,
+        "text": "no ai-dev review verdict lost"
+      },
+      {
+        "satisfied": true,
+        "text": "ai-dev red backend fixed"
+      },
+      {
+        "satisfied": true,
+        "text": "CI green on reviewed SHA"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "7915a892799a7fbbcb11b65f9ad5a2a91e1c9272",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
