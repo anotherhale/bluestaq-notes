@@ -7,12 +7,15 @@ budget as resilience. These tests pin that the *kind* stops it.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from nexus_retry import (
     BASE_DELAY_SECONDS,
     DEFAULT_MAX_ATTEMPTS,
     MAX_DELAY_SECONDS,
+    MIN_DELAY_SECONDS,
     RETRYABLE,
     Attempt,
     Decision,
@@ -135,6 +138,19 @@ class TestBackoff:
         # Jitter that could *add* time would let a herd of retriers exceed the cap.
         assert backoff_seconds(50, jitter=0.5) == MAX_DELAY_SECONDS * 0.5
         assert backoff_seconds(1, jitter=0.9) < BASE_DELAY_SECONDS
+
+    def test_extreme_jitter_cannot_make_a_retry_immediate(self) -> None:
+        # Found by adversarial probing: jitter -> 1 gave a delay of 2.2e-16, so
+        # RETRY returned at once and the "backoff" was a busy loop. A retry must
+        # actually wait.
+        assert backoff_seconds(1, jitter=0.9999999999999999) == MIN_DELAY_SECONDS
+
+    @pytest.mark.parametrize("attempt", [10**6, 10**18, sys.maxsize])
+    def test_a_huge_attempt_yields_the_cap_not_a_crash(self, attempt: int) -> None:
+        # Found by adversarial probing: 2 ** (attempt - 1) overflowed and raised
+        # OverflowError. Caller-controlled input must get a bounded answer, not a
+        # raw crash -- the same fail-open-by-crash shape seen elsewhere here.
+        assert backoff_seconds(attempt) == MAX_DELAY_SECONDS
 
     @pytest.mark.parametrize("jitter", [-0.1, 1.0, 1.5])
     def test_an_out_of_range_jitter_is_refused(self, jitter: float) -> None:

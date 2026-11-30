@@ -52,6 +52,17 @@ BASE_DELAY_SECONDS = 2.0
 #: Upper bound on a single delay, so a long budget cannot sleep for hours.
 MAX_DELAY_SECONDS = 60.0
 
+#: A retry must actually wait. Downward jitter is a fraction of the delay, so at
+#: jitter -> 1 the delay approaches zero; a "retry" that returns immediately is a
+#: busy loop wearing the word backoff. This floor keeps a RETRY a real pause.
+MIN_DELAY_SECONDS = 0.25
+
+#: Beyond this attempt the delay is already at the cap, so the exponent is
+#: clamped before it is computed. Without the clamp ``2 ** (attempt - 1)`` is a
+#: huge int and ``float * int`` raises OverflowError -- a raw crash on
+#: caller-controlled input, not the bounded answer this module promises.
+_MAX_EXPONENT = 32
+
 
 class FailureKind(StrEnum):
     """The category of a failure, which decides whether retrying can help."""
@@ -163,14 +174,19 @@ def backoff_seconds(attempt: int, jitter: float = 0.0) -> float:
     ``jitter`` is a fraction in ``[0, 1)`` supplied by the caller (from a seeded
     RNG, so tests are reproducible). Jitter is subtracted, never added, so the
     delay never exceeds the cap: a herd of retriers spreads out, but none sleeps
-    longer than ``MAX_DELAY_SECONDS``.
+    longer than ``MAX_DELAY_SECONDS``. The result is floored at
+    ``MIN_DELAY_SECONDS`` so an extreme jitter cannot turn a retry into a busy
+    loop.
     """
     if attempt < 1:
         raise RetryError(f"attempt numbers start at 1, got {attempt}")
     if not 0.0 <= jitter < 1.0:
         raise RetryError(f"jitter must be in [0, 1), got {jitter}")
-    delay: float = min(BASE_DELAY_SECONDS * (2 ** (attempt - 1)), MAX_DELAY_SECONDS)
-    return delay * (1.0 - jitter)
+    # Clamp the exponent before computing: a large attempt must yield the cap,
+    # not an OverflowError from 2 ** attempt on a caller-supplied number.
+    exponent = min(attempt - 1, _MAX_EXPONENT)
+    delay: float = min(BASE_DELAY_SECONDS * (2**exponent), MAX_DELAY_SECONDS)
+    return max(delay * (1.0 - jitter), MIN_DELAY_SECONDS)
 
 
 def decide(
