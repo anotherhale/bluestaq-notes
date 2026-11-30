@@ -150,6 +150,23 @@ class Settings(BaseSettings):
     decisioning_http_provider_name: str = "http"
     decisioning_http_timeout_seconds: float = 5.0
 
+    # Optional external judgment service reached over the Model Context Protocol
+    # (Jev / System One's verifiable integration path; see
+    # ``docs/JEV_MCP_INTEGRATION.md``). This is a *second* transport behind the
+    # same DecisionProvider port, not a second feature: setting it selects the
+    # MCP adapter instead of the HTTP one, and ``decisioning_enabled`` still gates
+    # every call. When both this and ``decisioning_http_endpoint`` are unset the
+    # offline stub is used.
+    #
+    # ``decisioning_mcp_tool_name`` is the vendor's tool name; it is required
+    # when an endpoint is set, because an MCP ``tools/call`` without a tool name
+    # is a guaranteed failure at request time rather than a configuration error.
+    decisioning_mcp_endpoint: str | None = None
+    decisioning_mcp_api_key: str | None = None
+    decisioning_mcp_provider_name: str = "mcp"
+    decisioning_mcp_tool_name: str | None = None
+    decisioning_mcp_timeout_seconds: float = 5.0
+
     # -- operations -------------------------------------------------------
     # Who may read which process-wide operational view, as ``<user-id>:<scope>``
     # entries. EMPTY BY DEFAULT, and empty means *nobody*: every operational view
@@ -265,6 +282,54 @@ class Settings(BaseSettings):
         if not 0 < value <= 60:
             raise ValueError("decisioning_http_timeout_seconds must be in (0, 60]")
         return value
+
+    @field_validator("decisioning_mcp_endpoint")
+    @classmethod
+    def _validate_decisioning_mcp_endpoint(cls, value: str | None) -> str | None:
+        """Require HTTPS at startup, exactly as the HTTP endpoint does.
+
+        The adapter re-checks, but the adapter is built lazily; a scheme typo
+        should fail the boot, not the first advisory a human is waiting on.
+        """
+        if value is None:
+            return None
+        text = value.strip()
+        if not text:
+            return None
+        if not text.lower().startswith("https://"):
+            raise ValueError("decisioning_mcp_endpoint must be an https:// URL")
+        return text
+
+    @field_validator("decisioning_mcp_tool_name")
+    @classmethod
+    def _validate_decisioning_mcp_tool_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        return text or None
+
+    @field_validator("decisioning_mcp_timeout_seconds")
+    @classmethod
+    def _validate_decisioning_mcp_timeout(cls, value: float) -> float:
+        if not 0 < value <= 60:
+            raise ValueError("decisioning_mcp_timeout_seconds must be in (0, 60]")
+        return value
+
+    @model_validator(mode="after")
+    def _require_mcp_tool_name_with_endpoint(self) -> Settings:
+        """An MCP endpoint with no tool name is a guaranteed runtime failure.
+
+        An MCP ``tools/call`` without a tool name cannot succeed, so a deployment
+        that set the endpoint but forgot the tool name would look healthy and then
+        abstain on every request. That is a configuration error, and configuration
+        errors belong at boot. The reverse (a tool name with no endpoint) is
+        harmless and ignored, because it never selects the MCP adapter.
+        """
+        if self.decisioning_mcp_endpoint is not None and self.decisioning_mcp_tool_name is None:
+            raise ValueError(
+                "decisioning_mcp_tool_name is required when decisioning_mcp_endpoint is set"
+            )
+        return self
 
     @field_validator("log_level")
     @classmethod
