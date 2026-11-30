@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "purpose": "Machine-readable branch policy. NEXUS.md, AGENTS.md and .github/workflows/ci.yml are held to these values by tests/architecture/test_branch_policy.py, so the contract cannot drift from the documentation or from CI.",
+  "release_branch": "main",
+  "release_branch_owner_controlled": true,
+  "integration_branch": "ai-dev",
+  "agent_may_merge_to": ["ai-dev"],
+  "agent_must_never_merge_to": [
+    "main"
+  ],
+  "autonomous_work_prefixes": [
+    "feat/",
+    "feature/",
+    "fix/",
+    "nexus/",
+    "security/"
+  ],
+  "notes": [
+    "main is the owner's release branch. The owner promotes ai-dev into main; no agent merges or pushes there.",
+    "ai-dev is the autonomous integration branch and receives product commits directly, so it must have its own push run in CI.",
+    "autonomous_work_prefixes exist so a work branch gets a push run of its own. A branch outside them still gets CI from the pull_request event, which is why a missing push run is not a missing workflow -- but that surprise has cost time twice, so the prefixes are declared here rather than discovered later."
+  ]
+}

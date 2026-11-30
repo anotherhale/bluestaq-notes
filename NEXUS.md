@@ -15,13 +15,24 @@ agent activity, code volume, or commit count.
 ## Authorized scope
 
 - Repository: `anotherhale/bluestaq-notes`
-- Branch: `feature/agentic-enterprise-platform` (all automated work)
-- PRs target `main` and stay **unmerged** for human review.
+- Release branch: `main` — **owner-controlled**. The owner promotes `ai-dev` into
+  `main` manually. NEXUS never merges to, pushes to, or force-pushes `main`.
+- Integration branch: `ai-dev` — every autonomous implementation PR targets
+  `ai-dev`, and NEXUS merges THEMIS-approved PRs into it.
+- Work branches: `feat/`, `feature/`, `fix/`, `nexus/`, `security/` — cut from
+  `ai-dev`. These prefixes are declared in `docs/NEXUS/branch-policy.json` and
+  are held to CI's push triggers, so a work branch gets a run of its own.
+
+The machine-readable contract is `docs/NEXUS/branch-policy.json`; it is enforced
+by `tests/architecture/test_branch_policy.py`, which also holds this section and
+the CI workflow to it. Edit the contract first, then the prose.
 
 ## Hard rules
 
 1. **Never merge into `main`.** No direct pushes, no auto-merge, no squash
-   merges, no force pushes, no branch-protection bypass.
+   merges, no force pushes, no branch-protection bypass. NEXUS integrates into
+   `ai-dev` only, and only after an independent THEMIS review of the exact head
+   SHA returns `APPROVE` or `APPROVE_WITH_NOTES`.
 2. Preserve all work. No `git reset --hard`, no `git clean -fd`, no destructive
    cleanup, no deleting tests to make builds pass.
 3. Architecture documents are contracts. A conflict is documented and escalated

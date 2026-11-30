@@ -3,6 +3,22 @@
 Persistent notes for agents working in this repository. Keep this file focused on
 things that are easy to get wrong and expensive to rediscover.
 
+## Branches
+
+- `main` is the **owner-controlled release branch**. No agent merges into `main`,
+  pushes to it, or force-pushes it. The owner promotes `ai-dev` into `main`
+  manually.
+- `ai-dev` is the **autonomous integration branch**. Autonomous implementation
+  PRs target `ai-dev`, and NEXUS merges THEMIS-approved PRs there.
+- Work branches use `feat/`, `feature/`, `fix/`, `nexus/` or `security/`, cut from
+  `ai-dev`. Those prefixes are in CI's `push` triggers, so a work branch gets its
+  own run; a branch outside them gets CI only from the `pull_request` event. That
+  asymmetry once made a green branch look like it had no workflow at all.
+- The contract is `docs/NEXUS/branch-policy.json`, enforced by
+  `tests/architecture/test_branch_policy.py`. That test also holds `NEXUS.md` and
+  the CI workflow to the contract, so editing the policy means editing the JSON
+  first and then the prose — not the other way round.
+
 ## Layout
 
 - Backend (Python 3.12, FastAPI, SQLAlchemy 2.x, Alembic) lives in `src/notes_service/`
