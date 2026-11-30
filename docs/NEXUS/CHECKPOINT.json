@@ -1,5 +1,9 @@
 {
-  "active_task": null,
+  "active_task": {
+    "id": "NEX-124",
+    "phase": "recon-complete / design-pending",
+    "note": "resume at: design organization_audit_events table + emit on org mutations"
+  },
   "blockers": [
     "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
@@ -171,14 +175,14 @@
     "remediation_cycles": 1,
     "completed": "2026-11-30"
   },
-  "next_action": "Reconcile Issue #2 remaining follow-ups against merged state; pick the next dependency-ready slice (audit view is the likely candidate). Confirm audit endpoints exist before building UI.",
+  "next_action": "Scope NEX-124 as a backend slice: (1) new append-only organization_audit_events table + migration (idempotent/reversible); (2) emit a structured event from every org admin mutation in application/use_cases/organization.py (unit create/move, team create, member invite/role/lifecycle/manager); (3) GET /api/v1/organizations/{id}/audit gated on view_audit with server-side filters + counted total + CSV export; (4) FakeApiClient + conformance tests + live e2e; (5) admin Audit tab in AdminConsole gated on view_audit with empty/error/loading states. Decide org-scoping explicitly: events are org-scoped; agents are owner-scoped, so org audit = admin mutations, not agent tool calls. Open PR -> THEMIS at exact head -> merge gate -> checkpoint.",
   "next_recommended": "The pre-merge half of the same defect. nexus_merge now refuses to record a merge whose CI was red, but nexus_review.evaluate() will still return APPROVED at a red head, so the loop can authorise a merge it should never start. At 4a655f2 it did exactly that. Same treatment: an observed CI fact that defaults to unknown and blocks.",
-  "next_task": "Issue #2 follow-up: admin audit-log view (view_audit capability) \u2014 verify backend exists, then read-only admin Audit tab with conformance tests.",
+  "next_task": "NEX-124 (Issue #2 / ROADMAP M4.3) admin AUDIT VIEWER. Recon done: spec admin module #9 wants filter-by actor/org/agent/delegated-user/action/resource/result/date/correlation-id + CSV export (admin permission), server-side paging. DESIGN GAP: no org-scoped audit-event table exists; OrgCapability.VIEW_AUDIT is defined but consumed by no endpoint; only trail is agent-scoped tool_invocations (owner-only). AgentRow has owner_user_id only, no organization_id.",
   "pr_state": "PR #34 MERGED into ai-dev (squash 12c4ab8); branch feat/admin-structure-editing deleted.",
   "product_commit": "cd96a46bbc18c078237885c447fbcc9beffa7894",
   "product_commit_note": "ai-dev head after PR #26 squash merge. main remains 48ef6fcec86aaba99466b1e89cff3bf993b68064, untouched; promotion is owner-controlled.",
   "project_phase": "Issue #7 JEV MCP transport slice merged (live integration remains blocked on a missing vendor contract); Issue #2 admin console now covers directory, roles, lifecycle, and reporting line. Both issues stay open: structure editing and audit views remain, and the JEV acceptance criteria are program-level.",
-  "push_status": "pushed; ai-dev head e8c1ac1 (PR #33 merge commit)",
+  "push_status": "pushed; ai-dev head d1bcaa4 (docs checkpoint after PR #34 merge 12c4ab8)",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "risks": [
     "THEMIS review is performed by the same agent that implemented; independence is procedural, not enforced. Recorded as a limitation, not claimed as separation.",
