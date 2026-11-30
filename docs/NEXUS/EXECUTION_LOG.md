@@ -13649,3 +13649,50 @@ merge commit `c70e9fbcd59c132af191518e922c2393ee7ca05f`.
 `ai-dev` head `c70e9fbcd59c132af191518e922c2393ee7ca05f`. Frontend suite 154
 passed. CI on PR #32: all 4 checks green (backend 2m59s, frontend 41s). No agent
 touched `main`.
+
+---
+
+## NEX-122 — Admin console: member reporting-line control
+
+**Task:** Issue #2 follow-up. The backend exposed
+`PATCH /api/v1/organizations/{org}/members/{id}/manager` (set/clear a member's
+reporting line, `MemberManagerRequest`, gated by `manage_memberships`), but the
+console had no way to view or edit it.
+
+**Slice (vertical, frontend + fake + backend contract test):**
+- `api/types.ts` / `api/client.ts` — `MemberManagerChangeInput { manager_user_id: string | null }`
+  and `NotesApi.setMemberManager`, PATCHing the `/manager` path.
+- `admin/AdminMembers.tsx` — new "Reports to" column with a `ManagerCell`. A
+  caller with `manage_memberships` gets a `<select>` of active same-org members
+  plus "— None —" (sends `null` to clear); others see the manager's name as
+  static text. The caller's own row and deprovisioned members are not editable.
+  A manager who has since become inactive is rendered as a non-candidate
+  `"(inactive)"` option, so the stored line is never misreported as "None".
+- `admin/AdminConsole.tsx` — `onManagerChange` applies the returned membership;
+  a rejected change (422 cycle / non-member, 403 capability) surfaces in the
+  existing banner.
+- `test/fakeApiClient.ts` — `setMemberManager` mirrors the server: capability
+  gate (403), active same-org manager (422), no self-manager, no reporting cycle
+  (depth-capped walk of 32). `seedOrganization` accepts `managerUserId` so a
+  fixture can start with an existing line.
+- `tests/api/test_organizations_api.py` — `TestReportingLine` (5 HTTP tests) pins
+  the endpoint contract the client depends on: assign, null-clears, non-member
+  422, cycle 422, capability 403.
+
+**Validation:** backend `ruff format` / `ruff check` / `mypy` clean; `pytest`
+**2565 passed / 4 skipped** (org API file 42, +5 new). Frontend typecheck / lint
+/ build green; suite **159 passed** (5 new console tests: assign, clear,
+hidden-without-capability, inactive-manager display, real cycle refusal through
+the fake).
+
+**THEMIS** `APPROVE_WITH_NOTES` at `69123be6a0216b1ea1f44a243510af8dc9a32904`;
+no blocking findings. LOW note: an inactive manager shows as a disabled-by-rule
+`"(inactive)"` option rather than a selectable candidate (deliberate — it keeps
+the true line visible without offering an invalid choice). Merged as **PR #33**,
+merge commit `e8c1ac12f7e2fc5c237c99803fe7df094852f38a`.
+
+### State
+
+`ai-dev` head `e8c1ac12f7e2fc5c237c99803fe7df094852f38a`. Backend suite 2565
+passed / 4 skipped; frontend 159 passed. CI on PR #33: all 4 checks green
+(backend 2m12s, frontend 45s). No agent touched `main`.

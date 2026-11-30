@@ -513,5 +513,45 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "inactive-manager shown as (inactive) option, not a selectable candidate"
+      }
+    ],
+    "notes": [],
+    "pr": 33,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-122 reporting-line UI wired to real endpoint"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "69123be6a0216b1ea1f44a243510af8dc9a32904",
+    "validation": [
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
