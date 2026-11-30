@@ -270,3 +270,23 @@ Coordination is complete when:
 - Validation is complete.
 - Remaining work is documented.
 - NEXUS state is updated.
+
+### The merge verifies its own outcome
+
+A merge that failed is loud. A merge that succeeded *in the wrong place* is
+silent: the code is correct, the tests pass, and only the destination is wrong.
+Reading the PR state, running `git ls-remote` and comparing `main` is a habit —
+it has no exit code and cannot fail a gate, so a merge into `main` could be
+recorded as delivered.
+
+Run `python -m nexus_merge` after every integration and branch on its exit code:
+
+- `0` — `VERIFIED`: merged into `ai-dev`, release branch untouched.
+- `8` — `NOT_MERGED`: not merged, or `ai-dev` did not advance (usually a stale ref).
+- `9` — `WRONG_BASE`: the PR merged into something other than `ai-dev`. **A merge
+  into `main` lands here.** Never record it as delivered; report it to the owner.
+- `10` — `RELEASE_MOVED`: `ai-dev` was the base but `main` moved anyway.
+
+Do not substitute a hand check for the tool. The two outcomes that matter — a
+merge into the release branch, and a release branch that moved under a
+correct-looking base — are exactly the ones a hurried manual check waves through.
