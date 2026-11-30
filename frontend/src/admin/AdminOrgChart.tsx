@@ -77,6 +77,8 @@ export function AdminOrgChart({
             try {
               await onCreateUnit(input);
               setCreatingUnit(false);
+            } catch {
+              // The console surfaces the error; keep the form open with its input.
             } finally {
               setBusy(false);
             }
@@ -291,9 +293,11 @@ function CreateTeamForm({ unitId, busy, onSubmit }: CreateTeamFormProps) {
         event.preventDefault();
         const trimmed = name.trim();
         if (!trimmed) return;
-        void onSubmit({ unit_id: unitId, name: trimmed, slug: slugify(trimmed) }).then(() =>
-          setName(""),
-        );
+        void onSubmit({ unit_id: unitId, name: trimmed, slug: slugify(trimmed) })
+          .then(() => setName(""))
+          .catch(() => {
+            // Error surfaced by the console; keep the typed name for retry.
+          });
       }}
     >
       <input

@@ -467,6 +467,29 @@ describe("AdminConsole", () => {
     expect(within(parentSelect).queryByRole("option", { name: "Child" })).toBeNull();
   });
 
+  it("keeps the create form open and preserves input when the server rejects it", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    // The seed already contains a unit with slug "engineering"; reusing it must
+    // be rejected by the fake exactly as the server would (422), and the form
+    // must not close or discard what the user typed.
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await user.click(await screen.findByRole("button", { name: "New unit" }));
+
+    await user.type(screen.getByLabelText("Unit name"), "Engineering");
+    await user.click(screen.getByRole("button", { name: "Create unit" }));
+
+    expect(
+      await screen.findByText("a unit with this slug already exists in the organization"),
+    ).toBeInTheDocument();
+    // Form still open with the typed name intact.
+    expect(screen.getByLabelText("Unit name")).toHaveValue("Engineering");
+  });
+
   it("creates a team inside a unit (real fake, manage_teams)", async () => {
     const client = new FakeApiClient();
     client.selectIdentity(FAKE_ALICE);

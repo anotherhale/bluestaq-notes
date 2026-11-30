@@ -189,6 +189,8 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
     [api, selected],
   );
 
+  // These handlers surface the error *and rethrow*, so the calling form keeps
+  // its input open instead of closing and discarding the user's draft.
   const onCreateUnit = useCallback(
     async (input: OrgUnitCreateInput) => {
       if (!selected) return;
@@ -198,6 +200,7 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
         setUnits((current) => [...current, unit]);
       } catch (error) {
         setActionError(describe(error, "Could not create that unit."));
+        throw error;
       }
     },
     [api, selected],
@@ -226,6 +229,7 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
         setTeams((current) => [...current, team]);
       } catch (error) {
         setActionError(describe(error, "Could not create that team."));
+        throw error;
       }
     },
     [api, selected],
