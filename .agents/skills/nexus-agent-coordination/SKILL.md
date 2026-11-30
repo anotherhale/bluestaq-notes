@@ -290,3 +290,34 @@ Run `python -m nexus_merge` after every integration and branch on its exit code:
 Do not substitute a hand check for the tool. The two outcomes that matter — a
 merge into the release branch, and a release branch that moved under a
 correct-looking base — are exactly the ones a hurried manual check waves through.
+
+### Ask the planner what to do next
+
+Before selecting work, ask the planner. It composes selection, review and merge
+into one answer so "continue the mission" is a decision rather than a prompt the
+agent reinterprets each cycle:
+
+```bash
+python -m nexus_cycle --input world.json   # then branch on the exit code
+```
+
+Write `world.json` from observed GitHub state — open tickets, open PRs with their
+bases, each open PR's current head, and the review ledger. Then branch on the exit
+code:
+
+- `0` — `START`: an eligible ticket is waiting. Begin it.
+- `4` — `MERGE`: an approved PR is at its reviewed head. Integrate it.
+- `5` — `REVIEW`: an open PR needs review, or remediation and re-review.
+- `6` — `IDLE`: nothing to escalate, nothing in flight, nothing eligible.
+- `7` — `ESCALATE`: a human is needed. Either a PR has used its remediation budget
+  and is still not approved, or it targets a branch other than `ai-dev`.
+
+Idle is a result, not a failure. A loop that cannot say "done" cannot be trusted
+to say "next": given no way to report the backlog exhausted, an agent will
+manufacture a reason to continue. Report idle and stop.
+
+`ESCALATE` outranks `MERGE` on purpose. A PR aimed at the release branch, or one
+that has exhausted remediation, is never "just needs review" — acting on it means
+either merging into `main` or grinding forever, so it goes to the owner instead of
+being buried under new work. `2` and `3` are not used here; they mean "lease held"
+and "no task" in `nexus_coord`.
