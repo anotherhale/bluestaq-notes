@@ -7,6 +7,8 @@
  */
 
 import type {
+  AuditAction,
+  AuditResult,
   MembershipStatus,
   OrganizationRole,
   OrganizationStatus,
@@ -137,3 +139,53 @@ export const UNIT_TYPE_ORDER: OrgUnitType[] = [
   "branch",
   "program",
 ];
+
+/** Human labels for every audit action, in the same dotted form the API uses. */
+export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
+  "organization.created": "Organization created",
+  "organization.updated": "Organization updated",
+  "unit.created": "Unit created",
+  "unit.moved": "Unit moved",
+  "team.created": "Team created",
+  "team_member.added": "Team member added",
+  "team_member.removed": "Team member removed",
+  "member.invited": "Member invited",
+  "member.role_changed": "Member role changed",
+  "member.manager_changed": "Member manager changed",
+  "member.suspended": "Member suspended",
+  "member.reactivated": "Member reactivated",
+  "member.deprovisioned": "Member deprovisioned",
+};
+
+/**
+ * The actions the console offers as a filter, in a stable display order.
+ *
+ * Derived from the label map rather than hand-listed, so a new `AuditAction`
+ * cannot be silently missing from the filter. The map is typed as a `Record`
+ * over the union, so adding an action without a label is already a compile
+ * error; deriving the list keeps the filter in step with that map.
+ */
+export const AUDIT_ACTION_ORDER: AuditAction[] = Object.keys(
+  AUDIT_ACTION_LABELS,
+) as AuditAction[];
+
+/** Human label for an audit outcome. */
+export const AUDIT_RESULT_LABELS: Record<AuditResult, string> = {
+  success: "Success",
+  denied: "Denied",
+};
+
+/**
+ * Render an event's `metadata` map as a compact, human-readable suffix.
+ *
+ * The map is action-specific (e.g. `{previous_role: "org_member"}`). Keys are
+ * de-snake-cased for display and the pairs joined with `, `; an empty map
+ * yields the empty string so the caller can render nothing. Values are shown
+ * verbatim — the server guarantees this map holds no note content or secrets.
+ */
+export function describeMetadata(metadata: Record<string, string>): string {
+  return Object.entries(metadata)
+    .map(([key, value]) => `${key.replace(/_/g, " ")}: ${value}`)
+    .join(", ");
+}
+

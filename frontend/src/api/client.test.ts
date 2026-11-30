@@ -206,4 +206,63 @@ describe("HttpNotesApi", () => {
     await api.deleteFolder("f1");
     expect((fetchMock.mock.calls[6]?.[1] as RequestInit).method).toBe("DELETE");
   });
+
+  it("builds the audit-events URL with only the filters that are set", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, { items: [], meta: { total: 0, limit: 50, offset: 0 } }),
+    );
+    const api = new HttpNotesApi("http://backend.test");
+    api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+    await api.listAuditEvents("org-1", {
+      action: "member.role_changed",
+      result: "success",
+      actor_user_id: "u1",
+      limit: 50,
+      offset: 100,
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.method).toBe("GET");
+    const parsed = new URL(url);
+    expect(parsed.pathname).toBe("/api/v1/organizations/org-1/audit-events");
+    expect(parsed.searchParams.get("action")).toBe("member.role_changed");
+    expect(parsed.searchParams.get("result")).toBe("success");
+    expect(parsed.searchParams.get("actor_user_id")).toBe("u1");
+    expect(parsed.searchParams.get("limit")).toBe("50");
+    expect(parsed.searchParams.get("offset")).toBe("100");
+    // Unset dimensions must not be sent at all (not sent as empty strings).
+    expect(parsed.searchParams.has("resource_type")).toBe(false);
+    expect(parsed.searchParams.has("correlation_id")).toBe(false);
+    expect(parsed.searchParams.has("since")).toBe(false);
+    expect(parsed.searchParams.has("until")).toBe(false);
+  });
+
+  it("omits the query string entirely when no audit filters are set", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, { items: [], meta: { total: 0, limit: 50, offset: 0 } }),
+    );
+    const api = new HttpNotesApi("http://backend.test");
+    api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+    await api.listAuditEvents("org-1");
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "http://backend.test/api/v1/organizations/org-1/audit-events",
+    );
+  });
+
+  it("url-encodes the organization id in the audit-events path", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, { items: [], meta: { total: 0, limit: 50, offset: 0 } }),
+    );
+    const api = new HttpNotesApi("http://backend.test");
+    api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+    await api.listAuditEvents("org/with space");
+
+    expect((fetchMock.mock.calls[0]?.[0] as string).split("?")[0]).toBe(
+      "http://backend.test/api/v1/organizations/org%2Fwith%20space/audit-events",
+    );
+  });
 });

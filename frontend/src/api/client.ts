@@ -14,6 +14,8 @@
 
 import { ApiError, type ValidationDetail } from "./errors";
 import type {
+  AuditEventList,
+  AuditQuery,
   CurrentUser,
   DemoIdentityList,
   Folder,
@@ -108,6 +110,13 @@ export interface NotesApi {
     membershipId: string,
     input: MemberManagerChangeInput,
   ): Promise<Membership>;
+  /**
+   * One page of the organization's administrative audit trail. Requires
+   * `view_audit` (a member without it gets 403; a non-member gets 404). Filters
+   * and paging are server-side, and `meta.total` counts the *filtered set*, not
+   * the page.
+   */
+  listAuditEvents(organizationId: string, query?: AuditQuery): Promise<AuditEventList>;
 }
 
 /** The default backend origin when VITE_API_BASE_URL is not set. */
@@ -448,6 +457,26 @@ export class HttpNotesApi implements NotesApi {
       "PATCH",
       `/api/v1/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(membershipId)}/manager`,
       { body: input },
+    );
+  }
+
+  listAuditEvents(organizationId: string, query: AuditQuery = {}): Promise<AuditEventList> {
+    const params = new URLSearchParams();
+    if (query.action) params.set("action", query.action);
+    if (query.actor_user_id) params.set("actor_user_id", query.actor_user_id);
+    if (query.resource_type) params.set("resource_type", query.resource_type);
+    if (query.result) params.set("result", query.result);
+    if (query.correlation_id) params.set("correlation_id", query.correlation_id);
+    if (query.since) params.set("since", query.since);
+    if (query.until) params.set("until", query.until);
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.offset !== undefined) params.set("offset", String(query.offset));
+    const search = params.toString();
+    return this.request<AuditEventList>(
+      "GET",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/audit-events${
+        search ? `?${search}` : ""
+      }`,
     );
   }
 }

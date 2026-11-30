@@ -292,3 +292,73 @@ export interface MemberManagerChangeInput {
   /** The manager's user id, or `null` to remove the reporting line. */
   manager_user_id: string | null;
 }
+
+/**
+ * A discrete administrative mutation recorded in the audit trail.
+ *
+ * Mirrors `domain/organization/audit.py::AuditAction`. Dotted
+ * `resource.verb` strings, so a filter reads the same here, in the API and in
+ * a log line.
+ */
+export type AuditAction =
+  | "organization.created"
+  | "organization.updated"
+  | "unit.created"
+  | "unit.moved"
+  | "team.created"
+  | "team_member.added"
+  | "team_member.removed"
+  | "member.invited"
+  | "member.role_changed"
+  | "member.manager_changed"
+  | "member.suspended"
+  | "member.reactivated"
+  | "member.deprovisioned";
+
+/**
+ * The outcome of the mutation. Every event a use case emits today is
+ * `success`; `denied` is modelled server-side for a future policy that records
+ * refusals and is allowed by the column check but nothing writes it yet.
+ */
+export type AuditResult = "success" | "denied";
+
+/** `AuditEventResponse`. One immutable administrative action in an org. */
+export interface AuditEvent {
+  id: string;
+  organization_id: string;
+  /** The user who performed the action (the caller, never a request-body id). */
+  actor_user_id: string;
+  action: AuditAction;
+  resource_type: string;
+  resource_id: string;
+  result: AuditResult;
+  /** ISO 8601 instant the event was recorded. */
+  occurred_at: string;
+  /** Ties several events from one request together, when the caller supplied one. */
+  correlation_id: string | null;
+  /** Action-specific detail (e.g. a previous role). Never note content. */
+  metadata: Record<string, string>;
+}
+
+export interface AuditEventList {
+  items: AuditEvent[];
+  meta: PageMeta;
+}
+
+/**
+ * Server-side filter for one audit-trail read. An unset field means "do not
+ * filter"; that is deliberately different from an empty string.
+ */
+export interface AuditQuery {
+  action?: AuditAction;
+  actor_user_id?: string;
+  resource_type?: string;
+  result?: AuditResult;
+  correlation_id?: string;
+  /** ISO 8601; only events at or after this instant (inclusive). */
+  since?: string;
+  /** ISO 8601; only events strictly before this instant. */
+  until?: string;
+  limit?: number;
+  offset?: number;
+}
