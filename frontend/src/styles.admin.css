@@ -282,6 +282,10 @@
   color: var(--text-muted);
 }
 
+.admin__manager-static {
+  font-size: 0.9rem;
+}
+
 @media (max-width: 720px) {
   .admin__layout {
     grid-template-columns: 1fr;

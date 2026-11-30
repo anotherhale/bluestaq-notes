@@ -21,6 +21,7 @@ import type {
   Folder,
   FolderInput,
   FolderList,
+  MemberManagerChangeInput,
   MemberRoleChangeInput,
   Membership,
   MembershipList,
@@ -230,7 +231,12 @@ export class FakeApiClient implements NotesApi {
       name?: string;
       slug?: string;
       status?: OrganizationStatus;
-      members?: { userId: string; role: OrganizationRole; status?: MembershipStatus }[];
+      members?: {
+        userId: string;
+        role: OrganizationRole;
+        status?: MembershipStatus;
+        managerUserId?: string | null;
+      }[];
     } = {},
   ): FakeOrganization {
     const org: FakeOrganization = {
@@ -250,7 +256,7 @@ export class FakeApiClient implements NotesApi {
         user_id: member.userId,
         role: member.role,
         status: member.status ?? "active",
-        manager_user_id: null,
+        manager_user_id: member.managerUserId ?? null,
         title: null,
         created_at: ISO,
         updated_at: ISO,
@@ -914,6 +920,57 @@ export class FakeApiClient implements NotesApi {
     target.manager_user_id = null;
     target.updated_at = ISO;
     return { ...target };
+  }
+
+  async setMemberManager(
+    organizationId: string,
+    membershipId: string,
+    input: MemberManagerChangeInput,
+  ): Promise<Membership> {
+    const target = this.requireLifecycleTarget(organizationId, membershipId);
+    const managerUserId = input.manager_user_id;
+    if (managerUserId !== null) {
+      // A person cannot be their own manager (domain invariant).
+      if (managerUserId === target.user_id) {
+        throw invalidInput("a person cannot be their own manager");
+      }
+      const manager = this.memberships.find(
+        (m) => m.organization_id === organizationId && m.user_id === managerUserId,
+      );
+      // The manager must be an active member of the *same* organization.
+      if (!manager || manager.status !== "active") {
+        throw invalidInput("manager is not an active member of this organization");
+      }
+      // Assigning this manager must not create a reporting cycle.
+      this.assertNoReportingCycle(organizationId, target.user_id, managerUserId);
+    }
+    target.manager_user_id = managerUserId;
+    target.updated_at = ISO;
+    return { ...target };
+  }
+
+  /**
+   * Walk the reporting line upward from the proposed manager. If it reaches the
+   * member being assigned, the new edge would close a cycle. Mirrors
+   * `SetMemberManager._assert_no_reporting_cycle`, capped at the same depth.
+   */
+  private assertNoReportingCycle(
+    organizationId: string,
+    memberUserId: string,
+    managerUserId: string,
+  ): void {
+    let current: string | null = managerUserId;
+    let depth = 0;
+    while (current !== null && depth < 32) {
+      if (current === memberUserId) {
+        throw invalidInput("this reporting line would create a cycle");
+      }
+      const next: FakeMembership | undefined = this.memberships.find(
+        (m) => m.organization_id === organizationId && m.user_id === current,
+      );
+      current = next?.manager_user_id ?? null;
+      depth += 1;
+    }
   }
 
   /** Shared preconditions for the three lifecycle actions. */

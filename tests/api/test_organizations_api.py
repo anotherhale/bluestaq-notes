@@ -523,6 +523,95 @@ class TestMembershipLifecycle:
         assert response.status_code == 422, response.text
 
 
+class TestReportingLine:
+    """`PATCH /members/{id}/manager` — set or clear a member's reporting line.
+
+    The console's "Reports to" control is wired directly to this endpoint, so the
+    HTTP contract (status codes, the null-clears rule, the cycle guard) is what
+    the frontend depends on and what these tests pin.
+    """
+
+    def test_assigns_a_manager_who_is_an_active_member(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        bob = invite(client, ALICE, org["id"], BOB, "org_member")
+        invite(client, ALICE, org["id"], CAROL, "org_member")
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/members/{bob['id']}/manager",
+            headers=auth_headers(ALICE),
+            json={"manager_user_id": CAROL},
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["manager_user_id"] == CAROL
+
+    def test_null_clears_the_reporting_line(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        bob = invite(client, ALICE, org["id"], BOB, "org_member")
+        invite(client, ALICE, org["id"], CAROL, "org_member")
+        client.patch(
+            f"/api/v1/organizations/{org['id']}/members/{bob['id']}/manager",
+            headers=auth_headers(ALICE),
+            json={"manager_user_id": CAROL},
+        )
+
+        cleared = client.patch(
+            f"/api/v1/organizations/{org['id']}/members/{bob['id']}/manager",
+            headers=auth_headers(ALICE),
+            json={"manager_user_id": None},
+        )
+
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["manager_user_id"] is None
+
+    def test_a_manager_must_be_an_active_member_of_the_organization(
+        self, client: TestClient
+    ) -> None:
+        org = create_org(client, ALICE, "acme")
+        bob = invite(client, ALICE, org["id"], BOB, "org_member")
+
+        # Carol was never invited to this organization.
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/members/{bob['id']}/manager",
+            headers=auth_headers(ALICE),
+            json={"manager_user_id": CAROL},
+        )
+
+        assert response.status_code == 422, response.text
+
+    def test_a_reporting_cycle_is_refused(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        bob = invite(client, ALICE, org["id"], BOB, "org_member")
+        carol = invite(client, ALICE, org["id"], CAROL, "org_member")
+        # Carol reports to Bob; making Carol Bob's manager would close a loop.
+        client.patch(
+            f"/api/v1/organizations/{org['id']}/members/{carol['id']}/manager",
+            headers=auth_headers(ALICE),
+            json={"manager_user_id": BOB},
+        )
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/members/{bob['id']}/manager",
+            headers=auth_headers(ALICE),
+            json={"manager_user_id": CAROL},
+        )
+
+        assert response.status_code == 422, response.text
+
+    def test_a_member_without_manage_memberships_gets_403(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        bob = invite(client, ALICE, org["id"], BOB, "org_member")
+        invite(client, ALICE, org["id"], CAROL, "org_member")
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/members/{bob['id']}/manager",
+            headers=auth_headers(BOB),
+            json={"manager_user_id": CAROL},
+        )
+
+        assert response.status_code == 403, response.text
+
+
 class TestOrganizationHierarchy:
     def test_nested_units_and_teams(self, client: TestClient) -> None:
         org = create_org(client, ALICE, "acme")

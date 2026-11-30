@@ -163,6 +163,24 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
     [api, selected],
   );
 
+  const onManagerChange = useCallback(
+    async (membership: Membership, managerUserId: string | null) => {
+      if (!selected) return;
+      setActionError(null);
+      try {
+        const updated = await api.setMemberManager(selected.id, membership.id, {
+          manager_user_id: managerUserId,
+        });
+        setMembers((current) =>
+          current.map((m) => (m.id === updated.id ? updated : m)),
+        );
+      } catch (error) {
+        setActionError(describe(error, "Could not change that member's manager."));
+      }
+    },
+    [api, selected],
+  );
+
   if (loadingOrgs) {
     return <p className="admin__loading">Loading organizations…</p>;
   }
@@ -272,6 +290,7 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   userLabel={userLabel}
                   onRoleChange={onRoleChange}
                   onLifecycleAction={onLifecycleAction}
+                  onManagerChange={onManagerChange}
                 />
               ) : (
                 <AdminOrgChart units={units} teams={teams} />

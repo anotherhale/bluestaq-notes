@@ -68,8 +68,10 @@ describe("AdminConsole", () => {
     });
     await renderConsole(client);
 
-    await waitFor(() => expect(screen.getByText("Bob")).toBeInTheDocument());
-    expect(screen.getByText("Alice")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText("Bob", { selector: ".admin__member-name" })).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Alice", { selector: ".admin__member-name" })).toBeInTheDocument();
   });
 
   it("offers role controls to an administrator and changes a member's role", async () => {
@@ -123,7 +125,9 @@ describe("AdminConsole", () => {
     });
     await renderConsole(client);
 
-    await waitFor(() => expect(screen.getByText("Bob")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText("Bob", { selector: ".admin__member-name" })).toBeInTheDocument(),
+    );
     expect(screen.queryByLabelText("Role for Alice")).not.toBeInTheDocument();
     expect(screen.getByText("You")).toBeInTheDocument();
   });
@@ -304,5 +308,106 @@ describe("AdminConsole", () => {
     ).toBeInTheDocument();
     // The row is unchanged: Bob still shows Suspend, not Reactivate.
     expect(screen.getByRole("button", { name: "Suspend" })).toBeInTheDocument();
+  });
+
+  it("assigns a reporting line to a member and reflects it", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+        { userId: FAKE_CAROL, role: "org_member" },
+      ],
+    });
+    await renderConsole(client);
+
+    const select = await screen.findByLabelText("Manager for Bob");
+    expect(select).toHaveValue("");
+
+    const user = userEvent.setup();
+    await user.selectOptions(select, FAKE_CAROL);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Manager for Bob")).toHaveValue(FAKE_CAROL),
+    );
+  });
+
+  it("clears a member's reporting line back to none", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        // Seed an existing reporting line: Bob reports to Carol.
+        { userId: FAKE_BOB, role: "org_member", managerUserId: FAKE_CAROL },
+        { userId: FAKE_CAROL, role: "org_member" },
+      ],
+    });
+    await renderConsole(client);
+
+    const select = await screen.findByLabelText("Manager for Bob");
+    expect(select).toHaveValue(FAKE_CAROL);
+
+    const user = userEvent.setup();
+    await user.selectOptions(select, "");
+
+    await waitFor(() => expect(screen.getByLabelText("Manager for Bob")).toHaveValue(""));
+  });
+
+  it("hides the manager control from a caller without manage_memberships", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_BOB);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_auditor" },
+      ],
+    });
+    await renderConsole(client, FAKE_BOB);
+
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Manager for Alice")).not.toBeInTheDocument();
+  });
+
+  it("shows an inactive manager rather than misreporting the line as none", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        // Bob still reports to Carol, but Carol is no longer an active member,
+        // so she is not a selectable candidate.
+        { userId: FAKE_BOB, role: "org_member", managerUserId: FAKE_CAROL },
+        { userId: FAKE_CAROL, role: "org_member", status: "suspended" },
+      ],
+    });
+    await renderConsole(client);
+
+    const select = await screen.findByLabelText("Manager for Bob");
+    expect(select).toHaveValue(FAKE_CAROL);
+    expect(within(select).getByText("Carol (inactive)")).toBeInTheDocument();
+  });
+
+  it("refuses a reporting line that would create a cycle (server rule, real fake)", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+        // Carol already reports to Bob, so making Carol Bob's manager closes a loop.
+        { userId: FAKE_CAROL, role: "org_member", managerUserId: FAKE_BOB },
+      ],
+    });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByLabelText("Manager for Bob"), FAKE_CAROL);
+    expect(
+      await screen.findByText("this reporting line would create a cycle"),
+    ).toBeInTheDocument();
+    // The row is unchanged: Bob still has no manager.
+    expect(screen.getByLabelText("Manager for Bob")).toHaveValue("");
   });
 });
