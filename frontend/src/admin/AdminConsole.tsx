@@ -8,7 +8,9 @@ import type {
   Organization,
   OrganizationList,
   OrganizationRole,
+  OrgUnitCreateInput,
   OrgUnitList,
+  TeamCreateInput,
   TeamList,
 } from "../api/types";
 import { Banner } from "../components/Banner";
@@ -130,6 +132,12 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
   const canManageMemberships = selected
     ? hasCapability(selected.caller_capabilities, "manage_memberships")
     : false;
+  const canManageUnits = selected
+    ? hasCapability(selected.caller_capabilities, "manage_units")
+    : false;
+  const canManageTeams = selected
+    ? hasCapability(selected.caller_capabilities, "manage_teams")
+    : false;
 
   const onRoleChange = useCallback(
     async (membership: Membership, role: OrganizationRole) => {
@@ -176,6 +184,48 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
         );
       } catch (error) {
         setActionError(describe(error, "Could not change that member's manager."));
+      }
+    },
+    [api, selected],
+  );
+
+  const onCreateUnit = useCallback(
+    async (input: OrgUnitCreateInput) => {
+      if (!selected) return;
+      setActionError(null);
+      try {
+        const unit = await api.createOrgUnit(selected.id, input);
+        setUnits((current) => [...current, unit]);
+      } catch (error) {
+        setActionError(describe(error, "Could not create that unit."));
+      }
+    },
+    [api, selected],
+  );
+
+  const onMoveUnit = useCallback(
+    async (unitId: string, parentId: string | null) => {
+      if (!selected) return;
+      setActionError(null);
+      try {
+        const updated = await api.moveOrgUnit(selected.id, unitId, { parent_id: parentId });
+        setUnits((current) => current.map((u) => (u.id === updated.id ? updated : u)));
+      } catch (error) {
+        setActionError(describe(error, "Could not move that unit."));
+      }
+    },
+    [api, selected],
+  );
+
+  const onCreateTeam = useCallback(
+    async (input: TeamCreateInput) => {
+      if (!selected) return;
+      setActionError(null);
+      try {
+        const team = await api.createTeam(selected.id, input);
+        setTeams((current) => [...current, team]);
+      } catch (error) {
+        setActionError(describe(error, "Could not create that team."));
       }
     },
     [api, selected],
@@ -293,7 +343,15 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   onManagerChange={onManagerChange}
                 />
               ) : (
-                <AdminOrgChart units={units} teams={teams} />
+                <AdminOrgChart
+                  units={units}
+                  teams={teams}
+                  canManageUnits={canManageUnits}
+                  canManageTeams={canManageTeams}
+                  onCreateUnit={onCreateUnit}
+                  onMoveUnit={onMoveUnit}
+                  onCreateTeam={onCreateTeam}
+                />
               )}
             </>
           ) : (

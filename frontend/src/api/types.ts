@@ -224,6 +224,19 @@ export interface OrgUnitList {
   meta: PageMeta;
 }
 
+/** Request body for creating a unit. `parent_id` null places it at the root. */
+export interface OrgUnitCreateInput {
+  name: string;
+  slug: string;
+  unit_type: OrgUnitType;
+  parent_id?: string | null;
+}
+
+/** Request body for re-parenting a unit. `parent_id` null promotes it to root. */
+export interface OrgUnitMoveInput {
+  parent_id: string | null;
+}
+
 /** `TeamResponse`. */
 export interface Team {
   id: string;
@@ -241,6 +254,14 @@ export interface Team {
 export interface TeamList {
   items: Team[];
   meta: PageMeta;
+}
+
+/** Request body for creating a team inside a unit. */
+export interface TeamCreateInput {
+  unit_id: string;
+  name: string;
+  slug: string;
+  parent_team_id?: string | null;
 }
 
 /** `MembershipResponse`. */
