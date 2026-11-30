@@ -699,10 +699,10 @@ class OrganizationAuditRow(Base):
     )
 
     __table_args__ = (
-        CheckConstraint("result IN ('success','denied')", name="audit_result_valid"),
-        CheckConstraint("length(action) >= 1", name="audit_action_not_empty"),
-        CheckConstraint("length(resource_type) >= 1", name="audit_resource_type_not_empty"),
-        CheckConstraint("length(resource_id) >= 1", name="audit_resource_id_not_empty"),
+        CheckConstraint("result IN ('success','denied')", name="result_valid"),
+        CheckConstraint("length(action) >= 1", name="action_not_empty"),
+        CheckConstraint("length(resource_type) >= 1", name="resource_type_not_empty"),
+        CheckConstraint("length(resource_id) >= 1", name="resource_id_not_empty"),
         Index(
             "ix_organization_audit_events_org_occurred_at",
             "organization_id",

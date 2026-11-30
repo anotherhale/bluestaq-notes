@@ -10,6 +10,7 @@ model drift, or a non-reversible downgrade fails CI instead of deployment.
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -30,6 +31,7 @@ from notes_service.domain.governance.policy import (
     evaluate,
     new_policy_version,
 )
+from notes_service.infrastructure.db.models import OrganizationAuditRow
 from notes_service.infrastructure.governance.policy_codec import encode_rules
 from notes_service.infrastructure.governance.policy_versions_db import (
     SqlAlchemyPolicyVersionRepository,
@@ -109,8 +111,6 @@ class TestAuditEventSchemaParity:
     """
 
     def test_migrated_defaults_match_the_model(self, migrated_db: Path) -> None:
-        from notes_service.infrastructure.db.models import OrganizationAuditRow
-
         model_defaults = {
             column.name: None if column.server_default is None else column.server_default.arg
             for column in OrganizationAuditRow.__table__.columns
@@ -131,6 +131,38 @@ class TestAuditEventSchemaParity:
                 assert expected in migrated[name], (
                     f"{name}: model default {expected!r} != migrated {migrated[name]!r}"
                 )
+
+    def test_migrated_check_constraints_match_the_model(self, migrated_db: Path) -> None:
+        """CHECK constraint *names* must match too.
+
+        The model names a constraint ``result_valid`` and the metadata naming
+        convention expands it to ``ck_<table>_result_valid``. A migration that
+        hard-codes a different name (e.g. an extra ``audit_`` prefix) produces a
+        schema the tests never exercise, because tests build via ``create_all``.
+        This compares the two name sets exactly.
+        """
+
+        def names(sql: str | None) -> set[str]:
+            return set(re.findall(r'CONSTRAINT "?([A-Za-z0-9_]+)"?', sql or ""))
+
+        with sqlite3.connect(migrated_db) as connection:
+            migrated_sql = connection.execute(
+                "select sql from sqlite_master where name='organization_audit_events'"
+            ).fetchone()[0]
+        model_engine = sa.create_engine("sqlite://")
+        with model_engine.connect() as connection:
+            OrganizationAuditRow.__table__.create(connection)
+            model_sql = connection.execute(
+                sa.text("select sql from sqlite_master where name='organization_audit_events'")
+            ).fetchone()[0]
+        model_engine.dispose()
+
+        migrated_checks = {n for n in names(migrated_sql) if n.startswith("ck_")}
+        model_checks = {n for n in names(model_sql) if n.startswith("ck_")}
+        assert model_checks == migrated_checks, (
+            f"check constraints diverge: model-only={model_checks - migrated_checks}, "
+            f"migration-only={migrated_checks - model_checks}"
+        )
 
 
 class TestApprovalValidityBackfill:

@@ -24,8 +24,8 @@ Unlike the operator access log -- which records a *read* that already happened
 and so must survive the caller's rollback -- an audit event records a *write*.
 It is committed in the mutation's own unit of work, so the two cannot disagree:
 no mutation lands without its event, and no event is recorded for a mutation
-that rolled back. :func:`event_for` is called *before* ``commit`` for exactly
-this reason.
+that rolled back. The use-case helper ``_record`` is called *before* ``commit``
+for exactly this reason.
 """
 
 from __future__ import annotations
