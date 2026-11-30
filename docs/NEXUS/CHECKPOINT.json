@@ -54,6 +54,20 @@
       "reviewed_sha": "25e273df5e9c8ff9967bddd1163a3e43b9c242dd",
       "title": "End-to-end proof the loop continues and reaches idle",
       "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "ac": "AC9",
+      "branch": "nexus/11-ac9-resume",
+      "completed": "2026-11-29",
+      "id": "NEX-116",
+      "issue": 11,
+      "merge_commit": "d544c9da3378f7497fdc1eefd31c21c7aaae2a83",
+      "merge_verified_by": "nexus_merge (VERIFIED)",
+      "pr": 22,
+      "remediation_cycles": 1,
+      "reviewed_sha": "8051da79029fd2658be809c4e9d3f1ff8f990b04",
+      "title": "Recovery decides where to continue, not restart",
+      "verdict": "APPROVE_WITH_NOTES"
     }
   ],
   "decisions_this_run": [
@@ -62,8 +76,8 @@
     "Scanned NEXUS skills as policy sources, not just Markdown, because AC2 names the skills and a stale skill outranks correct prose -- it is the instruction the agent follows.",
     "Did not retarget PR #10 to ai-dev. It is an owner-visible decision about an existing open PR; recorded as follow-up instead of rewritten mid-flight."
   ],
-  "last_completed": "NEX-115 / issue #11 AC10: composition planner tools/nexus_cycle decides the single next action and can report IDLE (PR #21, merged 32d6afb)",
-  "next_action": "AC11: write the final report from the merged state.",
+  "last_completed": "NEX-116",
+  "next_action": "AC11 -- final report, the last open acceptance criterion of issue #11",
   "next_recommended": "Issue #11 AC4: autonomous task selection must avoid blocked, duplicate and in-progress tickets. Still prose in the standing directive -- nothing prevents the loop from picking up a ticket another agent holds. The same treatment as AC5/AC6/AC7 applies: make the exclusion rule a derived fact over issue/PR state rather than an instruction the coordinator is trusted to follow.",
   "next_task": "Issue #11 AC11: the final report (implementation, artifacts, proof evidence, limitations, owner-controlled ai-dev to main process)",
   "pr_state": "PR #19, #20, #21 merged into ai-dev; PR #10 still open against main (escalated)",
