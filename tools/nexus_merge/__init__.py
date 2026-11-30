@@ -61,6 +61,24 @@ class MergeOutcome(StrEnum):
     NOT_MERGED = "NOT_MERGED"
     WRONG_BASE = "WRONG_BASE"
     RELEASE_MOVED = "RELEASE_MOVED"
+    CI_NOT_GREEN = "CI_NOT_GREEN"
+
+
+class CiState(StrEnum):
+    """What was observed about the PR's CI at its head.
+
+    Deliberately three states, not a bool. "I did not look" and "I looked and it was
+    red" are different failures with different remedies -- the first is a broken
+    gate, the second is a broken build -- and a bool that defaults to ``False``
+    would report both as the same thing, so the operator could not tell which they
+    were looking at. ``UNKNOWN`` is the default for exactly that reason: a caller
+    that never asked GitHub has not observed green, and must not be able to claim
+    it by saying nothing.
+    """
+
+    UNKNOWN = "UNKNOWN"
+    GREEN = "GREEN"
+    RED = "RED"
 
 
 class MergeError(ValueError):
@@ -84,6 +102,9 @@ class MergeFacts:
     integration_after: str
     release_before: str
     release_after: str
+    #: CI observed at the PR's head. Defaults to ``UNKNOWN`` so that a caller who
+    #: never checked cannot pass by omission -- the gate must be told GREEN.
+    ci: CiState = CiState.UNKNOWN
 
     def __post_init__(self) -> None:
         if self.pr <= 0:
@@ -94,6 +115,10 @@ class MergeFacts:
             )
         if not self.base_branch.strip():
             raise MergeError(f"PR #{self.pr} names no base branch")
+        if not isinstance(self.ci, CiState):
+            # A bare bool or a stray string here would be silently coerced by an
+            # ``==`` comparison later; require the enum so "green" is unambiguous.
+            raise MergeError(f"PR #{self.pr} ci must be a CiState, got {type(self.ci).__name__}")
         for name, value in (
             ("integration_before", self.integration_before),
             ("integration_after", self.integration_after),
@@ -144,6 +169,13 @@ def verify(facts: MergeFacts) -> Verdict:
 
     ``WRONG_BASE`` is checked before ``RELEASE_MOVED`` so the specific breach (a
     merge *into* main) is named rather than the symptom (main moved).
+
+    ``CI_NOT_GREEN`` is checked last, after the destination questions. This is not
+    an accident of ordering: a merge into ``main`` is a boundary breach and must be
+    reported as one even if the build was also red, or the operator fixes the build
+    and believes the destination was fine. CI is the weakest of these signals -- the
+    code is correct and it arrived in the right place -- so it is reported only once
+    the stronger questions are settled.
     """
     if not facts.merged:
         return Verdict(MergeOutcome.NOT_MERGED, f"PR #{facts.pr} is not merged")
@@ -154,10 +186,14 @@ def verify(facts: MergeFacts) -> Verdict:
             f"not the integration branch {INTEGRATION_BRANCH!r}",
         )
     if not facts.release_unchanged:
+        # Report the values as given. Truncating both to seven characters turns an
+        # abbreviated input against a full SHA into "moved from 48ef6fc to
+        # 48ef6fc", which reads as a contradiction and hides that the real problem
+        # is a short SHA, not a moved branch.
         return Verdict(
             MergeOutcome.RELEASE_MOVED,
             f"PR #{facts.pr} targeted {INTEGRATION_BRANCH} but {RELEASE_BRANCH} moved "
-            f"from {facts.release_before[:7]} to {facts.release_after[:7]}",
+            f"from {facts.release_before!r} to {facts.release_after!r}",
         )
     if not facts.integration_advanced:
         # Merged, correct base, release untouched -- but the integration branch did
@@ -167,8 +203,20 @@ def verify(facts: MergeFacts) -> Verdict:
             f"PR #{facts.pr} reports merged but {INTEGRATION_BRANCH} did not advance; "
             "the ref is likely stale",
         )
+    if facts.ci is CiState.RED:
+        return Verdict(
+            MergeOutcome.CI_NOT_GREEN,
+            f"PR #{facts.pr} merged into {INTEGRATION_BRANCH} but CI was red at its head; "
+            "the branch now carries a build that never passed",
+        )
+    if facts.ci is not CiState.GREEN:
+        return Verdict(
+            MergeOutcome.CI_NOT_GREEN,
+            f"PR #{facts.pr} merged into {INTEGRATION_BRANCH} but CI was never observed; "
+            "an unchecked build is not a passing one",
+        )
     return Verdict(
         MergeOutcome.VERIFIED,
         f"PR #{facts.pr} merged into {INTEGRATION_BRANCH} at {facts.integration_after[:7]}, "
-        f"{RELEASE_BRANCH} unchanged",
+        f"{RELEASE_BRANCH} unchanged, CI green",
     )

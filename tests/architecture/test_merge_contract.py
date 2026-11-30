@@ -78,3 +78,25 @@ def test_the_guidance_names_the_mechanism() -> None:
         "it will verify merges by hand again"
     )
     assert "WRONG_BASE" in text, "the skill must name the breach it must not record as success"
+
+
+def test_the_guidance_documents_every_outcome() -> None:
+    # The recurring defect on this issue is the mechanism and the guidance drifting
+    # apart while each stays plausible. Adding CI_NOT_GREEN left the skill listing
+    # only 0/8/9/10, so a coordinator following it would not know 11 exists. Derive
+    # the expected names from the enum so a new outcome cannot be undocumented.
+    from nexus_merge import MergeOutcome
+
+    text = SKILL.read_text()
+    missing = [outcome.value for outcome in MergeOutcome if outcome.value not in text]
+    assert not missing, f"the coordination skill does not document outcomes: {missing}"
+
+
+def test_the_guidance_documents_the_ci_exit_code() -> None:
+    from nexus_merge import cli
+
+    text = SKILL.read_text()
+    assert f"`{cli.EXIT_CI_NOT_GREEN}`" in text, (
+        "a coordinator reading the skill must learn that exit 11 means a merge onto a "
+        "red build, or it will treat it as an unknown failure"
+    )

@@ -12,6 +12,7 @@ import pytest
 from nexus_merge import (
     INTEGRATION_BRANCH,
     RELEASE_BRANCH,
+    CiState,
     MergeError,
     MergeFacts,
     MergeOutcome,
@@ -31,6 +32,7 @@ def facts(**kw: object) -> MergeFacts:
     kw.setdefault("integration_after", B)
     kw.setdefault("release_before", M)
     kw.setdefault("release_after", M)
+    kw.setdefault("ci", CiState.GREEN)
     return MergeFacts(**kw)  # type: ignore[arg-type]
 
 
@@ -151,11 +153,87 @@ class TestShape:
 
 class TestEveryOutcomeIsReachable:
     def test_each_outcome_can_be_produced(self) -> None:
-        # A verdict nobody can reach is a verdict nobody tests.
+        # A verdict nobody can reach is a verdict nobody tests. This assertion is
+        # what caught the unreachable BLOCKED branch in nexus_retry: the set
+        # comparison fails when an outcome is added without a way to reach it.
         observed = {
             verify(facts()).outcome,
             verify(facts(merged=False)).outcome,
             verify(facts(base_branch="main")).outcome,
             verify(facts(release_after=B)).outcome,
+            verify(facts(ci=CiState.RED)).outcome,
         }
         assert observed == set(MergeOutcome)
+
+
+class TestCiGate:
+    """A merge can be in the right place and still be unsafe to record.
+
+    PRs #22 and #23 merged into ``ai-dev`` with ``main`` untouched while the
+    backend job was failing. Every destination check passed. Nothing asked whether
+    the build was green, so both were recorded as delivered.
+    """
+
+    def test_a_green_build_at_the_right_destination_is_verified(self) -> None:
+        verdict = verify(facts(ci=CiState.GREEN))
+        assert verdict.outcome is MergeOutcome.VERIFIED
+        assert "CI green" in verdict.reason
+
+    def test_a_red_build_is_not_verified_even_at_the_right_destination(self) -> None:
+        verdict = verify(facts(ci=CiState.RED))
+        assert verdict.outcome is MergeOutcome.CI_NOT_GREEN
+        assert "red" in verdict.reason
+
+    def test_an_unobserved_build_is_not_treated_as_green(self) -> None:
+        # The default is UNKNOWN, so a caller that never asked GitHub cannot pass
+        # by saying nothing. "I did not look" must not read as "it passed".
+        verdict = verify(facts(ci=CiState.UNKNOWN))
+        assert verdict.outcome is MergeOutcome.CI_NOT_GREEN
+        assert "never observed" in verdict.reason
+
+    def test_the_default_ci_is_unknown_so_omission_fails_closed(self) -> None:
+        # Bypass the helper: construct without naming ci at all.
+        bare = MergeFacts(
+            pr=19,
+            merged=True,
+            base_branch=INTEGRATION_BRANCH,
+            integration_before=A,
+            integration_after=B,
+            release_before=M,
+            release_after=M,
+        )
+        assert bare.ci is CiState.UNKNOWN
+        assert verify(bare).outcome is MergeOutcome.CI_NOT_GREEN
+
+    def test_red_and_unknown_are_reported_differently(self) -> None:
+        # They are different failures with different remedies -- a broken gate
+        # versus a broken build -- so the reasons must not collapse into one.
+        red = verify(facts(ci=CiState.RED)).reason
+        unknown = verify(facts(ci=CiState.UNKNOWN)).reason
+        assert red != unknown
+
+    def test_a_wrong_destination_outranks_a_red_build(self) -> None:
+        # A merge into main is a boundary breach. Reporting CI first would let the
+        # operator fix the build and believe the destination was fine.
+        verdict = verify(facts(base_branch="main", ci=CiState.RED))
+        assert verdict.outcome is MergeOutcome.WRONG_BASE
+
+    def test_a_moved_release_outranks_a_red_build(self) -> None:
+        verdict = verify(facts(release_after=B, ci=CiState.RED))
+        assert verdict.outcome is MergeOutcome.RELEASE_MOVED
+
+    def test_a_non_enum_ci_is_refused(self) -> None:
+        # A bare True or "GREEN" string would be coerced by comparison later.
+        with pytest.raises(MergeError, match="ci must be a CiState"):
+            facts(ci="GREEN")
+
+    def test_an_abbreviated_release_ref_is_reported_honestly(self) -> None:
+        # Passing a short SHA against a full one trips RELEASE_MOVED (fail-safe),
+        # but truncating both to 7 chars once produced "moved from 48ef6fc to
+        # 48ef6fc", which reads as a contradiction. Report the values as given.
+        short = "48ef6fc"
+        verdict = verify(facts(release_before=short, release_after=M))
+        assert verdict.outcome is MergeOutcome.RELEASE_MOVED
+        assert f"{short!r}" in verdict.reason
+        assert f"{M!r}" in verdict.reason
+        assert "from 48ef6fc to 48ef6fc" not in verdict.reason
