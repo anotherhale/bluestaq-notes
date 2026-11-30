@@ -63,6 +63,15 @@ describe("AdminAuditLog", () => {
     expect(grid.getByText("Alice")).toBeInTheDocument();
     expect(grid.getByText("Bob")).toBeInTheDocument();
     expect(grid.getByText(/previous role: org_member/)).toBeInTheDocument();
+
+    // The trail is newest-first (server contract). Assert order, not just
+    // presence: the seed is oldest-first, so rendering in seed order would pass
+    // a presence check while showing the trail backwards.
+    const actions = grid
+      .getAllByRole("row")
+      .slice(1) // drop the header row
+      .map((row) => within(row).getAllByRole("cell")[1]?.textContent);
+    expect(actions).toEqual(["Member role changed", "Member invited"]);
   });
 
   it("filters by action server-side (the fake applies the query, not the UI)", async () => {
