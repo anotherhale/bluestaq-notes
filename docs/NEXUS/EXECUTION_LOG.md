@@ -13820,3 +13820,70 @@ section 6 says so and names the external wake (cron/CI schedule or a GitHub
 event) as the operator's to wire. AC3 "fresh-session recovery demonstrated" is
 met by this run resuming from the checkpoint and continuing the backlog.
 
+
+
+## NEX-124 (run 2026-11-29) — Organization audit trail: emit on mutations + VIEW_AUDIT read (#2 / M4.3)
+
+### What and why
+
+`OrgCapability.VIEW_AUDIT` was defined and consumed by no endpoint; the only trail
+in the product was agent-scoped `tool_invocations` (owner-only). Admin actions --
+who changed whose role, who suspended whom -- left no record. This slice adds the
+backend half of the audit viewer: an `organization_audit_events` table, an event
+written by every admin mutation, and a `GET /organizations/{id}/audit-events`
+read gated on `VIEW_AUDIT`.
+
+### The invariant that matters
+
+The event is written **inside the mutation's own unit of work, before `commit`**,
+so the event and the change it records share one transaction. There is no path
+where a mutation succeeds and its audit row does not, or where an audit row
+describes a mutation that rolled back. This is the whole point of an audit
+trail, and it is why the adapter shares the caller's `Session` rather than
+opening its own (the `operator_access_log` pattern this design rejects).
+
+### Two remediation rounds, both self-found before the verdict was recorded
+
+1. **HIGH -- model and migration disagreed on CHECK-constraint names.** The ORM
+   declared them with an extra `audit_` prefix (`audit_result_valid`), while the
+   migration hard-coded `ck_organization_audit_events_result_valid`. SQLAlchemy's
+   naming convention expands `name` to `ck_<table>_<name>`, so a migrated
+   database and a `create_all` database produced differently-named constraints.
+   Fixed by de-prefixing the four names (`43409d7`) and adding a parity test that
+   regex-extracts the constraint names from the *migrated* SQL and compares them
+   to model metadata -- proven to bite by restoring the prefix and watching it fail.
+
+2. **MEDIUM -- no test proved the atomicity invariant.** Found on re-review of my
+   own fix. `test_invalid_mutation_records_nothing` fails *before* `_record` runs
+   (the use case validates first), so it proves "we validate before recording",
+   not "the event is in the same transaction". A refactor giving the audit
+   adapter its own session would have kept every test green. Added
+   `TestTransactionAtomicity`: a UoW whose `commit()` raises after both the
+   mutation and its event are staged, asserting neither persisted. Proved it
+   bites by swapping in the own-session design (`assert 2 == 1` -- the orphaned
+   event survived), then added that swap as a 16th mutant to the battery so the
+   gap cannot silently reopen.
+
+### Access control (ADR-008 split)
+
+`VIEW_AUDIT` is the gate. A member without the capability gets **403** (they can
+see the org, so 404 would be a lie); a non-member gets **404** (no existence
+leak). Filters (`action`, `actor_user_id`, `resource_type`, `result`,
+`since`/`until`) and paging are server-side; `meta.total` counts the filtered set,
+not the page, so a page can never be mistaken for a complete trail. The
+`X-Correlation-ID` header is a bounded, stripped tracing hint -- never an
+authorization input.
+
+### Merge
+
+Squash-merged as `d65657261b71415bcefe1ed99bfc1f540bf71079`. Verified with
+`nexus_merge`: `VERIFIED`, `ai-dev` advanced to `d656572`, `main` unchanged at
+`48ef6fc`, CI 4/4 green at the reviewed SHA `e24a4d8`. THEMIS verdict
+`APPROVE_WITH_NOTES` recorded against `e24a4d8` via `nexus_review`.
+
+### Honest limits (LOW, deliberate)
+
+- Backend slice only: no console UI viewer and no CSV export yet. Issue #2 stays open.
+- `AuditResult.DENIED` is modelled but never written -- only successful mutations
+  are recorded. Denied-attempt auditing is a named follow-up, not an oversight.
+- No backfill for mutations that predate the table.
