@@ -6,7 +6,13 @@ name: CI
 
 on:
   push:
-    branches: ["main", "feature/**"]
+    # `ai-dev` is the autonomous integration branch and receives product commits
+    # directly, so it needs a push run of its own. The remaining prefixes are the
+    # declared autonomous work branches (`docs/NEXUS/branch-policy.json`): without
+    # them a work branch gets CI only from the `pull_request` event, which is how
+    # `security/land-stranded-hardening` once looked like it had no workflow at all.
+    # `tests/architecture/test_branch_policy.py` holds this list to the contract.
+    branches: ["main", "ai-dev", "feature/**", "feat/**", "fix/**", "nexus/**", "security/**"]
   pull_request:
   workflow_dispatch:
 
