@@ -132,6 +132,18 @@ def _open_prs(world_prs: list[PullRequest]) -> list[PullRequest]:
     return [pr for pr in world_prs if pr.is_open]
 
 
+def _completed_work(checkpoint: Checkpoint) -> frozenset[int]:
+    """Ticket numbers the checkpoint already records as done.
+
+    Needed because a merged PR does not always close its issue: at issue #27 the
+    PR merged and the issue stayed open, so GitHub still offers it as an eligible
+    ticket. Without this, a recovery whose checkpoint is one transition behind --
+    the normal case, since the checkpoint is written *after* the merge -- starts
+    the ticket again and produces a duplicate implementation of merged work.
+    """
+    return frozenset(work.issue for work in checkpoint.completed)
+
+
 def resume(
     checkpoint: Checkpoint,
     tickets: list[Ticket],
@@ -179,7 +191,7 @@ def resume(
             ),
         )
 
-    selection = select(tickets, open_prs)
+    selection = select(tickets, open_prs, done=_completed_work(checkpoint))
     if selection.chosen is None:
         return ResumeDecision(
             action=ResumeAction.IDLE,

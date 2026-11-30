@@ -25,6 +25,8 @@ JSON and map a decision to an exit code.
 | `nexus_cycle` | What is the single next action? | One question per cycle, answered from GitHub alone |
 | `nexus_resume` | Where does an interrupted run pick up? | `nexus_cycle` cannot see a run that died mid-implementation |
 | `nexus_coord` | Who holds the lease / the claim? | Server-side compare-and-swap on git refs, so two agents cannot both win |
+| `nexus_retry` | Is a failure worth retrying, and how long? | The *kind* decides, not a single counter: retrying a broken test three times is not resilience |
+| `nexus_watch` | Is the run still making progress, or dead, or wedged? | The supervisor that starts recovery when the executor stops |
 
 ### The loop
 
@@ -56,6 +58,8 @@ second time.
 | `tools/nexus_cycle/` | The planner |
 | `tools/nexus_resume/` | The recovery gate |
 | `tools/nexus_coord/` | Lease + claim primitives over git refs |
+| `tools/nexus_retry/` | Failure taxonomy, bounded retry with backoff and jitter |
+| `tools/nexus_watch/` | Heartbeat supervisor: FRESH / STALLED / EXPIRED / DEAD / ABSENT / CORRUPT |
 | `.agents/skills/nexus-agent-coordination/SKILL.md` | The operating instructions the loop follows |
 | `.agents/skills/themis-independent-pr-review/SKILL.md` | The independent review procedure |
 | `docs/NEXUS/branch-policy.json` | The branch contract, machine-readable |

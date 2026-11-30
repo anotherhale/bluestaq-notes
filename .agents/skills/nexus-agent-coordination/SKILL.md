@@ -395,6 +395,33 @@ GitHub wins every disagreement. A checkpoint is a claim about the past; GitHub i
 the present. When the two cannot both be true, escalate rather than pick one —
 picking is how a stale checkpoint becomes a duplicated merge.
 
+A ticket the checkpoint already records as completed is **not** eligible, even if
+its issue is still open (`ALREADY_COMPLETED`). A merged PR does not always close
+its issue — issue #27 is the worked example — so without this a recovery one
+transition behind reality re-implements shipped work.
+
+### Watch the heartbeat before you recover
+
+If a run may have stopped, ask the supervisor whether it is still alive and
+moving before starting a fresh session:
+
+```bash
+python -m nexus_watch --heartbeat docs/NEXUS/heartbeat.json --remember
+```
+
+- `0` — `CONTINUE`: healthy. Do **not** start a second run beside it.
+- `12` — `RECOVER`: dead, expired, stalled, or no heartbeat. Start a fresh session
+  and run `nexus_resume` (above). Never `nexus_cycle` directly.
+- `13` — `ESCALATE`: the heartbeat is self-contradictory (bad clock, corrupt
+  file). A human looks; guessing duplicates work.
+- `1` — error: the input is malformed. Fix it; do not read it as a verdict.
+
+A run that keeps beating the same `progress` token is stuck, not healthy — a retry
+loop beats on schedule. `nexus_watch` can only say "recover"; it never selects a
+ticket. See `docs/NEXUS/RECOVERY_PROTOCOL.md` for the full state machine and the
+honest limit: the tools detect and recover, but an external cron/event must start
+the fresh session if the runtime itself is gone.
+
 ### Retry a blip, never a defect
 
 When a phase fails, classify the failure before retrying it. A single retry

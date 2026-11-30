@@ -75,6 +75,7 @@ def test_every_ineligibility_reason_is_reachable() -> None:
         reason(Ticket(**base), [PullRequest(1, "h", "ai-dev", 1)]),  # type: ignore[arg-type]
         reason(Ticket(**{**base, "labels": ("blocked",)})),  # type: ignore[arg-type]
         reason(Ticket(**{**base, "acceptance_criteria": 0})),  # type: ignore[arg-type]
+        select([Ticket(**base)], [], done=frozenset({1})).reason_for(1),  # type: ignore[arg-type]
     }
     assert observed == set(Ineligible)
 
