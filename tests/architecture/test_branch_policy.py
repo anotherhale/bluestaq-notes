@@ -58,15 +58,37 @@ REQUIRED_KEYS = (
     "autonomous_work_prefixes",
 )
 
-#: Statements that assert an autonomous PR lands on the release branch. This is
-#: the exact contradiction ``NEXUS.md`` carried before issue #11.
+#: Statements that assert an autonomous PR lands on the release branch, or that
+#: the release branch is where autonomous work integrates. This is the exact
+#: contradiction ``NEXUS.md`` carried before issue #11; the variants below are
+#: the phrasings an author actually reaches for, not an attempt to parse English.
 TARGETS_RELEASE_BRANCH = (
     re.compile(r"PRs?\s+target\s+`?main`?", re.IGNORECASE),
     re.compile(
         r"PRs?\s+(?:are\s+)?(?:opened|submitted)\s+(?:against|to)\s+`?main`?", re.IGNORECASE
     ),
-    re.compile(r"merge\s+(?:approved\s+)?PRs?\s+into\s+`?main`?", re.IGNORECASE),
+    re.compile(r"merge[sd]?\s+(?:approved\s+)?(?:PRs?|work)\s+into\s+`?main`?", re.IGNORECASE),
+    re.compile(r"(?:the\s+)?integration\s+(?:branch|target)\s+is\s+`?main`?", re.IGNORECASE),
+    re.compile(r"`?main`?\s+is\s+the\s+integration\s+branch", re.IGNORECASE),
+    re.compile(r"push(?:es|ed|ing)?\s+(?:directly\s+)?to\s+`?main`?", re.IGNORECASE),
 )
+
+#: AC2 says the coordinator docs must *explicitly forbid* merging the release
+#: branch. That is a positive requirement, so it needs a positive assertion: the
+#: absence of a contradiction is not the presence of a prohibition. A test that
+#: only looked for contradictions passed with every prohibition deleted from
+#: ``NEXUS.md`` -- it was checking the wrong half of the acceptance criterion.
+FORBIDS_RELEASE_MERGE = (
+    re.compile(r"never\s+merges?\s+(?:in)?to\s+`?main`?", re.IGNORECASE),
+    re.compile(r"must\s+never\s+merge\s+(?:in)?to\s+`?main`?", re.IGNORECASE),
+    re.compile(r"no\s+agent\s+merges\s+(?:in)?to\s+`?main`?", re.IGNORECASE),
+)
+
+#: The coordinator documents that must carry both halves of the policy: the name
+#: of the integration branch and an explicit prohibition on merging the release
+#: branch. ``NEXUS.md`` is the coordinator's own mandate; ``AGENTS.md`` is what
+#: every other agent reads first.
+POLICY_DOCUMENTS = (NEXUS_DOC, AGENTS_DOC)
 
 
 def _load_policy() -> dict[str, Any]:
@@ -130,26 +152,35 @@ def test_every_work_branch_prefix_gets_a_push_run(prefix: str) -> None:
     )
 
 
-def test_nexus_document_names_the_integration_branch_and_not_main_as_a_target() -> None:
-    policy = _load_policy()
-    text = NEXUS_DOC.read_text()
-
-    assert policy["integration_branch"] in text, (
-        f"NEXUS.md never names {policy['integration_branch']!r}; the coordinator's own scope "
-        "section must state where autonomous work integrates."
+@pytest.mark.parametrize("document", POLICY_DOCUMENTS, ids=lambda path: path.name)
+def test_document_names_the_integration_branch(document: Path) -> None:
+    integration = _load_policy()["integration_branch"]
+    assert integration in document.read_text(), (
+        f"{document.name} never names {integration!r}; an agent reading only this document "
+        "cannot tell where autonomous work integrates."
     )
+
+
+@pytest.mark.parametrize("document", POLICY_DOCUMENTS, ids=lambda path: path.name)
+def test_document_explicitly_forbids_merging_the_release_branch(document: Path) -> None:
+    # AC2's wording is "explicitly forbids", so this asserts the presence of a
+    # prohibition rather than the absence of a contradiction.
+    text = document.read_text()
+    assert any(pattern.search(text) for pattern in FORBIDS_RELEASE_MERGE), (
+        f"{document.name} carries no explicit prohibition on merging the release branch. "
+        "Issue #11 AC2 requires one; silence is not a prohibition, and a contradiction-only "
+        "test passes with every prohibition deleted."
+    )
+
+
+@pytest.mark.parametrize("document", POLICY_DOCUMENTS, ids=lambda path: path.name)
+def test_document_does_not_name_the_release_branch_as_the_autonomous_target(document: Path) -> None:
+    policy = _load_policy()
+    text = document.read_text()
     for pattern in TARGETS_RELEASE_BRANCH:
         match = pattern.search(text)
         assert match is None, (
-            f"NEXUS.md asserts that an autonomous PR targets the release branch: "
+            f"{document.name} asserts that autonomous work targets the release branch: "
             f"{match.group(0)!r}. The release branch is owner-controlled; agent PRs target "
             f"{policy['integration_branch']!r}."
         )
-
-
-def test_agents_document_names_the_integration_branch() -> None:
-    integration = _load_policy()["integration_branch"]
-    assert integration in AGENTS_DOC.read_text(), (
-        f"AGENTS.md must tell an agent which branch is the integration target; {integration!r} "
-        "is not mentioned."
-    )

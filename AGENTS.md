@@ -5,8 +5,9 @@ things that are easy to get wrong and expensive to rediscover.
 
 ## Branches
 
-- `main` is the **owner-controlled release branch**. Agents never merge, push or
-  force-push to it. The owner promotes `ai-dev` into `main` manually.
+- `main` is the **owner-controlled release branch**. No agent merges into `main`,
+  pushes to it, or force-pushes it. The owner promotes `ai-dev` into `main`
+  manually.
 - `ai-dev` is the **autonomous integration branch**. Autonomous implementation
   PRs target `ai-dev`, and NEXUS merges THEMIS-approved PRs there.
 - Work branches use `feat/`, `feature/`, `fix/`, `nexus/` or `security/`, cut from
