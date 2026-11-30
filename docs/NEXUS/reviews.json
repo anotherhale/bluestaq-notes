@@ -99,5 +99,79 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_select/__init__.py",
+        "recommendation": "",
+        "severity": "MEDIUM",
+        "title": "select() re-sorts nothing but callers may pass unsorted input, priority is caller-owned"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_select/__init__.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "acceptance_criteria counted not parsed, a ticket with one criterion counts as checkable"
+      }
+    ],
+    "notes": [
+      "Reviewed diff at 432d8ee independently; found and confirmed 2 defects at 434335e (AttributeError escaping select(), padded blocking label missed), both remediated and re-verified by mutation.",
+      "Prior approval for 434335e is void: head moved."
+    ],
+    "pr": 19,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "selection avoids blocked tickets"
+      },
+      {
+        "satisfied": true,
+        "text": "selection avoids duplicate/in-progress tickets"
+      },
+      {
+        "satisfied": true,
+        "text": "PRs target ai-dev"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "432d8ee4a01a7d43a264c6cc57101961a49e6f34",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mutation battery 16 (15 red, M6 equivalent)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "remediation mutation battery 6/6 red",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

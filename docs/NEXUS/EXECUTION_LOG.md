@@ -13142,3 +13142,61 @@ format change is to lose the approval, not to inherit it.
 
 AC4 (selection must avoid blocked/duplicate/in-progress tickets) is the next
 prose-only requirement. Same treatment applies.
+
+## NEXUS-113 — NEX-113 / issue #11 AC4
+
+**Selected because** AC4 was the next prose-only acceptance criterion after AC5,
+AC6 and AC7. The standing directive told the coordinator to avoid blocked,
+duplicate and in-progress tickets; nothing enforced it, and the failure mode
+(picking up a ticket another agent already had open) is silent.
+
+**Implemented** `tools/nexus_select`: eligibility as a pure function of issue and
+PR state. Four refusal reasons, each tied to an observed way a loop duplicates
+work — `CLOSED`, `HAS_OPEN_PR`, `BLOCKED`, `NO_ACCEPTANCE_CRITERIA` — with a fixed
+reason order (a closed ticket with a stray PR reports `CLOSED`, because "it is
+done" is the actionable fact). `misdirected_prs()` reports the AC4 PR-targeting
+half separately: a PR aimed at `main` is a property of the PR, not the ticket, so
+folding it into a ticket rejection would falsely read as "ticket unavailable".
+Exit codes 0/3/7/1, with 2 left unused because it means "lease held" in
+`nexus_coord`. `select()` never re-sorts: priority is the one judgement the
+coordinator owns.
+
+**THEMIS found two real defects at `434335e`**, both confirmed by probe rather
+than argument:
+
+1. A non-string `state`/`base_branch` raised `AttributeError` from a *property*,
+   so it escaped `select()` and crashed the entire selection pass. One malformed
+   record took out every other candidate — the same fail-open-by-crash shape seen
+   on earlier validators.
+2. `blocking_labels` compared a stripped label but returned the unstripped one,
+   so `"  BLOCKED  "` did not block. A padded label is a blocked ticket picked up.
+
+Also found while remediating: the CLI coerced state with `str()`, turning a null
+into `"None"`, which is not `"OPEN"` and therefore reads as CLOSED — a live ticket
+silently declared done.
+
+**Remediated at `432d8ee`**: type validation moved to `__post_init__`, labels
+stripped in the result, CLI refuses present-but-not-a-string. A prior approval was
+void the moment the head moved; the review was re-run against the new SHA.
+
+**Mutation evidence**: first battery 16 mutations, 15 red, M6 documented as an
+equivalent mutant (`Ticket.number` is validated positive so it cannot equal the
+`None` the mutation inserts). M9 *survived* and was a genuine test gap — my case
+used lowercase `" closed "`, which `strip()` alone handles, so the case-folding was
+untested; fixed with mixed case and now red. Remediation battery 6/6 red.
+
+**Validation**: ruff format 355 files, ruff check clean, mypy 151 files (count
+moved 148 → 151, confirming the new package is actually type-checked), pytest
+2228 passed / 4 skipped — re-run on the merged tree, not only on the branch.
+
+**Integrated**: PR #19 → `ai-dev` at `492b1f1`. `main` verified still `48ef6fc`
+via `ls-remote`. THEMIS verdict recorded through `nexus_review` for `432d8ee`
+(APPROVE_WITH_NOTES, 4 requirements met, 6 checks), and `nexus_review check`
+returned `APPROVED` before the merge — the gate authorised this merge rather than
+being consulted after it. `nexus_select` was also dogfooded against the live PR.
+
+### Carried forward
+
+AC8 (safe merge to `ai-dev` with verification) is next. The merge path works but
+is verified by hand each cycle; the post-merge check — merge landed, `main`
+untouched, gates green on the merged tree — should be a mechanism.
