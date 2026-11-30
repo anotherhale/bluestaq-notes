@@ -138,6 +138,16 @@ class TestShape:
         with pytest.raises(MergeError, match=f"{field} must be a string"):
             facts(**{field: None})
 
+    @pytest.mark.parametrize(
+        "field",
+        ["integration_before", "integration_after", "release_before", "release_after"],
+    )
+    def test_an_empty_ref_is_refused(self, field: str) -> None:
+        # Regression: "" != <sha> reads as "advanced", so an unobserved before
+        # state produced a VERIFIED merge against a ref that was never read.
+        with pytest.raises(MergeError, match=f"{field} is empty"):
+            facts(**{field: ""})
+
 
 class TestEveryOutcomeIsReachable:
     def test_each_outcome_can_be_produced(self) -> None:

@@ -104,6 +104,11 @@ class MergeFacts:
                 raise MergeError(
                     f"PR #{self.pr} {name} must be a string, got {type(value).__name__}"
                 )
+            if not value.strip():
+                # An empty ref is a ref that was never read. Accepting it lets a
+                # merge verify against nothing: "" != <sha> reads as "advanced",
+                # so an unobserved before-state becomes a VERIFIED merge.
+                raise MergeError(f"PR #{self.pr} {name} is empty; the ref was not read")
 
     @property
     def base_is_integration(self) -> bool:
