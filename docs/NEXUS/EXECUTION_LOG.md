@@ -13612,3 +13612,40 @@ manager assignment, and audit views remain follow-ups.
 `ai-dev` head `6e83a110542bfd88407d3b7173c53700df90c1a0`. Backend suite 2564
 passed / 4 skipped; frontend 146 passed. CI on both PRs: all 4 checks green,
 per job. No agent touched `main`.
+
+---
+
+## NEX-121 — Admin console: member lifecycle actions
+
+**Task:** Issue #2 follow-up. The console rendered the member directory and
+changed roles, but the backend's suspend / reactivate / deprovision lifecycle
+endpoints had no client method and no UI.
+
+**Slice (vertical, frontend + fake):**
+- `api/client.ts` — `NotesApi.suspendMember/reactivateMember/deprovisionMember`,
+  calling `POST /api/v1/organizations/{org}/members/{id}/{suspend,reactivate,deprovision}`.
+- `admin/helpers.ts` — pure `lifecycleActions(status)` matrix (active →
+  suspend/deprovision; suspended → reactivate/deprovision; deprovisioned →
+  none) and `LIFECYCLE_LABELS`.
+- `admin/AdminMembers.tsx` — new Actions column, gated by `manage_memberships`
+  and never on the caller's own row; deprovision behind an explicit confirm.
+- `admin/AdminConsole.tsx` — `onLifecycleAction` applies the server-returned
+  membership on success; 422 shown as the server's own message.
+- `test/fakeApiClient.ts` — mirrors the server: `manage_memberships` gate,
+  deprovisioned → 422 (not 403), and the last-active-administrator guard
+  (`count_active_admins` semantics).
+
+**Validation:** frontend typecheck/lint/build green; suite **154 passed** (8 new:
+4 helper, 4 console). Removed the race guard test earlier still passes.
+
+**THEMIS** `APPROVE_WITH_NOTES` at `b0bc4339fea6db35bc607ee8e7f829d7102e271b`;
+no blocking findings. LOW notes: lifecycle 404 reuses the org-unavailable
+message; the 422 last-admin path is proven via a spy because the UI never offers
+self-actions (server guard covered by backend tests). Merged as **PR #32**,
+merge commit `c70e9fbcd59c132af191518e922c2393ee7ca05f`.
+
+### State
+
+`ai-dev` head `c70e9fbcd59c132af191518e922c2393ee7ca05f`. Frontend suite 154
+passed. CI on PR #32: all 4 checks green (backend 2m59s, frontend 41s). No agent
+touched `main`.

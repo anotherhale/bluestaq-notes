@@ -452,5 +452,66 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "frontend/src/admin/AdminConsole.tsx:291",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "lifecycle 404 renders org-unavailable message"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "frontend/src/admin/AdminConsole.test.tsx:277",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "422 last-admin path covered via spy not UI"
+      }
+    ],
+    "notes": [],
+    "pr": 32,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "issue #2 AC: member lifecycle actions wired to real endpoints"
+      },
+      {
+        "satisfied": true,
+        "text": "issue #2 AC: lifecycle gated by manage_memberships"
+      },
+      {
+        "satisfied": true,
+        "text": "issue #2 AC: terminal deprovision confirmed"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "b0bc4339fea6db35bc607ee8e7f829d7102e271b",
+    "validation": [
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npx vitest run",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run build",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

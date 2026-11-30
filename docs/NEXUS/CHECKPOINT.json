@@ -5,8 +5,8 @@
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
-  "ci_status": "success on PR #28 @ c61f03c (all four checks); ai-dev now cd96a46",
-  "commit": "6e83a110542bfd88407d3b7173c53700df90c1a0",
+  "ci_status": "success on PR #32 @ b0bc433 (all four checks); ai-dev now c70e9fb",
+  "commit": "c70e9fbcd59c132af191518e922c2393ee7ca05f",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -96,17 +96,31 @@
       "verdict": "APPROVE_WITH_NOTES"
     },
     {
+      "branch": "nexus/27-review-ci",
+      "completed": "2026-11-30",
       "id": "NEX-119",
       "issue": 27,
-      "pr": 28,
-      "branch": "nexus/27-review-ci",
-      "title": "nexus_review can approve a red build: evaluate() has no CI notion",
-      "completed": "2026-11-30",
-      "reviewed_sha": "c61f03cb01393c89b34acb2bb1e939ff6fc19957",
-      "verdict": "APPROVE_WITH_NOTES",
-      "remediation_cycles": 1,
       "merge_commit": "cd96a46bbc18c078237885c447fbcc9beffa7894",
-      "note": "Adds the pre-merge CI gate. Self-review after the first commit found the gate compared CI against a head read from a different source, so a green build of commit Y could authorise head X; CiObservation now carries the headRefOid from the same gh call. Planner bug found by the mutation battery: CI_NOT_GREEN was missing from the priority tuple and fell through to IDLE."
+      "note": "Adds the pre-merge CI gate. Self-review after the first commit found the gate compared CI against a head read from a different source, so a green build of commit Y could authorise head X; CiObservation now carries the headRefOid from the same gh call. Planner bug found by the mutation battery: CI_NOT_GREEN was missing from the priority tuple and fell through to IDLE.",
+      "pr": 28,
+      "remediation_cycles": 1,
+      "reviewed_sha": "c61f03cb01393c89b34acb2bb1e939ff6fc19957",
+      "title": "nexus_review can approve a red build: evaluate() has no CI notion",
+      "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "ac": "Issue #2 follow-up: member lifecycle",
+      "branch": "feat/admin-member-lifecycle",
+      "completed": "2026-11-30",
+      "id": "NEX-121",
+      "issue": 2,
+      "merge_commit": "c70e9fbcd59c132af191518e922c2393ee7ca05f",
+      "merge_verified_by": "gh pr view + git ls-remote origin ai-dev",
+      "pr": 32,
+      "remediation_cycles": 0,
+      "reviewed_sha": "b0bc4339fea6db35bc607ee8e7f829d7102e271b",
+      "title": "Admin console member lifecycle actions (suspend/reactivate/deprovision)",
+      "verdict": "APPROVE_WITH_NOTES"
     }
   ],
   "decisions_this_run": [
@@ -117,7 +131,7 @@
     "Fixed the hand-listed distinctness test to derive from the enum. It is the second time in this repo a hand-maintained set silently omitted a new member (the first was nexus_retry's unreachable BLOCKED).",
     "Dogfooded the tool on real merged PRs before declaring it done: #24 -> VERIFIED, #22 -> CI_NOT_GREEN. A gate that has never been run against the history it exists to catch is a claim."
   ],
-  "last_completed": "NEX-120",
+  "last_completed": "NEX-121",
   "next_action": "Begin Issue #2 follow-up: structure editing in the admin console, gated on manage_units / manage_teams, with conformance tests against the fake and a live e2e run. Do not re-open Issue #7's live integration without a vendor contract.",
   "next_recommended": "The pre-merge half of the same defect. nexus_merge now refuses to record a merge whose CI was red, but nexus_review.evaluate() will still return APPROVED at a red head, so the loop can authorise a merge it should never start. At 4a655f2 it did exactly that. Same treatment: an observed CI fact that defaults to unknown and blocks.",
   "next_task": "Admin console follow-ups (Issue #2): wire structure editing (manage_units / manage_teams), membership lifecycle actions (suspend/reactivate/deprovision), manager assignment, and audit views; add a dedicated admin user-directory lookup so member labels do not depend on share candidates.",
@@ -132,7 +146,7 @@
     "nexus_review.evaluate() still has no CI notion: it can return APPROVED at a red head. The post-merge gate now catches this, but only after the merge. Tracked as #27.",
     "THEMIS review is performed by the same agent that implemented; independence is procedural, not enforced. Recorded as a limitation, not claimed as separation."
   ],
-  "run_id": "NEXUS-120",
+  "run_id": "NEXUS-121",
   "run_summary": "Closed #25: nexus_merge verified where a merge landed and never whether the branch was healthy. PRs #22 and #23 had merged into ai-dev with main untouched while the backend job was failing, and both were recorded VERIFIED. Added an observed CiState (UNKNOWN/GREEN/RED) to MergeFacts, defaulting to UNKNOWN so a caller that never asked GitHub cannot pass by omission; RED and UNKNOWN block with a distinct CI_NOT_GREEN (exit 11). The CLI reads statusCheckRollup itself rather than accepting a --ci-green flag. Three states not a bool because 'I did not look' and 'I looked and it was red' have different remedies. Mutation battery 15/15 red, 0 survivors; the one survivor (exit 11 aliased to 0) exposed a hand-listed distinctness test that had omitted the new code. THEMIS reviewed 6907af0 (APPROVE_WITH_NOTES after remediating two of its own findings: undocumented exit 11 in the skill, and a self-contradictory 'moved from 48ef6fc to 48ef6fc' message). Merged a92b4d5 and verified with the fixed tool: PR #26 VERIFIED, PR #22 correctly CI_NOT_GREEN against live GitHub.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
@@ -146,11 +160,11 @@
   "uncommitted_work": "None in product paths. Untracked local scratch files (.openhands/, *.sh, solo-dev-profile*.json, github-*-backups/) are agent-local and not part of any PR.",
   "validation": {
     "backend": "2564 passed / 4 skipped (PYTHONPATH=tools pytest)",
-    "frontend": "146 passed (vitest); tsc -b --force; eslint; vite build",
-    "mcp_adapter": "42 passed",
-    "live_e2e_admin": "15/15 checks against a real dev backend",
     "ci_pr29": "4/4 checks pass",
-    "ci_pr31": "4/4 checks pass"
+    "ci_pr31": "4/4 checks pass",
+    "frontend": "146 passed (vitest); tsc -b --force; eslint; vite build",
+    "live_e2e_admin": "15/15 checks against a real dev backend",
+    "mcp_adapter": "42 passed"
   },
   "validation_status": "PASSED"
 }
