@@ -231,6 +231,29 @@ describe("AdminAuditLog", () => {
     expect(screen.queryByText("No audit events")).not.toBeInTheDocument();
   });
 
+  it("re-queries on dismiss rather than revealing a misleading empty state", async () => {
+    // Hiding the banner alone would fall through to "No audit events", which
+    // says "nothing happened" about a read that failed. Dismiss must retry.
+    let attempts = 0;
+    const failingOnce = {
+      listAuditEvents: () => {
+        attempts += 1;
+        return Promise.reject(new Error("boom"));
+      },
+    } as unknown as NotesApi;
+    render(<AdminAuditLog api={failingOnce} organizationId="org-x" userLabel={labels()} />);
+    expect(await screen.findByText(/could not load the audit trail/i)).toBeInTheDocument();
+    expect(attempts).toBe(1);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /dismiss message/i }));
+
+    await waitFor(() => expect(attempts).toBe(2));
+    // Still failing, so the error remains and the empty state never appears.
+    expect(await screen.findByText(/could not load the audit trail/i)).toBeInTheDocument();
+    expect(screen.queryByText("No audit events")).not.toBeInTheDocument();
+  });
+
   it("ignores a stale response that resolves after a newer filter request", async () => {
     // Two in-flight requests: the first (empty filter, slow) must not overwrite
     // the second (team.created filter, fast). Guards the request-token logic.

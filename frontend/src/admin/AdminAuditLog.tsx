@@ -133,7 +133,11 @@ export function AdminAuditLog({ api, organizationId, userLabel }: AdminAuditLogP
       </div>
 
       {error ? (
-        <Banner tone="error" onDismiss={() => setError(null)}>
+        // Dismiss re-runs the query instead of merely hiding the banner: hiding
+        // it would fall through to the "No audit events" state and describe a
+        // failed read as an empty trail. A retry either recovers the data or
+        // shows the error again.
+        <Banner tone="error" onDismiss={() => void load(offset)}>
           {error}
         </Banner>
       ) : null}
