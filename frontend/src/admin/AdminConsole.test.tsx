@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -210,5 +210,99 @@ describe("AdminConsole", () => {
     ).toBeInTheDocument();
     // The optimistic change did not stick.
     expect(screen.getByLabelText("Role for Bob")).toHaveValue("org_member");
+  });
+
+  it("suspends an active member through the UI and reflects the new status", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+      ],
+    });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Suspend" }));
+
+    await waitFor(() => expect(screen.getByText("Suspended")).toBeInTheDocument());
+    // The row now offers Reactivate, not Suspend.
+    expect(screen.getByRole("button", { name: "Reactivate" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Suspend" })).not.toBeInTheDocument();
+  });
+
+  it("deprovisions a member only after confirmation", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+      ],
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    const bobRow = () => screen.getByRole("row", { name: /Bob/ });
+    // Declining the confirmation must not change anything.
+    await user.click(within(bobRow()).getByRole("button", { name: "Deprovision" }));
+    expect(confirm).toHaveBeenCalled();
+    expect(within(bobRow()).getByText("Active")).toBeInTheDocument();
+
+    // Accepting performs the terminal action.
+    confirm.mockReturnValue(true);
+    await user.click(within(bobRow()).getByRole("button", { name: "Deprovision" }));
+    await waitFor(() =>
+      expect(within(bobRow()).getByText("Deprovisioned")).toBeInTheDocument(),
+    );
+    confirm.mockRestore();
+  });
+
+  it("hides lifecycle controls when the caller lacks manage_memberships", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_BOB);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_auditor" },
+      ],
+    });
+    await renderConsole(client, FAKE_BOB);
+
+    // The auditor can read the roster but sees no lifecycle buttons.
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Suspend" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Deprovision" })).not.toBeInTheDocument();
+  });
+
+  it("surfaces the server's refusal of a rejected state change as a banner", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+      ],
+    });
+    // The console never offers self-actions, so a non-self target can never be
+    // the last administrator through the UI alone. Simulate the server's
+    // rejection of a state change (422) to prove the banner path, not a crash.
+    vi.spyOn(client, "suspendMember").mockRejectedValueOnce(
+      new ApiError({
+        message: "cannot remove the last administrator of the organization",
+        status: 422,
+      }),
+    );
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Suspend" }));
+    expect(
+      await screen.findByText("cannot remove the last administrator of the organization"),
+    ).toBeInTheDocument();
+    // The row is unchanged: Bob still shows Suspend, not Reactivate.
+    expect(screen.getByRole("button", { name: "Suspend" })).toBeInTheDocument();
   });
 });

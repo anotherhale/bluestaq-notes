@@ -185,6 +185,9 @@ function notFound(): ApiError {
 function forbidden(message: string): ApiError {
   return new ApiError({ message, status: 403, code: "forbidden" });
 }
+function invalidInput(message: string): ApiError {
+  return new ApiError({ message, status: 422, code: "invalid_input" });
+}
 function unauthenticated(): ApiError {
   return new ApiError({ message: "Not authenticated", status: 401, code: "unauthenticated" });
 }
@@ -877,6 +880,77 @@ export class FakeApiClient implements NotesApi {
     target.role = input.role;
     target.updated_at = ISO;
     return { ...target };
+  }
+
+  async suspendMember(organizationId: string, membershipId: string): Promise<Membership> {
+    const target = this.requireLifecycleTarget(organizationId, membershipId);
+    // Deprovisioning is terminal: a deprovisioned membership cannot be paused.
+    if (target.status === "deprovisioned") {
+      throw invalidInput("a deprovisioned membership cannot be suspended");
+    }
+    // Removing administrative authority must not strand the organization.
+    this.assertNotLastAdmin(organizationId, target);
+    target.status = "suspended";
+    target.updated_at = ISO;
+    return { ...target };
+  }
+
+  async reactivateMember(organizationId: string, membershipId: string): Promise<Membership> {
+    const target = this.requireLifecycleTarget(organizationId, membershipId);
+    // Offboarding is terminal, so this is a rejected state change (422), not a
+    // permission failure (403): the caller may well be allowed to manage members.
+    if (target.status === "deprovisioned") {
+      throw invalidInput("a deprovisioned membership cannot be reactivated");
+    }
+    target.status = "active";
+    target.updated_at = ISO;
+    return { ...target };
+  }
+
+  async deprovisionMember(organizationId: string, membershipId: string): Promise<Membership> {
+    const target = this.requireLifecycleTarget(organizationId, membershipId);
+    this.assertNotLastAdmin(organizationId, target);
+    target.status = "deprovisioned";
+    target.manager_user_id = null;
+    target.updated_at = ISO;
+    return { ...target };
+  }
+
+  /** Shared preconditions for the three lifecycle actions. */
+  private requireLifecycleTarget(
+    organizationId: string,
+    membershipId: string,
+  ): FakeMembership {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_memberships")) {
+      throw forbidden("you do not have permission to manage memberships");
+    }
+    const target = this.memberships.find(
+      (m) => m.id === membershipId && m.organization_id === organizationId,
+    );
+    if (!target) throw notFound();
+    return target;
+  }
+
+  /**
+   * Refuse an action that would leave the organization with no administrator.
+   * Mirrors `OrganizationUseCase._assert_not_last_admin`: only an *active*
+   * administrative membership counts, so a member already suspended or
+   * deprovisioned can be acted on freely.
+   */
+  private assertNotLastAdmin(organizationId: string, target: FakeMembership): void {
+    const administrative = target.role === "org_owner" || target.role === "org_admin";
+    if (!administrative || target.status !== "active") return;
+    const activeAdmins = this.memberships.filter(
+      (m) =>
+        m.organization_id === organizationId &&
+        (m.role === "org_owner" || m.role === "org_admin") &&
+        m.status === "active",
+    );
+    if (activeAdmins.length <= 1) {
+      throw invalidInput("cannot remove the last administrator of the organization");
+    }
   }
 }
 

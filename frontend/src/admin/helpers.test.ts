@@ -4,6 +4,8 @@ import {
   assignableRoles,
   hasCapability,
   isDeprovisioned,
+  LIFECYCLE_LABELS,
+  lifecycleActions,
   membershipStatusLabel,
   organizationStatusLabel,
 } from "./helpers";
@@ -63,5 +65,25 @@ describe("status labels", () => {
     expect(isDeprovisioned("deprovisioned")).toBe(true);
     expect(isDeprovisioned("suspended")).toBe(false);
     expect(isDeprovisioned("active")).toBe(false);
+  });
+});
+
+describe("lifecycleActions", () => {
+  it("offers suspend and deprovision for an active member", () => {
+    expect(lifecycleActions("active")).toEqual(["suspend", "deprovision"]);
+  });
+
+  it("offers reactivate and deprovision for a suspended member", () => {
+    expect(lifecycleActions("suspended")).toEqual(["reactivate", "deprovision"]);
+  });
+
+  it("offers nothing for a deprovisioned member (terminal)", () => {
+    expect(lifecycleActions("deprovisioned")).toEqual([]);
+  });
+
+  it("labels every action", () => {
+    expect(LIFECYCLE_LABELS.suspend).toBe("Suspend");
+    expect(LIFECYCLE_LABELS.reactivate).toBe("Reactivate");
+    expect(LIFECYCLE_LABELS.deprovision).toBe("Deprovision");
   });
 });

@@ -256,6 +256,32 @@
   gap: 6px;
 }
 
+.admin__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.admin__action {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.admin__action--deprovision {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.admin__action--deprovision:hover:not(:disabled) {
+  background: var(--danger);
+  color: #fff;
+}
+
+.admin__muted {
+  color: var(--text-muted);
+}
+
 @media (max-width: 720px) {
   .admin__layout {
     grid-template-columns: 1fr;

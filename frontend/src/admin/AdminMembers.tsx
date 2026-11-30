@@ -5,8 +5,11 @@ import { EmptyState } from "../components/EmptyState";
 import {
   assignableRoles,
   isDeprovisioned,
+  LIFECYCLE_LABELS,
+  lifecycleActions,
   membershipStatusLabel,
   ROLE_LABELS,
+  type LifecycleAction,
 } from "./helpers";
 
 interface AdminMembersProps {
@@ -16,8 +19,11 @@ interface AdminMembersProps {
   currentUserId: string | null;
   /** Whether the caller holds `manage_roles`; gates the role controls. */
   canManageRoles: boolean;
+  /** Whether the caller holds `manage_memberships`; gates lifecycle controls. */
+  canManageMemberships: boolean;
   userLabel: (userId: string) => string;
   onRoleChange: (membership: Membership, role: OrganizationRole) => Promise<void>;
+  onLifecycleAction: (membership: Membership, action: LifecycleAction) => Promise<void>;
 }
 
 /**
@@ -33,10 +39,13 @@ export function AdminMembers({
   callerRole,
   currentUserId,
   canManageRoles,
+  canManageMemberships,
   userLabel,
   onRoleChange,
+  onLifecycleAction,
 }: AdminMembersProps) {
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [pendingActionId, setPendingActionId] = useState<string | null>(null);
 
   if (members.length === 0) {
     return (
@@ -55,6 +64,7 @@ export function AdminMembers({
           <th scope="col">Member</th>
           <th scope="col">Role</th>
           <th scope="col">Status</th>
+          <th scope="col">Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -65,6 +75,10 @@ export function AdminMembers({
           // caller cannot change their own role through this roster.
           const editable = canManageRoles && !isSelf && !deprovisioned;
           const busy = pendingId === member.id;
+          // Lifecycle actions never apply to the caller's own row; otherwise
+          // they follow the membership state and the caller's capability.
+          const actions = canManageMemberships && !isSelf ? lifecycleActions(member.status) : [];
+          const actionBusy = pendingActionId === member.id;
           return (
             <tr key={member.id} className="admin__row">
               <td>
@@ -102,6 +116,36 @@ export function AdminMembers({
                 <span className={`admin__status admin__status--${member.status}`}>
                   {membershipStatusLabel(member.status)}
                 </span>
+              </td>
+              <td>
+                <div className="admin__actions">
+                  {actions.map((action) => {
+                    // Deprovisioning is terminal, so it needs an explicit
+                    // confirmation; suspend/reactivate are reversible.
+                    const confirmText =
+                      action === "deprovision"
+                        ? `Deprovision ${userLabel(member.user_id)}? This cannot be undone.`
+                        : null;
+                    return (
+                      <button
+                        key={action}
+                        type="button"
+                        className={`button admin__action admin__action--${action}`}
+                        disabled={actionBusy || busy}
+                        onClick={() => {
+                          if (confirmText && !window.confirm(confirmText)) return;
+                          setPendingActionId(member.id);
+                          void onLifecycleAction(member, action).finally(() =>
+                            setPendingActionId(null),
+                          );
+                        }}
+                      >
+                        {LIFECYCLE_LABELS[action]}
+                      </button>
+                    );
+                  })}
+                  {actions.length === 0 ? <span className="admin__muted">—</span> : null}
+                </div>
               </td>
             </tr>
           );
