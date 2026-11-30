@@ -96,3 +96,78 @@ def test_a_configured_endpoint_selects_the_http_adapter(engine: Engine) -> None:
     )
     container = build_container(settings, engine=engine)
     assert container.evaluate_decision().provider_name == "vendor"
+
+
+# --------------------------------------------------------------------------
+# MCP configuration and selection (the Jev/System One transport).
+# --------------------------------------------------------------------------
+
+
+def test_the_mcp_endpoint_defaults_to_none() -> None:
+    settings = _settings()
+    assert settings.decisioning_mcp_endpoint is None
+    assert settings.decisioning_mcp_tool_name is None
+    assert settings.decisioning_mcp_provider_name == "mcp"
+
+
+def test_a_blank_mcp_endpoint_is_treated_as_unset() -> None:
+    assert _settings(decisioning_mcp_endpoint="   ").decisioning_mcp_endpoint is None
+
+
+def test_an_https_mcp_endpoint_is_accepted() -> None:
+    settings = _settings(
+        decisioning_mcp_endpoint="https://jev.example.test/mcp",
+        decisioning_mcp_tool_name="decide",
+    )
+    assert settings.decisioning_mcp_endpoint == "https://jev.example.test/mcp"
+
+
+@pytest.mark.parametrize("endpoint", ["http://jev.test/mcp", "ftp://x", "jev.test/mcp"])
+def test_a_non_https_mcp_endpoint_is_rejected_at_startup(endpoint: str) -> None:
+    with pytest.raises(ValidationError, match="decisioning_mcp_endpoint must be an https"):
+        _settings(decisioning_mcp_endpoint=endpoint, decisioning_mcp_tool_name="decide")
+
+
+def test_an_mcp_endpoint_without_a_tool_name_is_rejected_at_startup() -> None:
+    """An MCP tools/call with no tool name can never succeed, so it fails boot."""
+    with pytest.raises(ValidationError, match="decisioning_mcp_tool_name is required"):
+        _settings(decisioning_mcp_endpoint="https://jev.example.test/mcp")
+
+
+def test_a_tool_name_without_an_endpoint_is_harmless() -> None:
+    """A dangling tool name never selects the adapter, so it is not an error."""
+    settings = _settings(decisioning_mcp_tool_name="decide")
+    assert settings.decisioning_mcp_endpoint is None
+    assert settings.decisioning_mcp_tool_name == "decide"
+
+
+@pytest.mark.parametrize("timeout", [0, -1, 61, 3600])
+def test_an_out_of_range_mcp_timeout_is_rejected(timeout: float) -> None:
+    with pytest.raises(ValidationError, match="decisioning_mcp_timeout_seconds must be in"):
+        _settings(decisioning_mcp_timeout_seconds=timeout)
+
+
+def test_a_configured_mcp_endpoint_selects_the_mcp_adapter(engine: Engine) -> None:
+    from notes_service.bootstrap.container import build_container
+
+    settings = _settings(
+        decisioning_mcp_endpoint="https://jev.example.test/mcp",
+        decisioning_mcp_tool_name="decide",
+        decisioning_mcp_provider_name="jev",
+    )
+    container = build_container(settings, engine=engine)
+    assert container.evaluate_decision().provider_name == "jev"
+
+
+def test_mcp_takes_precedence_over_http_when_both_are_configured(engine: Engine) -> None:
+    """A deployment that sets both resolves to MCP deterministically."""
+    from notes_service.bootstrap.container import build_container
+
+    settings = _settings(
+        decisioning_http_endpoint="https://judge.example.test/v1",
+        decisioning_mcp_endpoint="https://jev.example.test/mcp",
+        decisioning_mcp_tool_name="decide",
+        decisioning_mcp_provider_name="jev",
+    )
+    container = build_container(settings, engine=engine)
+    assert container.evaluate_decision().provider_name == "jev"

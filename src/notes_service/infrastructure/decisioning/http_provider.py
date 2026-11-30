@@ -60,39 +60,30 @@ from __future__ import annotations
 
 import json
 import math
-import re
-from typing import Any
 
 import httpx
 
 from notes_service.domain.agent.decisioning import (
-    MAX_RATIONALE_LENGTH,
     AbstentionReason,
     Decision,
-    DecisionOutcome,
     DecisionRequest,
     validate_provider_name,
 )
 from notes_service.domain.errors import ValidationError
+from notes_service.infrastructure.decisioning.decision_wire import (
+    MAX_RESPONSE_BYTES,
+    READ_CHUNK_BYTES,
+    decision_from_payload,
+    request_body,
+)
 
 _DEFAULT_TIMEOUT_SECONDS = 5.0
 
-#: Refuse to read a body larger than this. The vendor's answer is four short
-#: fields; anything near this bound is a broken or hostile peer, not a verbose
-#: one. Enforced while reading, so it bounds what is held as well as what is
-#: parsed - see :func:`_read_bounded`.
-_MAX_RESPONSE_BYTES = 64 * 1024
-
-#: How much is read per stream chunk. Small enough that overshoot past the cap is
-#: trivial, large enough that a normal 4-field answer arrives in one read.
-_READ_CHUNK_BYTES = 8 * 1024
-
-_TRUNCATION_MARKER = "...[truncated]"
-
-#: Control characters become spaces. A rationale is displayed and logged, so a
-#: newline in it is a log-injection vector rather than a formatting nicety - the
-#: same argument that makes the provider *name* an identifier.
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+#: Kept as module-level aliases so existing references (and the tests that pin the
+#: cap) keep working. The single source of truth is :mod:`.decision_wire`, shared
+#: with the MCP transport so one definition of "a legal answer" serves both.
+_MAX_RESPONSE_BYTES = MAX_RESPONSE_BYTES
+_READ_CHUNK_BYTES = READ_CHUNK_BYTES
 
 
 def _declared_length(response: httpx.Response) -> int | None:
@@ -128,96 +119,6 @@ def _read_bounded(response: httpx.Response) -> bytes | None:
         if len(buffer) > _MAX_RESPONSE_BYTES:
             return None
     return bytes(buffer)
-
-
-def _bounded_confidence(payload: dict[str, Any]) -> float | None:
-    """Read ``confidence`` as a finite number in ``[0.0, 1.0]``, or ``None``.
-
-    ``bool`` is rejected explicitly and before the numeric check: ``True`` is an
-    ``int`` in Python, so a vendor sending ``"confidence": true`` would otherwise
-    be read as ``1.0`` - a maximum-confidence answer assembled from a flag.
-    """
-    value = payload.get("confidence")
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    confidence = float(value)
-    if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
-        return None
-    return confidence
-
-
-def _bounded_score(payload: dict[str, Any]) -> float | None:
-    """Read ``score`` under the same rules as :func:`_bounded_confidence`."""
-    value = payload.get("score")
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    score = float(value)
-    if not math.isfinite(score) or not 0.0 <= score <= 1.0:
-        return None
-    return score
-
-
-def _bounded_rationale(payload: dict[str, Any]) -> str:
-    """Read ``rationale`` as single-line text no longer than the contract cap.
-
-    A missing or non-string rationale becomes the empty string: the rationale is
-    explanatory, and its absence must not turn a legal answer into an abstention.
-    """
-    value = payload.get("rationale")
-    if not isinstance(value, str):
-        return ""
-    text = _CONTROL_CHARS.sub(" ", value).strip()
-    if len(text) <= MAX_RATIONALE_LENGTH:
-        return text
-    keep = MAX_RATIONALE_LENGTH - len(_TRUNCATION_MARKER)
-    return text[:keep].rstrip() + _TRUNCATION_MARKER
-
-
-def _request_body(request: DecisionRequest) -> dict[str, Any]:
-    """The minimal question. Nothing about the platform's context leaves here."""
-    body: dict[str, Any] = {"kind": request.kind.value}
-    if request.kind.is_choice:
-        # Sorted, not merely copied: see the module docstring.
-        body["candidates"] = sorted(request.candidates)
-    return body
-
-
-def _decision_from_payload(request: DecisionRequest, payload: dict[str, Any]) -> Decision:
-    """Turn a vendor payload into a contract-legal :class:`Decision`.
-
-    Unknown extra keys are ignored rather than rejected. That is safe because
-    every field this function reads is named explicitly, so an extra key has no
-    path into the result; being lenient about extras also lets a vendor add a
-    field without breaking the integration.
-    """
-    confidence = _bounded_confidence(payload)
-    if confidence is None:
-        return Decision.abstain(request.kind, AbstentionReason.MALFORMED_OUTPUT)
-
-    rationale = _bounded_rationale(payload)
-
-    if request.kind.is_choice:
-        choice = payload.get("choice")
-        if not isinstance(choice, str) or choice not in request.candidates:
-            return Decision.abstain(request.kind, AbstentionReason.MALFORMED_OUTPUT)
-        return Decision(
-            kind=request.kind,
-            outcome=DecisionOutcome.DECIDED,
-            confidence=confidence,
-            choice=choice,
-            rationale=rationale,
-        )
-
-    score = _bounded_score(payload)
-    if score is None:
-        return Decision.abstain(request.kind, AbstentionReason.MALFORMED_OUTPUT)
-    return Decision(
-        kind=request.kind,
-        outcome=DecisionOutcome.DECIDED,
-        confidence=confidence,
-        score=score,
-        rationale=rationale,
-    )
 
 
 class HttpDecisionProvider:
@@ -263,7 +164,7 @@ class HttpDecisionProvider:
             with self._http.stream(
                 "POST",
                 self._endpoint,
-                json=_request_body(request),
+                json=request_body(request),
                 headers=self._headers(),
             ) as response:
                 if response.status_code != 200:
@@ -297,7 +198,7 @@ class HttpDecisionProvider:
             return Decision.abstain(request.kind, AbstentionReason.MALFORMED_OUTPUT)
 
         try:
-            return _decision_from_payload(request, payload)
+            return decision_from_payload(request, payload)
         except ValidationError:
             # Belt and braces: the helpers above already bound every field, but a
             # ``Decision`` refuses to exist out of contract, and that refusal must

@@ -161,6 +161,7 @@ from notes_service.infrastructure.db.operator_grants import (
 )
 from notes_service.infrastructure.db.uow import SqlAlchemyUnitOfWork
 from notes_service.infrastructure.decisioning.http_provider import HttpDecisionProvider
+from notes_service.infrastructure.decisioning.mcp_provider import McpDecisionProvider
 from notes_service.infrastructure.decisioning.stub import StubDecisionProvider
 from notes_service.infrastructure.governance.policy_versions_db import (
     SqlAlchemyPolicyVersionRepository,
@@ -507,11 +508,29 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
 
     # The stub is the default adapter: deterministic, offline, and it abstains
     # under any real threshold. A deployment opts into a real vendor by setting
-    # DECISIONING_HTTP_ENDPOINT; that alone does not enable judgment, because
-    # ``decisioning_enabled`` still gates every call. Selecting the provider here
-    # rather than in each use case keeps one answer to "which provider is this
-    # process using".
+    # either DECISIONING_MCP_ENDPOINT (the MCP transport, Jev/System One's
+    # verifiable path) or DECISIONING_HTTP_ENDPOINT (a bare REST vendor); that
+    # alone does not enable judgment, because ``decisioning_enabled`` still gates
+    # every call. Selecting the provider here rather than in each use case keeps
+    # one answer to "which provider is this process using".
     def _build_decision_provider() -> DecisionProvider:
+        # MCP takes precedence when configured: it is the verifiable Jev/System
+        # One integration path (see docs/JEV_MCP_INTEGRATION.md). Selecting a
+        # transport here never changes what a valid answer *is* — both adapters
+        # share ``decision_wire`` — only how the question is carried. A deployment
+        # that sets both is resolved to MCP deterministically rather than by
+        # config ordering.
+        if settings.decisioning_mcp_endpoint is not None:
+            # Settings refuses an MCP endpoint without a tool name at boot, so
+            # the ``assert`` here is a type narrowing, not a runtime possibility.
+            assert settings.decisioning_mcp_tool_name is not None
+            return McpDecisionProvider(
+                name=settings.decisioning_mcp_provider_name,
+                endpoint=settings.decisioning_mcp_endpoint,
+                tool_name=settings.decisioning_mcp_tool_name,
+                api_key=settings.decisioning_mcp_api_key,
+                timeout_seconds=settings.decisioning_mcp_timeout_seconds,
+            )
         if settings.decisioning_http_endpoint is None:
             return StubDecisionProvider()
         return HttpDecisionProvider(
