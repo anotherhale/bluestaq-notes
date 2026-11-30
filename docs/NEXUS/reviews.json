@@ -458,56 +458,62 @@
       {
         "evidence": "",
         "impact": "",
-        "location": "frontend/src/admin/AdminConsole.tsx:291",
+        "location": "docs/NEXUS/RECOVERY_PROTOCOL.md",
         "recommendation": "",
         "severity": "LOW",
-        "title": "lifecycle 404 renders org-unavailable message"
-      },
-      {
-        "evidence": "",
-        "impact": "",
-        "location": "frontend/src/admin/AdminConsole.test.tsx:277",
-        "recommendation": "",
-        "severity": "LOW",
-        "title": "422 last-admin path covered via spy not UI"
+        "title": "tools detect and recover a dead run but cannot start the fresh session if the OH runtime itself is gone; an external cron or event must do that"
       }
     ],
-    "notes": [],
-    "pr": 32,
+    "notes": [
+      "HIGH defect found at a47cfba (documented heartbeat shape could never reach STALLED) remediated at 285ba6f with a regression test over the exact documented shape",
+      "ALREADY_COMPLETED guard independently verified through the real nexus_resume CLI, not only unit tests"
+    ],
+    "pr": 30,
     "requirements": [
       {
         "satisfied": true,
-        "text": "issue #2 AC: member lifecycle actions wired to real endpoints"
+        "text": "root cause and evidence documented"
       },
       {
         "satisfied": true,
-        "text": "issue #2 AC: lifecycle gated by manage_memberships"
+        "text": "mission state survives session termination"
       },
       {
         "satisfied": true,
-        "text": "issue #2 AC: terminal deprovision confirmed"
+        "text": "fresh-session recovery demonstrated"
+      },
+      {
+        "satisfied": true,
+        "text": "no duplicate work after recovery"
+      },
+      {
+        "satisfied": true,
+        "text": "recovery bounded and classified"
+      },
+      {
+        "satisfied": true,
+        "text": "failure injection tests pass"
+      },
+      {
+        "satisfied": true,
+        "text": "canonical documentation updated"
       }
     ],
-    "reviewer": "themis",
-    "sha": "b0bc4339fea6db35bc607ee8e7f829d7102e271b",
+    "reviewer": "THEMIS",
+    "sha": "285ba6f4383abfb2800491f34f78ee6ad1775e3b",
     "validation": [
       {
-        "command": "npm run typecheck",
+        "command": "ruff check",
         "exit_code": 0,
         "ran": true
       },
       {
-        "command": "npm run lint",
+        "command": "mypy --strict",
         "exit_code": 0,
         "ran": true
       },
       {
-        "command": "npx vitest run",
-        "exit_code": 0,
-        "ran": true
-      },
-      {
-        "command": "npm run build",
+        "command": "pytest",
         "exit_code": 0,
         "ran": true
       }
@@ -519,35 +525,62 @@
       {
         "evidence": "",
         "impact": "",
-        "location": "",
+        "location": "docs/NEXUS/RECOVERY_PROTOCOL.md",
         "recommendation": "",
         "severity": "LOW",
-        "title": "inactive-manager shown as (inactive) option, not a selectable candidate"
+        "title": "tools detect and recover a dead run but cannot start the fresh session if the OH runtime itself is gone; an external cron or event must do that"
       }
     ],
-    "notes": [],
-    "pr": 33,
+    "notes": [
+      "re-reviewed after merging ai-dev 0d6003a (#7 MCP decisioning) into the branch; 2615 passed / 4 skipped on the merged tree, mutation battery 20/20, so the previous 285ba6f approval is superseded",
+      "HIGH defect found at a47cfba (documented heartbeat shape could never reach STALLED) remediated at 285ba6f and still covered on the merged tree"
+    ],
+    "pr": 30,
     "requirements": [
       {
         "satisfied": true,
-        "text": "NEX-122 reporting-line UI wired to real endpoint"
+        "text": "root cause and evidence documented"
+      },
+      {
+        "satisfied": true,
+        "text": "mission state survives session termination"
+      },
+      {
+        "satisfied": true,
+        "text": "fresh-session recovery demonstrated"
+      },
+      {
+        "satisfied": true,
+        "text": "no duplicate work after recovery"
+      },
+      {
+        "satisfied": true,
+        "text": "recovery bounded and classified"
+      },
+      {
+        "satisfied": true,
+        "text": "failure injection tests pass"
+      },
+      {
+        "satisfied": true,
+        "text": "canonical documentation updated"
       }
     ],
-    "reviewer": "themis",
-    "sha": "69123be6a0216b1ea1f44a243510af8dc9a32904",
+    "reviewer": "THEMIS",
+    "sha": "71308e7dc00befb3f40701ae0fb4a9d01571d649",
     "validation": [
-      {
-        "command": "pytest",
-        "exit_code": 0,
-        "ran": true
-      },
       {
         "command": "ruff check",
         "exit_code": 0,
         "ran": true
       },
       {
-        "command": "mypy",
+        "command": "mypy --strict",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
         "exit_code": 0,
         "ran": true
       }
