@@ -1,19 +1,12 @@
 {
-  "schema_version": 1,
-  "run_id": "NEXUS-109",
-  "timestamp": "2026-11-30T03:45Z",
-  "branch": "ai-dev (autonomous integration branch)",
-  "commit": "Head is whatever `git ls-remote` returns; a file cannot hold the hash of the commit containing it. Resolve with `git ls-remote --heads origin ai-dev`. The PRODUCT commit for NEX-107 is 551e62a (squash of PR #13).",
-  "product_commit": "551e62ae1d786fc61d05bb52b17563b1d4fbbb32 (squash merge of PR #13 into ai-dev)",
-  "product_commit_note": "Squash merges lose the branch's individual commits by design. Verified the squash captured every change by diffing branch tip against ai-dev on product paths -- empty. `git log --no-merges <squash>..<branch>` lists the five branch commits, which is the expected shape of a squash, not evidence of stranded work. The R41 detector's question is content equality, not commit ancestry.",
-  "project_phase": "Issue #11 (Autonomous Builder v1) Phase 1: policy and skill adoption. AC1 and AC2 are now satisfied and merged to ai-dev. AC3 onward (THEMIS/CASSANDRA discoverability, SHA-bound review enforcement, safe merge, recovery proof, end-to-end proof) remain open on the parent ticket.",
   "active_task": "NEX-107 -- establish ai-dev as the autonomous integration branch and reconcile the coordinator documentation and NEXUS skills with branch policy. COMPLETE, MERGED.",
-  "task_statuses": {
-    "NEX-107": "VERIFIED and MERGED to ai-dev at squash 551e62a. CI success on both runs at head cd5b49b (push 46348148577, pull_request 46348153445), read per job and per step: Backend success, Frontend success, zero failed. Local gates on the same tree: ruff format 341 unchanged, ruff check clean, mypy 145 clean, pytest 2082 passed / 0 failed / 0 errors / 4 skipped.",
-    "NEX-101": "VERIFIED at product ff8b6e63. CI PASSED at the product commit itself ff8b6e63 -- runs 46163954848 (push) and 46163960436 (pull_request), both completed/success. Read per job and per step via `gh run view <id> --json jobs`: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped, zero in any other state. This is the strongest anchor available: the verdict is on the product commit, not a later docs-only head. Local gates on the same tree: ruff format 330, ruff check clean, mypy 144 clean, pytest 1901 passed / 0 failed / 0 errors / 4 skipped.",
-    "NEX-100": "VERIFIED at product 9afd120; CI success on both runs at head 8c243c5 (docs-only diff from 9afd120)."
-  },
-  "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
+  "blockers": [
+    "None for NEX-107.",
+    "Issue #7 (Jev/System One) remains blocked: no authoritative vendor contract exists or is reachable."
+  ],
+  "branch": "ai-dev",
+  "ci_status": "PASSED at product head cd5b49b on both events, per job and per step.",
+  "commit": "a440909cfa9290ba9ee3b34b74767e616e7f8419",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -22,7 +15,59 @@
     "Authored tests/architecture/test_branch_policy.py: 26 cases binding the JSON contract to the prose, the skills and the CI workflow.",
     "Merged PR #13 into ai-dev after three THEMIS remediation cycles plus two self-found fixes."
   ],
+  "decisions_this_run": [
+    "Made branch policy data (JSON) and held prose, skills and CI to it, rather than fixing the prose alone. A prose-only fix has no regression barrier and this repo has already re-contradicted itself twice.",
+    "Replaced phrase-enumeration in the contradiction check with a structural sentence rule after review showed enumeration does not converge (three phrasings missed on the first fix, more available).",
+    "Scanned NEXUS skills as policy sources, not just Markdown, because AC2 names the skills and a stale skill outranks correct prose -- it is the instruction the agent follows.",
+    "Did not retarget PR #10 to ai-dev. It is an owner-visible decision about an existing open PR; recorded as follow-up instead of rewritten mid-flight."
+  ],
+  "last_completed": {
+    "ac": "AC5 - review verdict bound to exact SHA, stale after any head change",
+    "branch": "nexus/11-ac5-sha-bound-review",
+    "findings": [
+      "MEDIUM usage errors exit 2, colliding with nexus_coord EXIT_LEASE_HELD - FIXED",
+      "MEDIUM ledger append non-atomic - FIXED (write-then-rename + documented single-writer assumption)"
+    ],
+    "issue": 11,
+    "merge_commit": "a440909cfa9290ba9ee3b34b74767e616e7f8419",
+    "merged_at": "2026-11-30T04:05:15Z",
+    "mutation_battery": "6/6 red, restored byte-identical",
+    "pr": 14,
+    "pr_url": "https://github.com/anotherhale/bluestaq-notes/pull/14",
+    "remediation_cycles": 1,
+    "reviewed_sha": "fdee632e2fdd1d3e78bd5db20605107a1ef65c00",
+    "themis_verdict": "APPROVE_WITH_NOTES",
+    "ticket": "NEX-108",
+    "validation": "ruff format --check 348 files; ruff check clean; mypy 148 files; pytest 2120 passed / 4 skipped"
+  },
+  "next_action": "Recover/reconcile against GitHub truth, then implement AC3 as its own PR targeting ai-dev: an architecture test that asserts every .agents/skills/*/SKILL.md has valid frontmatter and that the THEMIS skill declares no write tools, plus a discoverability check against the skill index the runtime reads.",
+  "next_recommended": "AC3: determine whether THEMIS is OH-discoverable. The session skill list is a session-lifetime snapshot, not evidence: PR #12 merged at 03:09:57Z, after this session began, so its absence from the injected list proves nothing.",
+  "next_task": "Issue #11 AC3: make THEMIS OH-discoverable/invocable and structurally read-only. The skill exists at .agents/skills/themis-independent-pr-review/SKILL.md (PR #12), but nothing proves it is discoverable by the runtime or that it cannot write. That is the next smallest dependency-ready slice, and AC5 (SHA-bound review, stale after head change) depends on it.",
+  "pr_state": "PR #13 MERGED 2026-11-30T03:41:14Z (squash) into ai-dev at 551e62a. Branch nexus/11-ai-dev-integration-target retained, not deleted.",
+  "product_commit": "a440909cfa9290ba9ee3b34b74767e616e7f8419",
+  "product_commit_note": "NEX-108 squash merge of PR #14 into ai-dev",
+  "project_phase": "NEX-108 complete (AC5 SHA-bound review); AC3 discovery under investigation",
+  "push_status": "Pushed. ai-dev remote head 551e62a, confirmed by `git ls-remote --heads origin ai-dev`.",
+  "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
+  "risks": [
+    "PR #10 (feat/r41-delivery-reconciliation-guard) still targets main. It was opened before this policy existed and is now inconsistent with docs/NEXUS/branch-policy.json. Retargeting is follow-up work; it is NOT silently rebased.",
+    "The contradiction rule reads English heuristically. It guards the defect class that existed (a doc naming main as the autonomous target) and is pinned by examples in both directions, but a novel wording outside the verb list could still pass.",
+    "STATE.md and EXECUTION_LOG.md narrate history and legitimately mention main, so they are not scanned by the rule. STATE.md's branch-policy row was corrected by hand; its historical rows still describe main as where past work landed, which is true of those runs."
+  ],
+  "run_id": "NEXUS-110",
+  "run_summary": "Created ai-dev, codified the branch policy as JSON, reconciled four documents and one runtime skill, widened CI to every declared work-branch prefix, and added 26 guard tests. Three THEMIS cycles: REJECT (prohibition never asserted), REJECT (enumeration does not converge), then APPROVE_WITH_NOTES after the structural rewrite, plus two self-found defects (dead duplicate constants; AC2's skills surface uncovered). Merged to ai-dev at 551e62a. main untouched at 48ef6fc.",
+  "schema_version": 1,
+  "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
+  "task_statuses": {
+    "NEX-100": "VERIFIED at product 9afd120; CI success on both runs at head 8c243c5 (docs-only diff from 9afd120).",
+    "NEX-101": "VERIFIED at product ff8b6e63. CI PASSED at the product commit itself ff8b6e63 -- runs 46163954848 (push) and 46163960436 (pull_request), both completed/success. Read per job and per step via `gh run view <id> --json jobs`: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped, zero in any other state. This is the strongest anchor available: the verdict is on the product commit, not a later docs-only head. Local gates on the same tree: ruff format 330, ruff check clean, mypy 144 clean, pytest 1901 passed / 0 failed / 0 errors / 4 skipped.",
+    "NEX-107": "VERIFIED and MERGED to ai-dev at squash 551e62a. CI success on both runs at head cd5b49b (push 46348148577, pull_request 46348153445), read per job and per step: Backend success, Frontend success, zero failed. Local gates on the same tree: ruff format 341 unchanged, ruff check clean, mypy 145 clean, pytest 2082 passed / 0 failed / 0 errors / 4 skipped."
+  },
+  "timestamp": "2026-11-30T04:20:00Z",
+  "tracking_issue": "#11 open -- AC1 (ai-dev exists and is documented as the integration target) and AC2 (NEXUS prompt/skills forbid merging main, no longer contradict policy) are satisfied. Issue stays open: AC3-AC11 are program-level.",
+  "uncommitted_work": "None in product paths. Untracked local scratch files (.openhands/, *.sh, solo-dev-profile*.json, github-*-backups/) are agent-local and not part of any PR.",
   "validation": {
+    "ci": "Head cd5b49b: push run 46348148577 and pull_request run 46348153445, both completed/success, read per job and per step. Backend (ruff, mypy, pytest, migrations) success; Frontend (typecheck, lint, test, build) success.",
     "commands_run_on_working_tree": [
       "ruff format: 341 files left unchanged (bare, repo-wide, as CI runs it)",
       "ruff check: All checks passed",
@@ -31,32 +76,7 @@
       "pytest (new file only): 26 passed",
       "baseline without the new file: 2056 passed / 4 skipped -> +26"
     ],
-    "ci": "Head cd5b49b: push run 46348148577 and pull_request run 46348153445, both completed/success, read per job and per step. Backend (ruff, mypy, pytest, migrations) success; Frontend (typecheck, lint, test, build) success.",
     "load_bearing_probes": "Six mutations, each reverted and byte-verified. (1) every prohibition deleted from NEXUS.md -> forbids test RED. (2) prohibition deleted from AGENTS.md -> forbids test RED. (3) 'NEXUS may merge approved work into main' added -> claims test RED. (4) ai-dev removed from CI push branches -> integration-branch test + 4 prefix cases RED. (5) agent_may_merge_to set to ['ai-dev','main'] -> coherence test RED. (6) skill restores blanket '- Merge a PR.' -> skill test RED. The rule itself is pinned both ways: 11 phrasings it must catch, 5 correct statements it must accept."
   },
-  "uncommitted_work": "None in product paths. Untracked local scratch files (.openhands/, *.sh, solo-dev-profile*.json, github-*-backups/) are agent-local and not part of any PR.",
-  "ci_status": "PASSED at product head cd5b49b on both events, per job and per step.",
-  "pr_state": "PR #13 MERGED 2026-11-30T03:41:14Z (squash) into ai-dev at 551e62a. Branch nexus/11-ai-dev-integration-target retained, not deleted.",
-  "tracking_issue": "#11 open -- AC1 (ai-dev exists and is documented as the integration target) and AC2 (NEXUS prompt/skills forbid merging main, no longer contradict policy) are satisfied. Issue stays open: AC3-AC11 are program-level.",
-  "blockers": [
-    "None for NEX-107.",
-    "Issue #7 (Jev/System One) remains blocked: no authoritative vendor contract exists or is reachable."
-  ],
-  "risks": [
-    "PR #10 (feat/r41-delivery-reconciliation-guard) still targets main. It was opened before this policy existed and is now inconsistent with docs/NEXUS/branch-policy.json. Retargeting is follow-up work; it is NOT silently rebased.",
-    "The contradiction rule reads English heuristically. It guards the defect class that existed (a doc naming main as the autonomous target) and is pinned by examples in both directions, but a novel wording outside the verb list could still pass.",
-    "STATE.md and EXECUTION_LOG.md narrate history and legitimately mention main, so they are not scanned by the rule. STATE.md's branch-policy row was corrected by hand; its historical rows still describe main as where past work landed, which is true of those runs."
-  ],
-  "next_task": "Issue #11 AC3: make THEMIS OH-discoverable/invocable and structurally read-only. The skill exists at .agents/skills/themis-independent-pr-review/SKILL.md (PR #12), but nothing proves it is discoverable by the runtime or that it cannot write. That is the next smallest dependency-ready slice, and AC5 (SHA-bound review, stale after head change) depends on it.",
-  "next_action": "Recover/reconcile against GitHub truth, then implement AC3 as its own PR targeting ai-dev: an architecture test that asserts every .agents/skills/*/SKILL.md has valid frontmatter and that the THEMIS skill declares no write tools, plus a discoverability check against the skill index the runtime reads.",
-  "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
-  "decisions_this_run": [
-    "Made branch policy data (JSON) and held prose, skills and CI to it, rather than fixing the prose alone. A prose-only fix has no regression barrier and this repo has already re-contradicted itself twice.",
-    "Replaced phrase-enumeration in the contradiction check with a structural sentence rule after review showed enumeration does not converge (three phrasings missed on the first fix, more available).",
-    "Scanned NEXUS skills as policy sources, not just Markdown, because AC2 names the skills and a stale skill outranks correct prose -- it is the instruction the agent follows.",
-    "Did not retarget PR #10 to ai-dev. It is an owner-visible decision about an existing open PR; recorded as follow-up instead of rewritten mid-flight."
-  ],
-  "run_summary": "Created ai-dev, codified the branch policy as JSON, reconciled four documents and one runtime skill, widened CI to every declared work-branch prefix, and added 26 guard tests. Three THEMIS cycles: REJECT (prohibition never asserted), REJECT (enumeration does not converge), then APPROVE_WITH_NOTES after the structural rewrite, plus two self-found defects (dead duplicate constants; AC2's skills surface uncovered). Merged to ai-dev at 551e62a. main untouched at 48ef6fc.",
-  "push_status": "Pushed. ai-dev remote head 551e62a, confirmed by `git ls-remote --heads origin ai-dev`.",
   "validation_status": "All local gates green; CI green on both events at the merged head."
 }

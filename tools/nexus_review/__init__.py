@@ -225,6 +225,15 @@ class ReviewLedger:
     Kept deliberately dumb: append and read. It is not a source of truth about
     GitHub -- it is the record of what a reviewer said, which is the one thing
     GitHub does not store in a machine-checkable form.
+
+    **Single-writer assumption.** ``append`` reads the whole array and rewrites
+    it, so two processes that both read before either writes will each write a
+    one-element array and the second erases the first. That is acceptable here
+    because the ledger is written by one agent at a time under the coordination
+    lease (see ADR-013), not by concurrent servers. The write goes through a
+    temp file and ``os.replace`` regardless, so a crash mid-write truncates
+    nothing: a reader sees either the old ledger or the new one, never half of
+    one.
     """
 
     def __init__(self, path: Path) -> None:
@@ -242,9 +251,13 @@ class ReviewLedger:
         reviews = self.load()
         reviews.append(review)
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps([r.to_dict() for r in reviews], indent=2, sort_keys=True) + "\n"
-        )
+        payload = json.dumps([r.to_dict() for r in reviews], indent=2, sort_keys=True) + "\n"
+        # Write-then-rename: a crash leaves the previous ledger intact rather
+        # than a truncated one, which matters because a lost REJECT would let a
+        # surviving APPROVE become the latest record.
+        tmp = self._path.with_name(f".{self._path.name}.tmp")
+        tmp.write_text(payload)
+        tmp.replace(self._path)
 
     def latest_for(self, pr: int) -> Review | None:
         """The most recently recorded review for ``pr``.

@@ -1,0 +1,32 @@
+[
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_review/cli.py:9-20",
+        "recommendation": "",
+        "severity": "MEDIUM",
+        "title": "usage errors exit 2, contradicting the documented exit-code table"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_review/__init__.py:246",
+        "recommendation": "",
+        "severity": "MEDIUM",
+        "title": "ReviewLedger.append is load-then-write with no atomicity and no stated single-writer assumption"
+      }
+    ],
+    "notes": [
+      "Independently re-ran ruff/mypy/pytest and the full mutation battery; all reproduced.",
+      "Verified no __pycache__ or scratch files were committed."
+    ],
+    "pr": 14,
+    "requirements": "",
+    "reviewer": "themis",
+    "sha": "fdee632e2fdd1d3e78bd5db20605107a1ef65c00",
+    "validation": "",
+    "verdict": "APPROVE_WITH_NOTES"
+  }
+]
