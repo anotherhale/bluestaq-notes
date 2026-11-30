@@ -13538,3 +13538,77 @@ pinned to the SHA, not to whatever `HEAD` happens to be.
 
 **Merged** as `cd96a46bbc18c078237885c447fbcc9beffa7894` (squash). Verified present in `ai-dev` by reading the
 files out of the merge commit, not by trusting the PR state.
+
+## NEX-120 (run 2026-11-30) — JEV MCP transport slice merged; admin console merged
+
+Two autonomous slices delivered to `ai-dev` this run. Both are real, wired to
+the backend, and independently reviewed; neither claims its parent issue closed.
+
+### Slice A — JEV/System One MCP decision provider (Issue #7, transport)
+
+The MCP decision provider had a semantics defect: a tool-level `isError: true`
+response (the server executed the tool but it failed) was mapped to
+`AbstentionReason.MALFORMED_OUTPUT`, conflating "the provider errored" with "the
+provider returned nonsense". Fixed to `PROVIDER_ERROR`, and added a positive
+test pinning a *missing* `result` to `MALFORMED_OUTPUT` so the two paths cannot
+silently re-merge. 42 MCP adapter tests pass; full suite green.
+
+**THEMIS** first `record` returned gate **BLOCKED** — correctly, because Issue
+#7's acceptance clause "authoritative live Jev contract verified" is **unmet**:
+no live vendor endpoint exists. The gate was not weakened. Re-recorded **scoped
+to the transport slice** with the live integration recorded as a documented
+blocker; verdict `APPROVE_WITH_NOTES`. Findings: MEDIUM (doc/code `isError`
+mismatch — fixed in `2abf335`), LOW (stateless streamable-HTTP only, no
+`initialize` handshake — documented limitation). Merged as **PR #29**, merge
+commit `0d6003a6df2ee714ea3f252d95f37116e0a9d642`. **Issue #7 stays OPEN**:
+real live integration is still blocked on a vendor contract that does not exist.
+
+### Slice B — Administration console (Issue #2, frontend slice)
+
+The organization backend (`/api/v1/organizations`: orgs, units, teams, members,
+roles, lifecycle; `/ops` audit) was built but had **no admin UI** — the app only
+had the notes list and the whiteboard. Added the console, frontend-only, over the
+existing APIs. No new endpoints, no new authorization rules; the server remains
+the sole authority.
+
+- `admin/AdminConsole.tsx` — org list (server-scoped) + member directory +
+  structure tabs; loading/empty/error states.
+- `admin/AdminMembers.tsx` — capability-gated role editor.
+- `admin/AdminOrgChart.tsx` — read-only units + nested teams.
+- `admin/helpers.ts` — pure `assignableRoles`/`hasCapability`/labels.
+- `api/types.ts` + `api/client.ts` — wire types mirroring `presentation/schemas.py`
+  and five methods; `fakeApiClient` mirrors the backend's role→capability matrix,
+  rank ceiling, last-owner guard, and 403-vs-404 split.
+
+**Authorization is display-only for permissions.** Role editing requires
+`manage_roles` (server-computed capability); the caller's own row and
+deprovisioned members are not editable; offered roles are bounded by the caller's
+rank so an administrator is never shown "Owner". The server independently rejects
+over-rank assignment (`403`) and non-member reads (`404`) — both confirmed live.
+
+**Self-review caught two defects, fixed in `b2e8e5e` before review:**
+1. Stale-response race — switching orgs mid-load let the previous org's members
+   overwrite the new one. Fixed with a ref-guarded latest-request check; the new
+   mid-load test is load-bearing (deleting the guard turns it red).
+2. The "permission error" test called the fake API directly and never touched the
+   UI. Rewritten to spy a `403` rejection and assert the translated banner renders
+   and the optimistic change reverts.
+
+**Validation:** frontend typecheck/lint/146 tests/build pass; 15 live-backend
+end-to-end checks pass (create org 201, non-member 0 orgs + 404, invite 201,
+promote 200, admin cannot mint owner 403, non-member member-list 404); forcing
+`canManageRoles=true` turns all 9 console tests red.
+
+**THEMIS** `APPROVE_WITH_NOTES` at `b2e8e5e32bf96792b773648f181e8a20d1813641`;
+no blocking/critical findings; LOW notes (structure editing / lifecycle / audit
+views out of scope and documented; `userLabel` falls back to short id; Admin tab
+visible to all by design, data scoped server-side). Merged as **PR #31**, merge
+commit `6e83a110542bfd88407d3b7173c53700df90c1a0`. **Issue #2 stays OPEN**: its
+acceptance criteria are program-level; structure editing, membership lifecycle,
+manager assignment, and audit views remain follow-ups.
+
+### State
+
+`ai-dev` head `6e83a110542bfd88407d3b7173c53700df90c1a0`. Backend suite 2564
+passed / 4 skipped; frontend 146 passed. CI on both PRs: all 4 checks green,
+per job. No agent touched `main`.
