@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
@@ -47,6 +48,22 @@ _ACTION_CODES = {
     WatchAction.RECOVER: EXIT_RECOVER,
     WatchAction.ESCALATE: EXIT_ESCALATE,
 }
+
+
+@dataclass(frozen=True)
+class _Observation:
+    """The progress token seen last time, and when it was first seen.
+
+    ``first_seen`` is what lets the watcher measure a stall even when the
+    heartbeat writer omits ``progress_since``. Without it, a documented-shape
+    heartbeat (no ``progress_since``) can only ever be FRESH or EXPIRED: the
+    token's age is unmeasurable, so a run beating the same token forever is never
+    called stalled. The watcher stamps it itself on first sight instead of
+    assuming the writer did.
+    """
+
+    token: str
+    first_seen: datetime
 
 
 class _Parser(argparse.ArgumentParser):
@@ -78,17 +95,40 @@ def _load(path: Path) -> Heartbeat | None:
     return parse_heartbeat(raw)
 
 
-def _previous(path: Path) -> str | None:
-    """The progress token from the last observation, if one was stored.
+def _load_observation(path: Path) -> _Observation | None:
+    """Read the last observation, or ``None`` if there is not a usable one.
 
-    Kept beside the heartbeat as ``<heartbeat>.prev``: the watcher writes it after
-    each assessment, so the next run of the watcher can tell a moving run from a
-    beating-but-stuck one.
+    Written by a previous ``--remember``. A missing or malformed sidecar is not an
+    error: it only means the watcher has no earlier token to compare against, and
+    the run is assessed as a first observation. Guessing a ``first_seen`` here
+    would fabricate a stall window out of nothing.
     """
     if not path.exists():
         return None
-    token = path.read_text().strip()
-    return token or None
+    try:
+        raw = json.loads(path.read_text())
+        token = raw["progress"]
+        first_seen = datetime.fromisoformat(raw["first_seen"])
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        return None
+    if not isinstance(token, str) or not token.strip() or first_seen.tzinfo is None:
+        return None
+    return _Observation(token=token, first_seen=first_seen)
+
+
+def _stamp_progress(beat: Heartbeat, observation: _Observation | None, now: datetime) -> Heartbeat:
+    """Fill ``progress_since`` from the watcher's own record when it is missing.
+
+    The heartbeat writer is not required to stamp the token: a watcher that only
+    trusted the file would be blind to a stall in the documented shape. If the
+    token is unchanged since the last observation, the earlier first-sight time is
+    the truth; if it moved, this beat is the token's first sight.
+    """
+    if beat.progress_since is not None:
+        return beat
+    if observation is not None and observation.token == beat.progress:
+        return replace(beat, progress_since=observation.first_seen)
+    return replace(beat, progress_since=now)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -124,10 +164,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    sidecar = args.heartbeat.with_suffix(".prev")
     try:
         beat = _load(args.heartbeat)
         now = datetime.fromisoformat(args.now) if args.now else datetime.now().astimezone()
-        previous = _previous(args.heartbeat.with_suffix(".prev"))
+        observation = _load_observation(sidecar)
+        previous = observation.token if observation is not None else None
+        if beat is not None:
+            beat = _stamp_progress(beat, observation, now)
         verdict = assess(
             beat,
             now,
@@ -140,7 +184,15 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
 
     if args.remember and beat is not None:
-        args.heartbeat.with_suffix(".prev").write_text(beat.progress + "\n")
+        # Keep the token's original first-sight time while it is unchanged, so the
+        # next run measures the stall from when progress actually stopped.
+        if observation is not None and observation.token == beat.progress:
+            first_seen = observation.first_seen
+        else:
+            first_seen = now
+        sidecar.write_text(
+            json.dumps({"progress": beat.progress, "first_seen": first_seen.isoformat()})
+        )
 
     _emit(
         {

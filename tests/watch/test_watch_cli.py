@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from nexus_watch import Heartbeat
 from nexus_watch.cli import (
     EXIT_CONTINUE,
     EXIT_ERROR,
@@ -157,3 +158,94 @@ class TestRememberRoundTrip:
         code, payload = run(path, "--remember")
         assert code == EXIT_CONTINUE
         assert payload["health"] == "FRESH"
+
+
+class TestDocumentedShapeStillDetectsStalls:
+    """The heartbeat shape the module docstring documents must not be a blind spot.
+
+    The docstring's example omits ``progress_since``. A watchdog that trusted the
+    file alone could then never call a run STALLED -- the only reachable states
+    are FRESH and EXPIRED -- so a run beating the same token forever looks healthy.
+    That is the whole feature silently not working, and every test that set the
+    field by hand would have missed it. These drive the CLI over the exact
+    documented shape.
+    """
+
+    def test_no_progress_since_can_still_reach_stalled(self, tmp_path: Path) -> None:
+        path = tmp_path / "hb.json"
+
+        def documented_shape(beat_at: datetime) -> None:
+            # Exactly the docstring's record: no progress_since. The run is still
+            # beating (fresh beat_at) -- only its token never moves.
+            path.write_text(
+                json.dumps(
+                    {
+                        "holder": "elsewhere-1",
+                        "beat_at": beat_at.isoformat(),
+                        "progress": "PR#30",
+                        "phase": "REVIEW",
+                    }
+                )
+            )
+
+        documented_shape(NOW)
+        code, payload = run(path, "--remember")
+        assert code == EXIT_CONTINUE
+        assert payload["health"] == "FRESH"
+
+        # Much later: the run is still beating on schedule (fresh beat), but its
+        # progress token has not moved. Only the watcher's remembered first-sight
+        # time can show the wedge -- the file has no progress_since to measure.
+        later = NOW + timedelta(seconds=900 * 3 + 1)
+        documented_shape(later)
+        import io
+        from contextlib import redirect_stdout
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = main(["--heartbeat", str(path), "--now", later.isoformat(), "--remember"])
+        payload = json.loads(buf.getvalue())
+        assert code == EXIT_RECOVER
+        assert payload["health"] == "STALLED"
+
+    def test_a_malformed_sidecar_does_not_fabricate_a_stall(self, tmp_path: Path) -> None:
+        # A corrupt ``.prev`` means "no earlier observation", not "stalled since
+        # forever". Reading it as a first observation is the only safe choice.
+        path = write_heartbeat(tmp_path / "hb.json", age=0, progress="p")
+        path.with_suffix(".prev").write_text("not json at all")
+        code, payload = run(path, "--remember")
+        assert code == EXIT_CONTINUE
+        assert payload["health"] == "FRESH"
+
+
+class TestStampProgressContract:
+    """Pin ``_stamp_progress`` directly.
+
+    Today the stall branch's token-equality guard masks a wrong first-sight stamp
+    for a *moved* token, so this could look like dead code. It is not: the stamp is
+    the value the next assessment reasons about, and a refactor that loosens the
+    equality guard would turn a wrong stamp into a fabricated stall. Testing the
+    contract keeps that honest.
+    """
+
+    def test_an_explicit_progress_since_is_kept(self) -> None:
+        from nexus_watch.cli import _stamp_progress
+
+        stamped = NOW - timedelta(seconds=42)
+        beat = Heartbeat(holder="h-1", beat_at=NOW, progress="p", progress_since=stamped)
+        assert _stamp_progress(beat, None, NOW).progress_since == stamped
+
+    def test_an_unchanged_token_keeps_its_first_sight_time(self) -> None:
+        from nexus_watch.cli import _Observation, _stamp_progress
+
+        first_seen = NOW - timedelta(seconds=500)
+        beat = Heartbeat(holder="h-1", beat_at=NOW, progress="same")
+        stamped = _stamp_progress(beat, _Observation("same", first_seen), NOW)
+        assert stamped.progress_since == first_seen
+
+    def test_a_moved_token_is_stamped_now_not_the_old_time(self) -> None:
+        from nexus_watch.cli import _Observation, _stamp_progress
+
+        beat = Heartbeat(holder="h-1", beat_at=NOW, progress="new")
+        stamped = _stamp_progress(beat, _Observation("old", NOW - timedelta(seconds=500)), NOW)
+        assert stamped.progress_since == NOW
