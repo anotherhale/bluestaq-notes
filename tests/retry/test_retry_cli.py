@@ -7,6 +7,7 @@ treat "another run holds this" as "try again" and start duplicate work.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -93,14 +94,22 @@ class TestTheDocumentedInvocation:
     def test_python_m_nexus_retry_works(self, tmp_path: Path) -> None:
         # The skill documents `python -m nexus_retry`. nexus_resume once shipped
         # without a __main__ and this exact invocation failed; pin it.
+        #
+        # `pythonpath` in pytest config does not reach a child process, so the
+        # interpreter is given the tools directory explicitly. Without this the
+        # test passes only where PYTHONPATH happens to be exported -- the very
+        # local/CI divergence that hid the collection break.
         path = _write(
             tmp_path,
             {"failure": {"kind": "TRANSIENT", "fingerprint": "e1"}, "attempt": 1},
         )
+        tools = Path(__file__).resolve().parents[2] / "tools"
+        env = {**os.environ, "PYTHONPATH": str(tools)}
         proc = subprocess.run(
             [sys.executable, "-m", "nexus_retry", "--input", str(path)],
             capture_output=True,
             text=True,
+            env=env,
         )
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout)["decision"] == "RETRY"
