@@ -163,6 +163,32 @@ Avoid:
 
 When shared files must change, assign a single owner or use sequential execution.
 
+### Eligibility is computed, not remembered
+
+Conflict prevention starts before any agent is assigned: a ticket that is
+already done, already claimed by an open PR, blocked, or not checkable must never
+be picked up. Reading the backlog and applying those rules by eye is how a loop
+duplicates work, and the failure is silent.
+
+Ask the mechanism instead:
+
+```bash
+python -m nexus_select --input world.json
+```
+
+where `world.json` is built from `gh issue list` / `gh pr list`. Exit codes are
+the answer a wrapper branches on:
+
+- `0` — a ticket was selected; `ticket` names it.
+- `3` — idle: nothing is eligible. Stop and report, do not invent work.
+- `7` — misdirected: an open PR does not target `ai-dev`. A policy breach to fix
+  before integrating anything.
+- `1` — the input was malformed.
+
+The rejection list is reported too, so a coordinator never re-derives by hand why
+a ticket was skipped. `2` is never returned: it means "lease held" in
+`nexus_coord`.
+
 ## Agent Lifecycle
 
 For each delegated task:
