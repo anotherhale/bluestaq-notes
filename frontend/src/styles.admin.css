@@ -332,3 +332,67 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* -- audit trail ------------------------------------------------------- */
+
+.audit__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  margin-bottom: 12px;
+}
+
+.audit__filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.audit__filter--grow {
+  flex: 1 1 200px;
+}
+
+.audit__filter select,
+.audit__filter input {
+  font: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.audit__result {
+  display: inline-block;
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.audit__result--success {
+  background: var(--notice-bg);
+  color: var(--owner);
+}
+
+.audit__result--denied {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.audit__pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.audit__range {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+

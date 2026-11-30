@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   assignableRoles,
+  AUDIT_ACTION_LABELS,
+  AUDIT_ACTION_ORDER,
+  AUDIT_RESULT_LABELS,
+  describeMetadata,
   hasCapability,
   isDeprovisioned,
   LIFECYCLE_LABELS,
@@ -96,5 +100,30 @@ describe("unit type labels", () => {
     for (const type of UNIT_TYPE_ORDER) {
       expect(UNIT_TYPE_LABELS[type]).toBeTruthy();
     }
+  });
+});
+
+describe("audit helpers", () => {
+  it("labels every audit action in the filter order", () => {
+    // The filter list is derived from the label map, so they must agree.
+    expect(AUDIT_ACTION_ORDER).toEqual(Object.keys(AUDIT_ACTION_LABELS));
+    for (const action of AUDIT_ACTION_ORDER) {
+      expect(AUDIT_ACTION_LABELS[action]).toBeTruthy();
+    }
+  });
+
+  it("labels both audit results", () => {
+    expect(AUDIT_RESULT_LABELS.success).toBe("Success");
+    expect(AUDIT_RESULT_LABELS.denied).toBe("Denied");
+  });
+
+  it("renders metadata as de-snake-cased key/value pairs", () => {
+    expect(describeMetadata({ previous_role: "org_member", new_role: "org_admin" })).toBe(
+      "previous role: org_member, new role: org_admin",
+    );
+  });
+
+  it("renders empty metadata as the empty string", () => {
+    expect(describeMetadata({})).toBe("");
   });
 });

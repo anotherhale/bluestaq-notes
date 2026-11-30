@@ -1,0 +1,298 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import type { NotesApi } from "../api/client";
+import { ApiError } from "../api/errors";
+import type { AuditQuery } from "../api/types";
+import { FAKE_ALICE, FAKE_BOB, FakeApiClient } from "../test/fakeApiClient";
+import { AdminAuditLog } from "./AdminAuditLog";
+
+function labels() {
+  return (userId: string) => {
+    const known: Record<string, string> = {
+      [FAKE_ALICE]: "Alice",
+      [FAKE_BOB]: "Bob",
+    };
+    return known[userId] ?? userId.slice(0, 8);
+  };
+}
+
+function setup(client: FakeApiClient, organizationId: string): ReturnType<typeof render> {
+  return render(
+    <AdminAuditLog api={client} organizationId={organizationId} userLabel={labels()} />,
+  );
+}
+
+/**
+ * The event table, scoped so assertions do not collide with the identical text
+ * in the filter `<select>` options (e.g. "Member invited" appears in both).
+ */
+async function table(): Promise<HTMLElement> {
+  return screen.findByRole("table");
+}
+
+describe("AdminAuditLog", () => {
+  it("renders seeded events with labels, actor names and metadata", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    client.seedAuditEvent({
+      organizationId: org.id,
+      actorUserId: FAKE_ALICE,
+      action: "member.invited",
+      resourceType: "membership",
+      resourceId: "m-1",
+      occurredAt: "2026-11-14T09:00:00Z",
+    });
+    client.seedAuditEvent({
+      organizationId: org.id,
+      actorUserId: FAKE_BOB,
+      action: "member.role_changed",
+      resourceType: "membership",
+      resourceId: "m-2",
+      occurredAt: "2026-11-14T10:00:00Z",
+      metadata: { previous_role: "org_member" },
+    });
+
+    setup(client, org.id);
+
+    const grid = within(await table());
+    expect(grid.getByText("Member invited")).toBeInTheDocument();
+    expect(grid.getByText("Member role changed")).toBeInTheDocument();
+    expect(grid.getByText("Alice")).toBeInTheDocument();
+    expect(grid.getByText("Bob")).toBeInTheDocument();
+    expect(grid.getByText(/previous role: org_member/)).toBeInTheDocument();
+  });
+
+  it("filters by action server-side (the fake applies the query, not the UI)", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "member.invited" });
+    client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "team.created" });
+
+    setup(client, org.id);
+    const grid = within(await table());
+    expect(grid.getByText("Member invited")).toBeInTheDocument();
+    expect(grid.getByText("Team created")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Action"), "team.created");
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole("table")).queryByText("Member invited"),
+      ).not.toBeInTheDocument();
+    });
+    expect(within(screen.getByRole("table")).getByText("Team created")).toBeInTheDocument();
+  });
+
+  it("filters by actor id server-side", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_admin" },
+      ],
+    });
+    client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "member.invited" });
+    client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_BOB, action: "team.created" });
+
+    setup(client, org.id);
+    expect(within(await table()).getByText("Member invited")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Actor user id"), FAKE_BOB);
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole("table")).queryByText("Member invited"),
+      ).not.toBeInTheDocument();
+    });
+    expect(within(screen.getByRole("table")).getByText("Team created")).toBeInTheDocument();
+  });
+
+  it("shows the empty state when the org has no events", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+
+    setup(client, org.id);
+
+    await waitFor(() => {
+      expect(screen.getByText("No audit events")).toBeInTheDocument();
+    });
+  });
+
+  it("shows a permission message on a 403 from the server", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    // org_member has view_organization but NOT view_audit.
+    const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_member" }] });
+
+    setup(client, org.id);
+
+    expect(
+      await screen.findByText(/do not have permission to view the audit trail/i),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a not-found message on a 404 (non-member)", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({ members: [{ userId: FAKE_BOB, role: "org_owner" }] });
+
+    setup(client, org.id);
+
+    expect(await screen.findByText(/could not be found/i)).toBeInTheDocument();
+  });
+
+  it("pages through a trail larger than one page", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    for (let i = 0; i < 60; i += 1) {
+      client.seedAuditEvent({
+        organizationId: org.id,
+        actorUserId: FAKE_ALICE,
+        action: "member.invited",
+        resourceId: `m-${i}`,
+      });
+    }
+
+    setup(client, org.id);
+
+    expect(await screen.findByText(/1–50 of 60/)).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText(/51–60 of 60/)).toBeInTheDocument();
+  });
+
+  it("records an audit event when a real mutation succeeds (transaction invariant)", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+
+    expect((await client.listAuditEvents(org.id)).items).toHaveLength(0);
+
+    await client.createOrgUnit(org.id, {
+      name: "Research",
+      slug: "research",
+      unit_type: "department",
+      parent_id: null,
+    });
+    const after = await client.listAuditEvents(org.id);
+    expect(after.items).toHaveLength(1);
+    expect(after.items[0]?.action).toBe("unit.created");
+    expect(after.items[0]?.actor_user_id).toBe(FAKE_ALICE);
+  });
+
+  it("reports meta.total as the filtered-set size, not the page size", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    for (let i = 0; i < 5; i += 1) {
+      client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "member.invited" });
+    }
+    const page = await client.listAuditEvents(org.id, { limit: 2, offset: 0 });
+    expect(page.items).toHaveLength(2);
+    expect(page.meta.total).toBe(5);
+  });
+
+  it("surfaces a generic message for a non-ApiError failure", async () => {
+    const failing = {
+      listAuditEvents: () => Promise.reject(new Error("boom")),
+    } as unknown as NotesApi;
+    render(<AdminAuditLog api={failing} organizationId="org-x" userLabel={labels()} />);
+    expect(await screen.findByText(/could not load the audit trail/i)).toBeInTheDocument();
+  });
+
+  it("maps a 403 ApiError to the permission message via describe()", async () => {
+    const failing = {
+      listAuditEvents: () =>
+        Promise.reject(new ApiError({ message: "nope", status: 403, code: "forbidden" })),
+    } as unknown as NotesApi;
+    render(<AdminAuditLog api={failing} organizationId="org-x" userLabel={labels()} />);
+    expect(
+      await screen.findByText(/do not have permission to view the audit trail/i),
+    ).toBeInTheDocument();
+  });
+
+  it("does not also render the empty state when an error is shown", async () => {
+    const failing = {
+      listAuditEvents: () => Promise.reject(new Error("boom")),
+    } as unknown as NotesApi;
+    render(<AdminAuditLog api={failing} organizationId="org-x" userLabel={labels()} />);
+    expect(await screen.findByText(/could not load the audit trail/i)).toBeInTheDocument();
+    // The banner is the whole story; "No audit events" would misdescribe a
+    // failure as an empty trail.
+    expect(screen.queryByText("No audit events")).not.toBeInTheDocument();
+  });
+
+  it("ignores a stale response that resolves after a newer filter request", async () => {
+    // Two in-flight requests: the first (empty filter, slow) must not overwrite
+    // the second (team.created filter, fast). Guards the request-token logic.
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "member.invited" });
+    client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "team.created" });
+
+    const resolvers: Array<() => void> = [];
+    const gated: NotesApi = {
+      listAuditEvents: (_org: string, query?: AuditQuery) =>
+        new Promise((resolve) => {
+          resolvers.push(() =>
+            resolve({
+              items: query?.action === "team.created" ? [
+                {
+                  id: "e2",
+                  organization_id: org.id,
+                  actor_user_id: FAKE_ALICE,
+                  action: "team.created",
+                  resource_type: "team",
+                  resource_id: "t-1",
+                  result: "success",
+                  metadata: {},
+                  occurred_at: "2026-11-14T10:00:00Z",
+                },
+              ] : [
+                {
+                  id: "e1",
+                  organization_id: org.id,
+                  actor_user_id: FAKE_ALICE,
+                  action: "member.invited",
+                  resource_type: "membership",
+                  resource_id: "m-1",
+                  result: "success",
+                  metadata: {},
+                  occurred_at: "2026-11-14T09:00:00Z",
+                },
+              ],
+              meta: { total: 1, limit: 50, offset: 0 },
+            }),
+          );
+        }),
+    } as unknown as NotesApi;
+
+    render(<AdminAuditLog api={gated} organizationId={org.id} userLabel={labels()} />);
+    // Initial request (unfiltered) is in flight.
+    await waitFor(() => expect(resolvers).toHaveLength(1));
+
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Action"), "team.created");
+    // Filter change fires a second request.
+    await waitFor(() => expect(resolvers).toHaveLength(2));
+
+    // Resolve the *newer* request first, then the stale one.
+    resolvers[1]?.();
+    resolvers[0]?.();
+
+    // The stale (unfiltered) response must be discarded; the filtered page wins.
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText("Team created")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).queryByText("Member invited")).not.toBeInTheDocument();
+  });
+});

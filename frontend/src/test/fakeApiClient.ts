@@ -16,6 +16,11 @@
 import { ApiError } from "../api/errors";
 import type { NotesApi } from "../api/client";
 import type {
+  AuditAction,
+  AuditEvent,
+  AuditEventList,
+  AuditQuery,
+  AuditResult,
   CurrentUser,
   DemoIdentityList,
   Folder,
@@ -208,6 +213,7 @@ export class FakeApiClient implements NotesApi {
   private memberships: FakeMembership[] = [];
   private units: FakeUnit[] = [];
   private teams: FakeTeam[] = [];
+  private auditEvents: AuditEvent[] = [];
   private selected: string | null = null;
   private demoEnabled: boolean;
 
@@ -822,6 +828,64 @@ export class FakeApiClient implements NotesApi {
     return { org, membership };
   }
 
+  /**
+   * Append one audit event, exactly as a successful mutation would.
+   *
+   * The real backend writes the event inside the mutation's own transaction, so
+   * it exists iff the mutation committed. A fake mutator only calls this on the
+   * success path (after all guards pass), which reproduces that "event iff
+   * committed" invariant closely enough for a UI test.
+   */
+  private recordAudit(
+    organizationId: string,
+    actorUserId: string,
+    action: AuditAction,
+    resourceType: string,
+    resourceId: string,
+    metadata: Record<string, string> = {},
+  ): void {
+    this.auditEvents.push({
+      id: nextId("audit"),
+      organization_id: organizationId,
+      actor_user_id: actorUserId,
+      action,
+      resource_type: resourceType,
+      resource_id: resourceId,
+      result: "success",
+      occurred_at: ISO,
+      correlation_id: null,
+      metadata,
+    });
+  }
+
+  /**
+   * Seed a pre-existing audit event, so a test can render a non-empty trail
+   * without first performing the mutation through the client.
+   */
+  seedAuditEvent(input: {
+    organizationId: string;
+    actorUserId: string;
+    action: AuditAction;
+    resourceType?: string;
+    resourceId?: string;
+    result?: AuditResult;
+    occurredAt?: string;
+    metadata?: Record<string, string>;
+  }): void {
+    this.auditEvents.push({
+      id: nextId("audit"),
+      organization_id: input.organizationId,
+      actor_user_id: input.actorUserId,
+      action: input.action,
+      resource_type: input.resourceType ?? "membership",
+      resource_id: input.resourceId ?? nextId("res"),
+      result: input.result ?? "success",
+      occurred_at: input.occurredAt ?? ISO,
+      correlation_id: null,
+      metadata: input.metadata ?? {},
+    });
+  }
+
   async listMyOrganizations(): Promise<OrganizationList> {
     this.guard();
     const userId = this.currentUserId();
@@ -880,6 +944,7 @@ export class FakeApiClient implements NotesApi {
       updated_at: ISO,
     };
     this.units.push(unit);
+    this.recordAudit(organizationId, actor.user_id, "unit.created", "unit", unit.id);
     return unit;
   }
 
@@ -909,6 +974,7 @@ export class FakeApiClient implements NotesApi {
     unit.parent_id = input.parent_id;
     unit.version += 1;
     unit.updated_at = ISO;
+    this.recordAudit(organizationId, actor.user_id, "unit.moved", "unit", unit.id);
     return unit;
   }
 
@@ -939,6 +1005,7 @@ export class FakeApiClient implements NotesApi {
       updated_at: ISO,
     };
     this.teams.push(team);
+    this.recordAudit(organizationId, actor.user_id, "team.created", "team", team.id);
     return team;
   }
 
@@ -990,11 +1057,12 @@ export class FakeApiClient implements NotesApi {
     }
     target.role = input.role;
     target.updated_at = ISO;
+    this.recordAudit(organizationId, actor.user_id, "member.role_changed", "membership", target.id);
     return { ...target };
   }
 
   async suspendMember(organizationId: string, membershipId: string): Promise<Membership> {
-    const target = this.requireLifecycleTarget(organizationId, membershipId);
+    const { target, actor } = this.requireLifecycleTarget(organizationId, membershipId);
     // Deprovisioning is terminal: a deprovisioned membership cannot be paused.
     if (target.status === "deprovisioned") {
       throw invalidInput("a deprovisioned membership cannot be suspended");
@@ -1003,11 +1071,12 @@ export class FakeApiClient implements NotesApi {
     this.assertNotLastAdmin(organizationId, target);
     target.status = "suspended";
     target.updated_at = ISO;
+    this.recordAudit(organizationId, actor.user_id, "member.suspended", "membership", target.id);
     return { ...target };
   }
 
   async reactivateMember(organizationId: string, membershipId: string): Promise<Membership> {
-    const target = this.requireLifecycleTarget(organizationId, membershipId);
+    const { target, actor } = this.requireLifecycleTarget(organizationId, membershipId);
     // Offboarding is terminal, so this is a rejected state change (422), not a
     // permission failure (403): the caller may well be allowed to manage members.
     if (target.status === "deprovisioned") {
@@ -1015,15 +1084,23 @@ export class FakeApiClient implements NotesApi {
     }
     target.status = "active";
     target.updated_at = ISO;
+    this.recordAudit(organizationId, actor.user_id, "member.reactivated", "membership", target.id);
     return { ...target };
   }
 
   async deprovisionMember(organizationId: string, membershipId: string): Promise<Membership> {
-    const target = this.requireLifecycleTarget(organizationId, membershipId);
+    const { target, actor } = this.requireLifecycleTarget(organizationId, membershipId);
     this.assertNotLastAdmin(organizationId, target);
     target.status = "deprovisioned";
     target.manager_user_id = null;
     target.updated_at = ISO;
+    this.recordAudit(
+      organizationId,
+      actor.user_id,
+      "member.deprovisioned",
+      "membership",
+      target.id,
+    );
     return { ...target };
   }
 
@@ -1032,7 +1109,7 @@ export class FakeApiClient implements NotesApi {
     membershipId: string,
     input: MemberManagerChangeInput,
   ): Promise<Membership> {
-    const target = this.requireLifecycleTarget(organizationId, membershipId);
+    const { target, actor } = this.requireLifecycleTarget(organizationId, membershipId);
     const managerUserId = input.manager_user_id;
     if (managerUserId !== null) {
       // A person cannot be their own manager (domain invariant).
@@ -1051,6 +1128,13 @@ export class FakeApiClient implements NotesApi {
     }
     target.manager_user_id = managerUserId;
     target.updated_at = ISO;
+    this.recordAudit(
+      organizationId,
+      actor.user_id,
+      "member.manager_changed",
+      "membership",
+      target.id,
+    );
     return { ...target };
   }
 
@@ -1082,7 +1166,7 @@ export class FakeApiClient implements NotesApi {
   private requireLifecycleTarget(
     organizationId: string,
     membershipId: string,
-  ): FakeMembership {
+  ): { target: FakeMembership; actor: FakeMembership } {
     this.guard();
     const { membership: actor } = this.requireOrganization(organizationId);
     if (!this.capabilitiesOf(actor.role).includes("manage_memberships")) {
@@ -1092,7 +1176,7 @@ export class FakeApiClient implements NotesApi {
       (m) => m.id === membershipId && m.organization_id === organizationId,
     );
     if (!target) throw notFound();
-    return target;
+    return { target, actor };
   }
 
   /**
@@ -1113,6 +1197,34 @@ export class FakeApiClient implements NotesApi {
     if (activeAdmins.length <= 1) {
       throw invalidInput("cannot remove the last administrator of the organization");
     }
+  }
+
+  async listAuditEvents(organizationId: string, query: AuditQuery = {}): Promise<AuditEventList> {
+    this.guard();
+    const { membership } = this.requireOrganization(organizationId);
+    // A member without `view_audit` is a *known but insufficient* caller: 403,
+    // not 404 (ADR-008). A non-member never reaches here — requireOrganization
+    // already threw 404.
+    if (!this.capabilitiesOf(membership.role).includes("view_audit")) {
+      throw forbidden("you do not have permission to view the audit trail");
+    }
+    // Server-side filtering, newest first, mirroring the repository's contract.
+    let items = this.auditEvents
+      .filter((e) => e.organization_id === organizationId)
+      .filter((e) => (query.action ? e.action === query.action : true))
+      .filter((e) => (query.actor_user_id ? e.actor_user_id === query.actor_user_id : true))
+      .filter((e) => (query.resource_type ? e.resource_type === query.resource_type : true))
+      .filter((e) => (query.result ? e.result === query.result : true))
+      .filter((e) => (query.correlation_id ? e.correlation_id === query.correlation_id : true))
+      .filter((e) => (query.since ? e.occurred_at >= query.since : true))
+      .filter((e) => (query.until ? e.occurred_at < query.until : true));
+    // Newest first; ties broken by insertion order reversed for determinism.
+    items = items.slice().reverse();
+    const total = items.length;
+    const offset = query.offset ?? 0;
+    const limit = query.limit ?? total;
+    const page = items.slice(offset, offset + limit);
+    return { items: page, meta: { total, limit, offset } };
   }
 }
 

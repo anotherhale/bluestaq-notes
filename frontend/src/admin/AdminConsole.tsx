@@ -17,6 +17,7 @@ import { Banner } from "../components/Banner";
 import { EmptyState } from "../components/EmptyState";
 import { AdminOrgChart } from "./AdminOrgChart";
 import { AdminMembers } from "./AdminMembers";
+import { AdminAuditLog } from "./AdminAuditLog";
 import {
   hasCapability,
   organizationStatusLabel,
@@ -32,17 +33,20 @@ interface AdminConsoleProps {
   userLabel: (userId: string) => string;
 }
 
-type Tab = "members" | "structure";
+type Tab = "members" | "structure" | "audit";
 
 /**
  * The administration console.
  *
  * It is the tenant-admin surface the backend was built for: it lists the
  * organizations the caller belongs to, and for a selected organization shows
- * its member directory (with role management) and its structure (units and
- * teams). Every write is gated by the caller's *server-computed* capabilities,
+ * its member directory (with role management), its structure (units and
+ * teams), and — for callers holding `view_audit` — its administrative audit
+ * trail. Every write is gated by the caller's *server-computed* capabilities,
  * and the server remains the sole authority — the console merely avoids
- * offering controls that are guaranteed to be rejected.
+ * offering controls that are guaranteed to be rejected. The audit tab is shown
+ * only when the selected organization grants `view_audit`, because the server
+ * answers a member without it with 403.
  *
  * All reads are scoped server-side to organizations the caller belongs to; the
  * console never filters unauthorized data because it never receives any.
@@ -137,6 +141,9 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
     : false;
   const canManageTeams = selected
     ? hasCapability(selected.caller_capabilities, "manage_teams")
+    : false;
+  const canViewAudit = selected
+    ? hasCapability(selected.caller_capabilities, "view_audit")
     : false;
 
   const onRoleChange = useCallback(
@@ -318,6 +325,17 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   >
                     Structure
                   </button>
+                  {canViewAudit ? (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={tab === "audit"}
+                      className={`admin__tab${tab === "audit" ? " admin__tab--active" : ""}`}
+                      onClick={() => setTab("audit")}
+                    >
+                      Audit log
+                    </button>
+                  ) : null}
                 </div>
               </header>
 
@@ -346,7 +364,7 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   onLifecycleAction={onLifecycleAction}
                   onManagerChange={onManagerChange}
                 />
-              ) : (
+              ) : tab === "structure" ? (
                 <AdminOrgChart
                   units={units}
                   teams={teams}
@@ -355,6 +373,12 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   onCreateUnit={onCreateUnit}
                   onMoveUnit={onMoveUnit}
                   onCreateTeam={onCreateTeam}
+                />
+              ) : (
+                <AdminAuditLog
+                  api={api}
+                  organizationId={selected.id}
+                  userLabel={userLabel}
                 />
               )}
             </>

@@ -505,4 +505,25 @@ describe("AdminConsole", () => {
 
     expect(await screen.findByText("Growth")).toBeInTheDocument();
   });
+
+  it("shows the Audit log tab to a caller holding view_audit", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_auditor" }] });
+    await renderConsole(client);
+
+    // An auditor has view_audit but no management capability.
+    expect(screen.getByRole("tab", { name: "Audit log" })).toBeInTheDocument();
+  });
+
+  it("hides the Audit log tab from a member without view_audit", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_member" }] });
+    await renderConsole(client);
+
+    // An ordinary member can see the organization but not its audit trail; the
+    // console must not present a tab the server would reject with 403.
+    expect(screen.queryByRole("tab", { name: "Audit log" })).not.toBeInTheDocument();
+  });
 });
