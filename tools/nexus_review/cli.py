@@ -18,6 +18,13 @@ Exit code ``4`` is distinct from ``5`` on purpose. "The reviewer approved a
 commit that is no longer the head" and "nobody approved this commit" call for
 different actions from NEXUS: the first is a re-review, the second may be a
 review that never happened.
+
+**argparse's own exit code is not a decision.** ``argparse`` exits ``2`` on any
+argument error, and ``nexus_coord`` uses ``2`` for ``EXIT_LEASE_HELD``. A wrapper
+that maps ``2`` to "lease held" would misread a typo in this tool's arguments as
+a lease conflict, so the parser is overridden to exit ``1`` (``EXIT_ERROR``)
+instead and keep ``2`` unused. A malformed invocation must never look like a
+decision about a review.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 from . import Decision, Finding, Review, ReviewError, ReviewLedger, Verdict, evaluate
 
@@ -44,6 +52,20 @@ _DECISION_EXIT = {
 
 def _emit(payload: dict[str, object]) -> None:
     print(json.dumps(payload, sort_keys=True))
+
+
+class _Parser(argparse.ArgumentParser):
+    """An ArgumentParser whose usage errors exit 1, not argparse's default 2.
+
+    ``2`` means "lease held" in the sibling ``nexus_coord`` CLI. Sharing a shell
+    convention while assigning the same number two meanings is how a typo becomes
+    a false diagnosis, so this tool keeps ``2`` unused.
+    """
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        print(f"{self.prog}: error: {message}", file=sys.stderr)
+        raise SystemExit(EXIT_ERROR)
 
 
 def _live_head(branch: str, remote: str) -> str:
@@ -129,7 +151,7 @@ def _cmd_check(args: argparse.Namespace, ledger: ReviewLedger) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="nexus-review", description=__doc__)
+    parser = _Parser(prog="nexus-review", description=__doc__)
     parser.add_argument(
         "--ledger",
         type=Path,

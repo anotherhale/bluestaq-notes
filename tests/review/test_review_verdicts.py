@@ -352,3 +352,44 @@ def test_module_entry_point_exists() -> None:
     import nexus_review.__main__ as entry
 
     assert callable(entry.main)
+
+
+class TestRemediatedFindings:
+    """Regressions for the two MEDIUM findings THEMIS raised on PR #14."""
+
+    def test_usage_error_does_not_exit_2(self) -> None:
+        # 2 is nexus_coord's EXIT_LEASE_HELD. A shared wrapper mapping 2 to
+        # "lease held" would misread a typo as a lease conflict.
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["check"])  # --branch is required
+        assert exc.value.code == cli.EXIT_ERROR
+        assert exc.value.code != 2
+
+    def test_ledger_write_leaves_no_temp_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "reviews.json"
+        ReviewLedger(path).append(_review(SHA_A, pr=1))
+        leftovers = [p.name for p in tmp_path.iterdir() if p.name != "reviews.json"]
+        assert leftovers == [], f"temp file left behind: {leftovers}"
+
+    def test_a_failed_write_does_not_truncate_the_existing_ledger(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The dangerous direction: a lost REJECT lets a surviving APPROVE become
+        # the ledger's latest record for that PR. Write-then-rename means a crash
+        # leaves the previous ledger readable rather than half-written.
+        path = tmp_path / "reviews.json"
+        ledger = ReviewLedger(path)
+        ledger.append(_review(SHA_A, pr=1))
+
+        real_replace = Path.replace
+
+        def boom(self: Path, target: Path) -> Path:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(Path, "replace", boom)
+        with pytest.raises(OSError):
+            ledger.append(_review(SHA_B, pr=1))
+        monkeypatch.setattr(Path, "replace", real_replace)
+
+        surviving = ledger.load()
+        assert [r.sha for r in surviving] == [SHA_A], "the prior record must survive"

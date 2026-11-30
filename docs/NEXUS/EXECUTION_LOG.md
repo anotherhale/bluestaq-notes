@@ -12920,3 +12920,44 @@ untouched at `48ef6fc`. Branch retained, not deleted.
 Issue #11 AC3: make THEMIS OH-discoverable/invocable and structurally read-only.
 The skill exists; nothing proves the runtime discovers it or that it cannot
 write. AC5 (SHA-bound review, stale after any head change) depends on it.
+
+## Run NEXUS-110 — NEX-108: review verdicts bound to an exact commit (issue #11 AC5)
+
+**Selected because** AC5 was the highest-value remaining item on #11 and the one
+whose absence is a correctness risk rather than a documentation gap: an approval
+reusable across commits is how a reviewed change becomes an unreviewed one.
+
+**Delivered** `tools/nexus_review`: `evaluate(review, current_head)` returns
+APPROVED only on SHA equality — no override, no "same tree" exemption, and
+deliberately no ancestry check, since an ancestor relationship is exactly what a
+stale approval would exploit. An accepting verdict that still carries a
+CRITICAL/HIGH finding is refused, so the verdict word is not a sufficient
+condition. Abbreviated SHAs are rejected at construction (prefix collision). The
+CLI resolves the live head with `git ls-remote`, not `rev-parse origin/<branch>`
+— this clone's fetch refspec maps only `refs/heads/main`, so the local ref can be
+a frozen snapshot that looks plausible.
+
+**Seam guarded** `tests/architecture/test_review_contract.py` fails if the THEMIS
+skill stops naming the mechanism, if the mechanism loses its mypy registration,
+or if the decision module grows a git/network import. This is the control that
+the earlier prose-only arrangement lacked.
+
+**THEMIS** reviewed `fdee632` independently: APPROVE_WITH_NOTES, two MEDIUM
+findings — argparse exit 2 colliding with `nexus_coord`'s `EXIT_LEASE_HELD`, and
+a non-atomic ledger append that could drop a REJECT. Both remediated with
+regression tests (including a crash-mid-write test proving the prior record
+survives). Merged into `ai-dev` at `a440909cfa9290ba9ee3b34b74767e616e7f8419`; `main` untouched at `48ef6fc`.
+
+**Mutation battery** 6 mutations, all red. M1 and M2 survived the first run and
+were real coverage gaps — a REJECT carrying only LOW findings (so the verdict,
+not a finding, is what blocks) and two commits sharing a 12-char prefix.
+
+**Verification trap avoided:** `origin/ai-dev` was stale locally after the merge
+(`ls-tree` returned nothing for the new files). Fetched into `refs/tmp/aidev` and
+compared content: the branch-tip vs merged-`ai-dev` diff is empty, so the squash
+captured everything.
+
+**Note on AC3.** THEMIS is absent from this session's injected skill list, but
+that is *not* evidence of a discovery defect: PR #12 merged at 03:09:57Z, after
+this session began, so the list predates the skill. Recorded rather than acted
+on. A fresh session is the test.
