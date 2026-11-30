@@ -1,0 +1,272 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type { NotesApi } from "../api/client";
+import { ApiError } from "../api/errors";
+import type {
+  Membership,
+  MembershipList,
+  Organization,
+  OrganizationList,
+  OrganizationRole,
+  OrgUnitList,
+  TeamList,
+} from "../api/types";
+import { Banner } from "../components/Banner";
+import { EmptyState } from "../components/EmptyState";
+import { AdminOrgChart } from "./AdminOrgChart";
+import { AdminMembers } from "./AdminMembers";
+import { hasCapability, organizationStatusLabel, ROLE_LABELS } from "./helpers";
+
+interface AdminConsoleProps {
+  api: NotesApi;
+  /** The current user's id, used to resolve member display names. */
+  currentUserId: string | null;
+  /** Resolve a user id to a display name (falls back to a short id). */
+  userLabel: (userId: string) => string;
+}
+
+type Tab = "members" | "structure";
+
+/**
+ * The administration console.
+ *
+ * It is the tenant-admin surface the backend was built for: it lists the
+ * organizations the caller belongs to, and for a selected organization shows
+ * its member directory (with role management) and its structure (units and
+ * teams). Every write is gated by the caller's *server-computed* capabilities,
+ * and the server remains the sole authority — the console merely avoids
+ * offering controls that are guaranteed to be rejected.
+ *
+ * All reads are scoped server-side to organizations the caller belongs to; the
+ * console never filters unauthorized data because it never receives any.
+ */
+export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProps) {
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [loadingOrgs, setLoadingOrgs] = useState(true);
+  const [orgError, setOrgError] = useState<string | null>(null);
+
+  const [tab, setTab] = useState<Tab>("members");
+  const [members, setMembers] = useState<Membership[]>([]);
+  const [units, setUnits] = useState<OrgUnitList["items"]>([]);
+  const [teams, setTeams] = useState<TeamList["items"]>([]);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const loadOrganizations = useCallback(async () => {
+    setLoadingOrgs(true);
+    setOrgError(null);
+    try {
+      const result: OrganizationList = await api.listMyOrganizations();
+      setOrganizations(result.items);
+      setSelectedId((current) => {
+        if (current && result.items.some((org) => org.id === current)) return current;
+        return result.items[0]?.id ?? null;
+      });
+    } catch (error) {
+      setOrgError(describe(error, "Could not load your organizations."));
+    } finally {
+      setLoadingOrgs(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void loadOrganizations();
+  }, [loadOrganizations]);
+
+  const selected = useMemo(
+    () => organizations.find((org) => org.id === selectedId) ?? null,
+    [organizations, selectedId],
+  );
+
+  // Guards against a stale response: switching organizations mid-load must not
+  // let the previous organization's members overwrite the newly selected one.
+  const latestRequestedOrg = useRef<string | null>(null);
+
+  const loadDetail = useCallback(
+    async (organizationId: string) => {
+      latestRequestedOrg.current = organizationId;
+      setLoadingDetail(true);
+      setDetailError(null);
+      // Clear the previous organization's data so it cannot flash while the
+      // new one loads.
+      setMembers([]);
+      setUnits([]);
+      setTeams([]);
+      try {
+        const [memberList, unitList, teamList]: [MembershipList, OrgUnitList, TeamList] =
+          await Promise.all([
+            api.listMembers(organizationId),
+            api.listOrgUnits(organizationId),
+            api.listTeams(organizationId),
+          ]);
+        if (latestRequestedOrg.current !== organizationId) return;
+        setMembers(memberList.items);
+        setUnits(unitList.items);
+        setTeams(teamList.items);
+      } catch (error) {
+        if (latestRequestedOrg.current !== organizationId) return;
+        setDetailError(describe(error, "Could not load this organization's details."));
+      } finally {
+        if (latestRequestedOrg.current === organizationId) setLoadingDetail(false);
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    if (selected) void loadDetail(selected.id);
+  }, [selected, loadDetail]);
+
+  const canManageRoles = selected
+    ? hasCapability(selected.caller_capabilities, "manage_roles")
+    : false;
+
+  const onRoleChange = useCallback(
+    async (membership: Membership, role: OrganizationRole) => {
+      if (!selected) return;
+      setActionError(null);
+      try {
+        const updated = await api.changeMemberRole(selected.id, membership.id, { role });
+        setMembers((current) =>
+          current.map((m) => (m.id === updated.id ? updated : m)),
+        );
+      } catch (error) {
+        setActionError(describe(error, "Could not change that member's role."));
+      }
+    },
+    [api, selected],
+  );
+
+  if (loadingOrgs) {
+    return <p className="admin__loading">Loading organizations…</p>;
+  }
+
+  if (orgError) {
+    return (
+      <div className="admin">
+        <Banner tone="error" onDismiss={() => setOrgError(null)}>
+          {orgError}
+        </Banner>
+        <button type="button" className="button" onClick={() => void loadOrganizations()}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  if (organizations.length === 0) {
+    return (
+      <EmptyState title="No organizations">
+        You are not a member of any organization yet. An organization administrator can invite
+        you.
+      </EmptyState>
+    );
+  }
+
+  return (
+    <div className="admin">
+      <div className="admin__layout">
+        <nav className="admin__orgs" aria-label="Organizations">
+          <h2 className="admin__orgs-title">Organizations</h2>
+          <ul className="admin__org-list">
+            {organizations.map((org) => (
+              <li key={org.id}>
+                <button
+                  type="button"
+                  className={`admin__org${org.id === selectedId ? " admin__org--active" : ""}`}
+                  aria-current={org.id === selectedId}
+                  onClick={() => {
+                    setSelectedId(org.id);
+                    setTab("members");
+                    setActionError(null);
+                  }}
+                >
+                  <span className="admin__org-name">{org.name}</span>
+                  <span className={`admin__status admin__status--${org.status}`}>
+                    {organizationStatusLabel(org.status)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <section className="admin__detail" aria-live="polite">
+          {selected ? (
+            <>
+              <header className="admin__detail-header">
+                <div>
+                  <h2 className="admin__detail-title">{selected.name}</h2>
+                  <p className="admin__detail-sub">
+                    {selected.slug} · Your role: {ROLE_LABELS[selected.caller_role]}
+                  </p>
+                </div>
+                <div className="admin__tabs" role="tablist" aria-label="Administration sections">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === "members"}
+                    className={`admin__tab${tab === "members" ? " admin__tab--active" : ""}`}
+                    onClick={() => setTab("members")}
+                  >
+                    Members
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === "structure"}
+                    className={`admin__tab${tab === "structure" ? " admin__tab--active" : ""}`}
+                    onClick={() => setTab("structure")}
+                  >
+                    Structure
+                  </button>
+                </div>
+              </header>
+
+              {detailError ? (
+                <Banner tone="error" onDismiss={() => setDetailError(null)}>
+                  {detailError}
+                </Banner>
+              ) : null}
+              {actionError ? (
+                <Banner tone="error" onDismiss={() => setActionError(null)}>
+                  {actionError}
+                </Banner>
+              ) : null}
+
+              {loadingDetail ? (
+                <p className="admin__loading">Loading details…</p>
+              ) : tab === "members" ? (
+                <AdminMembers
+                  members={members}
+                  callerRole={selected.caller_role}
+                  currentUserId={currentUserId}
+                  canManageRoles={canManageRoles}
+                  userLabel={userLabel}
+                  onRoleChange={onRoleChange}
+                />
+              ) : (
+                <AdminOrgChart units={units} teams={teams} />
+              )}
+            </>
+          ) : (
+            <EmptyState title="Select an organization">
+              Choose an organization to view its members and structure.
+            </EmptyState>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function describe(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) return "You do not have permission to do that.";
+    if (error.status === 404) return "That organization is no longer available to you.";
+    return error.message;
+  }
+  return fallback;
+}

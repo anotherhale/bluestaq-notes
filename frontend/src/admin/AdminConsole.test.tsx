@@ -1,0 +1,214 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "../api/errors";
+import type { MembershipList } from "../api/types";
+import { FAKE_ALICE, FAKE_BOB, FAKE_CAROL, FakeApiClient } from "../test/fakeApiClient";
+import { AdminConsole } from "./AdminConsole";
+
+function labels() {
+  return (userId: string) => {
+    const known: Record<string, string> = {
+      [FAKE_ALICE]: "Alice",
+      [FAKE_BOB]: "Bob",
+      [FAKE_CAROL]: "Carol",
+    };
+    return known[userId] ?? userId.slice(0, 8);
+  };
+}
+
+async function renderConsole(client: FakeApiClient, currentUserId: string = FAKE_ALICE) {
+  const result = render(
+    <AdminConsole api={client} currentUserId={currentUserId} userLabel={labels()} />,
+  );
+  // Wait for the organization list (or an empty/error state) to settle.
+  await waitFor(() => {
+    expect(screen.queryByText(/Loading organizations/)).not.toBeInTheDocument();
+  });
+  return result;
+}
+
+describe("AdminConsole", () => {
+  it("shows an empty state when the caller belongs to no organization", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    await renderConsole(client);
+    expect(screen.getByText("No organizations")).toBeInTheDocument();
+  });
+
+  it("lists organizations the caller belongs to and selects the first", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ name: "Acme", members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    await renderConsole(client);
+
+    expect(screen.getByRole("heading", { name: "Acme" })).toBeInTheDocument();
+    // The caller's own role is shown from the server-computed caller_role.
+    expect(screen.getByText(/Your role: Owner/)).toBeInTheDocument();
+  });
+
+  it("does not list an organization the caller does not belong to", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ name: "Acme", members: [{ userId: FAKE_BOB, role: "org_owner" }] });
+    await renderConsole(client);
+    expect(screen.getByText("No organizations")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument();
+  });
+
+  it("renders the member directory with roles", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+      ],
+    });
+    await renderConsole(client);
+
+    await waitFor(() => expect(screen.getByText("Bob")).toBeInTheDocument());
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+  });
+
+  it("offers role controls to an administrator and changes a member's role", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+      ],
+    });
+    await renderConsole(client);
+
+    const select = await screen.findByLabelText("Role for Bob");
+    expect(select).toHaveValue("org_member");
+
+    const user = userEvent.setup();
+    await user.selectOptions(select, "org_admin");
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Role for Bob")).toHaveValue("org_admin");
+    });
+  });
+
+  it("shows roles as static text (no selector) to a caller without manage_roles", async () => {
+    const client = new FakeApiClient();
+    // An auditor can view the roster but cannot manage roles.
+    client.selectIdentity(FAKE_CAROL);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_CAROL, role: "org_auditor" },
+      ],
+    });
+    await renderConsole(client, FAKE_CAROL);
+
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
+    expect(screen.queryByLabelText("Role for Alice")).not.toBeInTheDocument();
+    // Alice's role is still visible, just not editable.
+    expect(screen.getByText("Owner")).toBeInTheDocument();
+  });
+
+  it("does not offer a role control for the caller's own row", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+      ],
+    });
+    await renderConsole(client);
+
+    await waitFor(() => expect(screen.getByText("Bob")).toBeInTheDocument());
+    expect(screen.queryByLabelText("Role for Alice")).not.toBeInTheDocument();
+    expect(screen.getByText("You")).toBeInTheDocument();
+  });
+
+  it("switches to the structure view and renders units and teams", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+
+    expect(await screen.findByText("Engineering")).toBeInTheDocument();
+    expect(screen.getByText("Platform")).toBeInTheDocument();
+  });
+
+  it("ignores a stale detail response when the user switches organizations mid-load", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const orgA = client.seedOrganization({
+      name: "Org A",
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+      ],
+    });
+    client.seedOrganization({
+      name: "Org B",
+      members: [{ userId: FAKE_ALICE, role: "org_owner" }],
+    });
+
+    // Hold Org A's member read open so Org B's (immediate) read wins the race,
+    // then release A's stale response.
+    let releaseA: (value: MembershipList) => void = () => {};
+    const realListMembers = client.listMembers.bind(client);
+    const spy = vi.spyOn(client, "listMembers").mockImplementation((organizationId) => {
+      if (organizationId === orgA.id) {
+        return new Promise<MembershipList>((resolve) => {
+          releaseA = resolve;
+        });
+      }
+      return realListMembers(organizationId);
+    });
+
+    render(<AdminConsole api={client} currentUserId={FAKE_ALICE} userLabel={labels()} />);
+
+    const orgBButton = await screen.findByRole("button", { name: /Org B/ });
+    const user = userEvent.setup();
+    await user.click(orgBButton);
+
+    // Org B has only Alice; Bob must never appear from Org A's stale response.
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
+    releaseA(await realListMembers(orgA.id));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(screen.queryByText("Bob")).not.toBeInTheDocument();
+    spy.mockRestore();
+  });
+
+  it("surfaces a permission error from the server in the UI when a write is rejected", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_owner" },
+        { userId: FAKE_BOB, role: "org_member" },
+      ],
+    });
+    // The UI offers the control (Alice has manage_roles), but the server can
+    // still reject the write; the console must show the error, not crash.
+    vi.spyOn(client, "changeMemberRole").mockRejectedValueOnce(
+      new ApiError({ message: "you do not have permission to manage roles", status: 403 }),
+    );
+
+    await renderConsole(client);
+
+    const select = await screen.findByLabelText("Role for Bob");
+    const user = userEvent.setup();
+    await user.selectOptions(select, "org_admin");
+
+    expect(
+      await screen.findByText("You do not have permission to do that."),
+    ).toBeInTheDocument();
+    // The optimistic change did not stick.
+    expect(screen.getByLabelText("Role for Bob")).toHaveValue("org_member");
+  });
+});

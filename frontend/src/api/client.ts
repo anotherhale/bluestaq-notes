@@ -19,15 +19,21 @@ import type {
   Folder,
   FolderInput,
   FolderList,
+  MemberRoleChangeInput,
+  Membership,
+  MembershipList,
   Note,
   NoteCreateInput,
   NoteList,
   NoteListQuery,
   NoteMoveInput,
   NoteUpdateInput,
+  OrganizationList,
+  OrgUnitList,
   Permission,
   PermissionGrantInput,
   PermissionList,
+  TeamList,
   UserList,
 } from "./types";
 
@@ -60,6 +66,24 @@ export interface NotesApi {
   listPermissions(noteId: string): Promise<PermissionList>;
   grantPermission(noteId: string, input: PermissionGrantInput): Promise<Permission>;
   revokePermission(noteId: string, userId: string): Promise<void>;
+
+  // -- Organization administration ----------------------------------------
+  // Reads are scoped to organizations the caller belongs to; writes are
+  // rejected server-side unless the caller holds the required capability.
+  /** Organizations the caller belongs to, each with the caller's own role. */
+  listMyOrganizations(): Promise<OrganizationList>;
+  /** Units (divisions/departments/...) of one organization. */
+  listOrgUnits(organizationId: string): Promise<OrgUnitList>;
+  /** Teams of one organization. */
+  listTeams(organizationId: string): Promise<TeamList>;
+  /** Members of one organization (with role and lifecycle status). */
+  listMembers(organizationId: string): Promise<MembershipList>;
+  /** Change a member's organization role. Requires `manage_roles`. */
+  changeMemberRole(
+    organizationId: string,
+    membershipId: string,
+    input: MemberRoleChangeInput,
+  ): Promise<Membership>;
 }
 
 /** The default backend origin when VITE_API_BASE_URL is not set. */
@@ -304,6 +328,45 @@ export class HttpNotesApi implements NotesApi {
     return this.request<void>(
       "DELETE",
       `/api/v1/notes/${encodeURIComponent(noteId)}/permissions/${encodeURIComponent(userId)}`,
+    );
+  }
+
+  // -- Organization administration ----------------------------------------
+
+  listMyOrganizations(): Promise<OrganizationList> {
+    return this.request<OrganizationList>("GET", "/api/v1/organizations");
+  }
+
+  listOrgUnits(organizationId: string): Promise<OrgUnitList> {
+    return this.request<OrgUnitList>(
+      "GET",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/units`,
+    );
+  }
+
+  listTeams(organizationId: string): Promise<TeamList> {
+    return this.request<TeamList>(
+      "GET",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/teams`,
+    );
+  }
+
+  listMembers(organizationId: string): Promise<MembershipList> {
+    return this.request<MembershipList>(
+      "GET",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/members`,
+    );
+  }
+
+  changeMemberRole(
+    organizationId: string,
+    membershipId: string,
+    input: MemberRoleChangeInput,
+  ): Promise<Membership> {
+    return this.request<Membership>(
+      "PATCH",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(membershipId)}/role`,
+      { body: input },
     );
   }
 }

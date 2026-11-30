@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  assignableRoles,
+  hasCapability,
+  isDeprovisioned,
+  membershipStatusLabel,
+  organizationStatusLabel,
+} from "./helpers";
+
+describe("assignableRoles", () => {
+  it("lets an owner assign every role", () => {
+    expect(assignableRoles("org_owner")).toEqual([
+      "org_owner",
+      "org_admin",
+      "org_security_admin",
+      "org_auditor",
+      "org_member",
+    ]);
+  });
+
+  it("never offers an administrator the owner role", () => {
+    expect(assignableRoles("org_admin")).not.toContain("org_owner");
+    expect(assignableRoles("org_admin")).toContain("org_admin");
+  });
+
+  it("offers a member only the member role", () => {
+    expect(assignableRoles("org_member")).toEqual(["org_member"]);
+  });
+
+  it("is monotonic: a lower role's set is a subset of a higher role's set", () => {
+    const auditor = new Set(assignableRoles("org_auditor"));
+    const admin = new Set(assignableRoles("org_admin"));
+    for (const role of auditor) expect(admin.has(role)).toBe(true);
+  });
+});
+
+describe("hasCapability", () => {
+  it("reports membership in the capability list", () => {
+    expect(hasCapability(["view_organization", "manage_roles"], "manage_roles")).toBe(true);
+    expect(hasCapability(["view_organization"], "manage_roles")).toBe(false);
+  });
+
+  it("is false for an empty capability list", () => {
+    expect(hasCapability([], "view_organization")).toBe(false);
+  });
+});
+
+describe("status labels", () => {
+  it("labels organization statuses", () => {
+    expect(organizationStatusLabel("active")).toBe("Active");
+    expect(organizationStatusLabel("suspended")).toBe("Suspended");
+    expect(organizationStatusLabel("archived")).toBe("Archived");
+  });
+
+  it("labels membership statuses", () => {
+    expect(membershipStatusLabel("active")).toBe("Active");
+    expect(membershipStatusLabel("suspended")).toBe("Suspended");
+    expect(membershipStatusLabel("deprovisioned")).toBe("Deprovisioned");
+  });
+
+  it("treats only deprovisioned as terminal", () => {
+    expect(isDeprovisioned("deprovisioned")).toBe(true);
+    expect(isDeprovisioned("suspended")).toBe(false);
+    expect(isDeprovisioned("active")).toBe(false);
+  });
+});

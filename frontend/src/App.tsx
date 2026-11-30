@@ -6,14 +6,15 @@ import { NoteWorkspace } from "./components/NoteWorkspace";
 import { BoardView } from "./board/BoardView";
 import { useBoards } from "./board/useBoards";
 import { useWorkspace } from "./hooks/useWorkspace";
+import { AdminConsole } from "./admin/AdminConsole";
 
 interface AppProps {
   /** Injectable for tests; defaults to the real HTTP client. */
   api?: NotesApi;
 }
 
-/** The two top-level presentations of the same notes. */
-export type AppView = "list" | "board";
+/** The top-level presentations: the notes list, the board, and the admin console. */
+export type AppView = "list" | "board" | "admin";
 
 /**
  * The application root.
@@ -67,6 +68,15 @@ export function App({ api }: AppProps) {
       <main className="app__main">
         {workspace.loadingIdentities ? (
           <p className="workspace__loading">Connecting to the backend…</p>
+        ) : view === "admin" ? (
+          <AdminConsole
+            api={client}
+            currentUserId={workspace.currentUser?.id ?? null}
+            userLabel={(userId) =>
+              workspace.shareCandidates.find((u) => u.id === userId)?.display_name ??
+              userId.slice(0, 8)
+            }
+          />
         ) : view === "board" ? (
           <BoardView
             boards={boards}

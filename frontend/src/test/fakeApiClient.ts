@@ -21,15 +21,29 @@ import type {
   Folder,
   FolderInput,
   FolderList,
+  MemberRoleChangeInput,
+  Membership,
+  MembershipList,
+  MembershipStatus,
   Note,
   NoteCreateInput,
   NoteList,
   NoteListQuery,
   NoteMoveInput,
   NoteUpdateInput,
+  Organization,
+  OrganizationList,
+  OrganizationRole,
+  OrganizationStatus,
+  OrgCapability,
+  OrgUnitList,
+  OrgUnitType,
   Permission,
   PermissionGrantInput,
   PermissionList,
+  TeamList,
+  TeamStatus,
+  UnitStatus,
   UserList,
 } from "../api/types";
 
@@ -73,6 +87,86 @@ interface FakeStar {
   user_id: string;
 }
 
+interface FakeOrganization {
+  id: string;
+  slug: string;
+  name: string;
+  status: OrganizationStatus;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface FakeMembership {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  role: OrganizationRole;
+  status: MembershipStatus;
+  manager_user_id: string | null;
+  title: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface FakeUnit {
+  id: string;
+  organization_id: string;
+  name: string;
+  slug: string;
+  unit_type: OrgUnitType;
+  parent_id: string | null;
+  status: UnitStatus;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface FakeTeam {
+  id: string;
+  organization_id: string;
+  unit_id: string;
+  name: string;
+  slug: string;
+  parent_team_id: string | null;
+  status: TeamStatus;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * The role -> capability matrix, copied faithfully from
+ * `domain/organization/value_objects.py::ROLE_CAPABILITIES`. The fake computes
+ * the caller's capabilities the same way the server does, so a UI test that
+ * checks capability-gated controls is exercising the real rule, not a guess.
+ */
+const ROLE_CAPABILITIES: Record<OrganizationRole, OrgCapability[]> = {
+  org_owner: [
+    "view_organization",
+    "manage_organization",
+    "manage_units",
+    "manage_teams",
+    "manage_memberships",
+    "manage_roles",
+    "view_audit",
+    "approve_agent_action",
+  ],
+  org_admin: [
+    "view_organization",
+    "manage_organization",
+    "manage_units",
+    "manage_teams",
+    "manage_memberships",
+    "manage_roles",
+    "view_audit",
+    "approve_agent_action",
+  ],
+  org_security_admin: ["view_organization", "view_audit"],
+  org_auditor: ["view_organization", "view_audit"],
+  org_member: ["view_organization"],
+};
+
 export const FAKE_ALICE = "11111111-1111-1111-1111-111111111111";
 export const FAKE_BOB = "22222222-2222-2222-2222-222222222222";
 export const FAKE_CAROL = "33333333-3333-3333-3333-333333333333";
@@ -101,6 +195,10 @@ export class FakeApiClient implements NotesApi {
   private permissions: FakePermission[] = [];
   private folders: FakeFolder[] = [];
   private stars: FakeStar[] = [];
+  private organizations: FakeOrganization[] = [];
+  private memberships: FakeMembership[] = [];
+  private units: FakeUnit[] = [];
+  private teams: FakeTeam[] = [];
   private selected: string | null = null;
   private demoEnabled: boolean;
 
@@ -119,6 +217,69 @@ export class FakeApiClient implements NotesApi {
   }
 
   // -- test helpers -----------------------------------------------------
+
+  /**
+   * Seed an organization with memberships, a unit and a team, as if it already
+   * existed in the backend. Returns the organization so tests can reference it.
+   */
+  seedOrganization(
+    input: {
+      name?: string;
+      slug?: string;
+      status?: OrganizationStatus;
+      members?: { userId: string; role: OrganizationRole; status?: MembershipStatus }[];
+    } = {},
+  ): FakeOrganization {
+    const org: FakeOrganization = {
+      id: nextId("org"),
+      slug: input.slug ?? "acme",
+      name: input.name ?? "Acme Corp",
+      status: input.status ?? "active",
+      version: 1,
+      created_at: ISO,
+      updated_at: ISO,
+    };
+    this.organizations.push(org);
+    for (const member of input.members ?? []) {
+      this.memberships.push({
+        id: nextId("membership"),
+        organization_id: org.id,
+        user_id: member.userId,
+        role: member.role,
+        status: member.status ?? "active",
+        manager_user_id: null,
+        title: null,
+        created_at: ISO,
+        updated_at: ISO,
+      });
+    }
+    const unit: FakeUnit = {
+      id: nextId("unit"),
+      organization_id: org.id,
+      name: "Engineering",
+      slug: "engineering",
+      unit_type: "department",
+      parent_id: null,
+      status: "active",
+      version: 1,
+      created_at: ISO,
+      updated_at: ISO,
+    };
+    this.units.push(unit);
+    this.teams.push({
+      id: nextId("team"),
+      organization_id: org.id,
+      unit_id: unit.id,
+      name: "Platform",
+      slug: "platform",
+      parent_team_id: null,
+      status: "active",
+      version: 1,
+      created_at: ISO,
+      updated_at: ISO,
+    });
+    return org;
+  }
 
   /** Seed a note directly, as if it already existed in the backend. */
   seedNote(ownerId: string, title: string, content = "", folderId: string | null = null): FakeNote {
@@ -601,4 +762,133 @@ export class FakeApiClient implements NotesApi {
     );
     if (this.permissions.length === before) throw notFound();
   }
+
+  // -- organization administration --------------------------------------
+
+  private membership(organizationId: string, userId: string): FakeMembership | null {
+    return (
+      this.memberships.find(
+        (m) => m.organization_id === organizationId && m.user_id === userId,
+      ) ?? null
+    );
+  }
+
+  private capabilitiesOf(role: OrganizationRole): OrgCapability[] {
+    return ROLE_CAPABILITIES[role];
+  }
+
+  /**
+   * The organization view for one caller, with that caller's own role and
+   * capabilities. Exactly what the server returns: no other member's data.
+   */
+  private organizationView(org: FakeOrganization, membership: FakeMembership): Organization {
+    return {
+      ...org,
+      caller_role: membership.role,
+      caller_capabilities: this.capabilitiesOf(membership.role),
+    };
+  }
+
+  /**
+   * Resolve an organization the caller belongs to, or throw 404.
+   *
+   * A non-member gets 404, not 403: the server does not confirm an organization
+   * exists to someone with no membership, and the fake must not leak that
+   * distinction to the UI (it would teach the UI to render the wrong state).
+   */
+  private requireOrganization(organizationId: string): {
+    org: FakeOrganization;
+    membership: FakeMembership;
+  } {
+    const org = this.organizations.find((o) => o.id === organizationId);
+    const membership = this.membership(organizationId, this.currentUserId());
+    if (!org || !membership || membership.status === "deprovisioned") {
+      throw notFound();
+    }
+    return { org, membership };
+  }
+
+  async listMyOrganizations(): Promise<OrganizationList> {
+    this.guard();
+    const userId = this.currentUserId();
+    const items = this.organizations
+      .map((org) => {
+        const membership = this.membership(org.id, userId);
+        return membership && membership.status !== "deprovisioned"
+          ? this.organizationView(org, membership)
+          : null;
+      })
+      .filter((x): x is Organization => x !== null);
+    return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
+  }
+
+  async listOrgUnits(organizationId: string): Promise<OrgUnitList> {
+    this.guard();
+    this.requireOrganization(organizationId);
+    const items = this.units.filter((u) => u.organization_id === organizationId);
+    return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
+  }
+
+  async listTeams(organizationId: string): Promise<TeamList> {
+    this.guard();
+    this.requireOrganization(organizationId);
+    const items = this.teams.filter((t) => t.organization_id === organizationId);
+    return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
+  }
+
+  async listMembers(organizationId: string): Promise<MembershipList> {
+    this.guard();
+    this.requireOrganization(organizationId);
+    const items = this.memberships.filter((m) => m.organization_id === organizationId);
+    return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
+  }
+
+  async changeMemberRole(
+    organizationId: string,
+    membershipId: string,
+    input: MemberRoleChangeInput,
+  ): Promise<Membership> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_roles")) {
+      throw forbidden("you do not have permission to manage roles");
+    }
+    const target = this.memberships.find(
+      (m) => m.id === membershipId && m.organization_id === organizationId,
+    );
+    if (!target) throw notFound();
+    // A member may never assign a role above their own: an org_admin cannot mint
+    // an org_owner. The server enforces this; the fake mirrors it.
+    if (RANK[input.role] > RANK[actor.role]) {
+      throw forbidden("you may not assign a role above your own");
+    }
+    // Demoting the last active administrator would strand the organization.
+    if (!isAdministrative(input.role) && target.role === "org_owner") {
+      const owners = this.memberships.filter(
+        (m) =>
+          m.organization_id === organizationId &&
+          m.role === "org_owner" &&
+          m.status === "active",
+      );
+      if (owners.length <= 1) {
+        throw forbidden("cannot demote the last organization owner");
+      }
+    }
+    target.role = input.role;
+    target.updated_at = ISO;
+    return { ...target };
+  }
+}
+
+/** Administrative role ranking, mirroring `OrganizationRole.rank`. */
+const RANK: Record<OrganizationRole, number> = {
+  org_member: 1,
+  org_auditor: 2,
+  org_security_admin: 3,
+  org_admin: 4,
+  org_owner: 5,
+};
+
+function isAdministrative(role: OrganizationRole): boolean {
+  return role === "org_owner" || role === "org_admin";
 }
