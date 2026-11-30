@@ -52,6 +52,7 @@ def test_an_approved_pr_exits_merge(tmp_path: Path) -> None:
         pull_requests=[{"number": 4, "head_branch": "h", "base_branch": "ai-dev"}],
         reviews=[approve(4)],
         heads={"4": A},
+        ci={"4": "GREEN"},
     )
     assert cli.main(["--input", str(path)]) == cli.EXIT_MERGE
 
@@ -62,6 +63,7 @@ def test_an_unreviewed_pr_exits_review(tmp_path: Path) -> None:
         tickets=[],
         pull_requests=[{"number": 4, "head_branch": "h", "base_branch": "ai-dev"}],
         heads={"4": A},
+        ci={"4": "GREEN"},
     )
     assert cli.main(["--input", str(path)]) == cli.EXIT_REVIEW
 
@@ -84,6 +86,7 @@ def test_an_exhausted_pr_exits_escalate(tmp_path: Path) -> None:
         pull_requests=[{"number": 4, "head_branch": "h", "base_branch": "ai-dev"}],
         reviews=reviews,
         heads={"4": "4" * 40},
+        ci={"4": "GREEN"},
     )
     assert cli.main(["--input", str(path)]) == cli.EXIT_ESCALATE
 
@@ -94,12 +97,50 @@ def test_the_codes_are_distinct_and_avoid_reserved_numbers() -> None:
         cli.EXIT_ERROR,
         cli.EXIT_MERGE,
         cli.EXIT_REVIEW,
+        cli.EXIT_CI_NOT_GREEN,
         cli.EXIT_IDLE,
         cli.EXIT_ESCALATE,
     }
-    assert len(codes) == 6
+    assert len(codes) == 7
     assert 2 not in codes, "2 means lease-held in nexus_coord"
     assert 3 not in codes, "3 means no-task in nexus_coord"
+
+
+def test_a_red_build_exits_eleven(tmp_path: Path) -> None:
+    path = world(
+        tmp_path,
+        tickets=[],
+        pull_requests=[{"number": 4, "head_branch": "h", "base_branch": "ai-dev"}],
+        reviews=[approve(4)],
+        heads={"4": A},
+        ci={"4": "RED"},
+    )
+    assert cli.main(["--input", str(path)]) == cli.EXIT_CI_NOT_GREEN
+
+
+def test_an_unobserved_build_is_not_a_pass(tmp_path: Path) -> None:
+    path = world(
+        tmp_path,
+        tickets=[],
+        pull_requests=[{"number": 4, "head_branch": "h", "base_branch": "ai-dev"}],
+        reviews=[approve(4)],
+        heads={"4": A},
+        ci={"4": "UNKNOWN"},
+    )
+    assert cli.main(["--input", str(path)]) == cli.EXIT_CI_NOT_GREEN
+
+
+def test_an_unrecognised_ci_value_is_refused_not_coerced(tmp_path: Path) -> None:
+    # Coercing a typo'd state could read as green, which is the false pass of #27.
+    path = world(
+        tmp_path,
+        tickets=[],
+        pull_requests=[{"number": 4, "head_branch": "h", "base_branch": "ai-dev"}],
+        reviews=[approve(4)],
+        heads={"4": A},
+        ci={"4": "GREENISH"},
+    )
+    assert cli.main(["--input", str(path)]) == cli.EXIT_ERROR
 
 
 def test_a_null_state_is_refused_not_coerced(tmp_path: Path) -> None:

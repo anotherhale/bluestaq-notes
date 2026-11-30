@@ -54,6 +54,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from nexus_ci import CiState
 from nexus_review import Decision, Review, evaluate, remediation_state
 from nexus_select import PullRequest, Selection, Ticket, select
 
@@ -66,6 +67,10 @@ class Action(StrEnum):
     MERGE = "MERGE"
     #: An open PR has no acceptable current verdict. Review it, or remediate it.
     REVIEW = "REVIEW"
+    #: An open PR's verdict is acceptable but its build is red or unobserved. This is
+    #: not REVIEW: a review already exists and is fine, and re-reviewing cannot make
+    #: a build pass. Fix the build, which moves the head and requires a fresh review.
+    CI_NOT_GREEN = "CI_NOT_GREEN"
     #: Nothing in flight; this ticket is eligible. Start it.
     START = "START"
     #: Nothing to escalate, nothing in flight, nothing eligible.
@@ -89,6 +94,11 @@ class World:
     open_prs: list[PullRequest]
     ledger: list[Review] = field(default_factory=list)
     heads: dict[int, str] = field(default_factory=dict)
+    #: Observed CI per open PR. Required for every open PR, exactly like ``heads``:
+    #: a PR whose build was not observed cannot be judged mergeable, and defaulting
+    #: it to "not green" would plan REVIEW forever on a red build -- re-reviewing a
+    #: build is not how a build is fixed.
+    ci: dict[int, CiState] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for pr in self.open_prs:
@@ -104,6 +114,11 @@ class World:
                 raise CycleError(
                     f"open PR #{pr.number} has no observed head; a PR whose head is "
                     "unknown cannot be judged current or stale"
+                )
+            if pr.number not in self.ci:
+                raise CycleError(
+                    f"open PR #{pr.number} has no observed CI; a PR whose build is "
+                    "unknown cannot be judged mergeable"
                 )
         for number, head in self.heads.items():
             if not isinstance(head, str) or not head.strip():
@@ -148,7 +163,7 @@ def _plan_for_pr(world: World, pr: PullRequest) -> Plan:
     """
     head = world.heads[pr.number]
     review = world.review_for(pr.number)
-    decision, why = evaluate(review, head)
+    decision, why = evaluate(review, head, ci=world.ci[pr.number])
     state = remediation_state(world.ledger, pr.number)
 
     if pr.is_open and not pr.targets_integration_branch:
@@ -183,6 +198,16 @@ def _plan_for_pr(world: World, pr: PullRequest) -> Plan:
             pr=pr.number,
             remediation_cycles=state.cycles,
         )
+    if decision is Decision.CI_NOT_GREEN:
+        # Distinct from REVIEW on purpose. The verdict is fine; the build is not.
+        # Sending this back for another review would loop forever, because a review
+        # does not change a build -- the failure mode of the gate this replaced.
+        return Plan(
+            action=Action.CI_NOT_GREEN,
+            reason=f"PR #{pr.number} has an acceptable review but cannot merge: {why}",
+            pr=pr.number,
+            remediation_cycles=state.cycles,
+        )
     return Plan(
         action=Action.REVIEW,
         reason=f"PR #{pr.number} is open and not mergeable yet: {why}",
@@ -200,7 +225,7 @@ def plan(world: World) -> Plan:
     """
     plans = [_plan_for_pr(world, pr) for pr in world.open_prs]
 
-    for action in (Action.ESCALATE, Action.MERGE, Action.REVIEW):
+    for action in (Action.ESCALATE, Action.MERGE, Action.CI_NOT_GREEN, Action.REVIEW):
         chosen = next((p for p in plans if p.action is action), None)
         if chosen is not None:
             return chosen

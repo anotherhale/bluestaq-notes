@@ -31,6 +31,10 @@ class _Fake:
         self.refs = refs
         self.pr_state = pr_state
         self.base = base
+        # The PR head the rollup describes. ``nexus_merge`` reads the head from
+        # ``ls-remote`` and the CI from ``gh``, so this must agree with the ref the
+        # merge tests set up or the observation is about a different commit.
+        self.head = next(iter(refs.values())) if refs else ""
         # Default to a green rollup so the destination tests below isolate the
         # destination question; CI cases pass their own.
         self.checks = checks if checks is not None else [{"conclusion": "SUCCESS"}]
@@ -43,9 +47,12 @@ class _Fake:
             return subprocess.CompletedProcess(
                 argv, 0, f"{self.refs[branch]}\trefs/heads/{branch}\n", ""
             )
-        if "statusCheckRollup" in argv:
+        if any("statusCheckRollup" in arg for arg in argv):
             return subprocess.CompletedProcess(
-                argv, 0, f'{{"statusCheckRollup": {json.dumps(self.checks)}}}', ""
+                argv,
+                0,
+                f'{{"statusCheckRollup": {json.dumps(self.checks)}, "headRefOid": "{self.head}"}}',
+                "",
             )
         return subprocess.CompletedProcess(
             argv, 0, f'{{"state": "{self.pr_state}", "baseRefName": "{self.base}"}}', ""

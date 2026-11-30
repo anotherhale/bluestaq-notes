@@ -26,6 +26,7 @@ import json
 import sys
 from typing import NoReturn
 
+from nexus_ci import CiState
 from nexus_review import Review, ReviewError
 from nexus_select import PullRequest, Ticket, TicketError
 
@@ -37,11 +38,15 @@ EXIT_MERGE = 4
 EXIT_REVIEW = 5
 EXIT_IDLE = 6
 EXIT_ESCALATE = 7
+#: Same number as ``nexus_review`` and ``nexus_merge`` use for the same problem, so
+#: "11 means fix the build" reads the same whichever tool a coordinator consults.
+EXIT_CI_NOT_GREEN = 11
 
 _ACTION_CODES = {
     Action.START: EXIT_START,
     Action.MERGE: EXIT_MERGE,
     Action.REVIEW: EXIT_REVIEW,
+    Action.CI_NOT_GREEN: EXIT_CI_NOT_GREEN,
     Action.IDLE: EXIT_IDLE,
     Action.ESCALATE: EXIT_ESCALATE,
 }
@@ -152,6 +157,29 @@ def _heads(raw: object) -> dict[int, str]:
     return out
 
 
+def _ci(raw: object) -> dict[int, CiState]:
+    """Parse the observed CI per PR. A value that is not a known state is refused.
+
+    Leniency here would be a silent green: an unrecognised string coerced to
+    "not green" reads as red, and one coerced to green is exactly the false pass
+    this whole gate exists to prevent. Refuse the input instead.
+    """
+    if not isinstance(raw, dict):
+        raise CycleError("'ci' must be an object mapping PR number to a CI state")
+    out: dict[int, CiState] = {}
+    for key, value in raw.items():
+        try:
+            number = int(key)
+        except (TypeError, ValueError) as exc:
+            raise CycleError(f"ci key {key!r} is not a PR number") from exc
+        if not isinstance(value, str) or value.upper() not in CiState.__members__:
+            raise CycleError(
+                f"ci for PR {number} must be one of {sorted(CiState.__members__)}, got {value!r}"
+            )
+        out[number] = CiState(value.upper())
+    return out
+
+
 def _world(raw: object) -> World:
     if not isinstance(raw, dict):
         raise CycleError("input must be a JSON object")
@@ -160,6 +188,7 @@ def _world(raw: object) -> World:
         open_prs=_pull_requests(raw.get("pull_requests", [])),
         ledger=_reviews(raw.get("reviews", [])),
         heads=_heads(raw.get("heads", {})),
+        ci=_ci(raw.get("ci", {})),
     )
 
 

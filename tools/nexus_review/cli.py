@@ -36,6 +36,8 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
+from nexus_ci import CiError, CiObservation, CiState, observe_ci
+
 from . import (
     MAX_REMEDIATION_CYCLES,
     Check,
@@ -59,11 +61,17 @@ EXIT_BLOCKED = 5
 #: the owner. Reusing EXIT_OK here was a real defect -- an automated caller that
 #: reads only the exit code would merge a PR whose payload says "escalate".
 EXIT_EXHAUSTED = 6
+#: The review is acceptable but the build is not. Distinct from EXIT_BLOCKED
+#: because the remedy differs: blocked needs a review, this needs a green build.
+#: Reusing EXIT_BLOCKED would send a coordinator looking for a review that
+#: already exists and is fine.
+EXIT_CI_NOT_GREEN = 11
 
 _DECISION_EXIT = {
     Decision.APPROVED: EXIT_OK,
     Decision.STALE: EXIT_STALE,
     Decision.BLOCKED: EXIT_BLOCKED,
+    Decision.CI_NOT_GREEN: EXIT_CI_NOT_GREEN,
 }
 
 
@@ -180,6 +188,18 @@ def _requirement_from_spec(spec: str) -> Requirement:
     return Requirement(text=spec.strip(), satisfied=False)
 
 
+def _observe_ci(pr: int | None) -> CiObservation:
+    """Observe CI for a PR, or an unobserved reading when there is no PR to ask.
+
+    ``UNKNOWN`` blocks, which is the honest answer for a caller that supplied no
+    PR: no CI was observed, so none has passed. It is not an error -- a sha-only
+    check still works -- but it cannot authorise a merge on its own.
+    """
+    if pr is None:
+        return CiObservation(state=CiState.UNKNOWN, head=None)
+    return observe_ci(pr)
+
+
 def _cmd_check(args: argparse.Namespace, ledger: ReviewLedger) -> int:
     try:
         head = _live_head(args.branch, args.remote)
@@ -192,11 +212,14 @@ def _cmd_check(args: argparse.Namespace, ledger: ReviewLedger) -> int:
         # number. Still sha-bound; still no override.
         matches = [r for r in ledger.load() if r.sha == args.sha]
         review = matches[-1] if matches else None
-    decision, reason = evaluate(review, head)
+    ci = _observe_ci(args.pr)
+    decision, reason = evaluate(review, head, ci=ci.state, ci_head=ci.head)
     payload: dict[str, object] = {
         "decision": decision.value,
         "reason": reason,
         "head": head,
+        "ci": ci.state.value,
+        "ci_head": ci.head,
         "reviewed_sha": review.sha if review else None,
         "verdict": review.verdict.value if review else None,
     }
@@ -272,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "record":
             return _cmd_record(args, ledger)
         return _cmd_check(args, ledger)
-    except ReviewError as exc:
+    except (ReviewError, CiError) as exc:
         _emit({"error": str(exc)})
         return EXIT_ERROR
 

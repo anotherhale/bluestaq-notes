@@ -32,6 +32,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from nexus_ci import CiState
+
 
 class Verdict(StrEnum):
     """The three outcomes THEMIS may return."""
@@ -63,6 +65,11 @@ class Decision(StrEnum):
     STALE = "STALE"
     #: No acceptable verdict exists for this head (never reviewed, or REJECT).
     BLOCKED = "BLOCKED"
+    #: The review is acceptable but the build at this head is not green, or was
+    #: never observed. Distinct from BLOCKED because the remedy differs: BLOCKED
+    #: needs a review, this needs a green build. Collapsing them would send a
+    #: coordinator to look for a review that already exists and is fine.
+    CI_NOT_GREEN = "CI_NOT_GREEN"
 
 
 class ReviewError(ValueError):
@@ -298,12 +305,24 @@ def _is_full_sha(value: str) -> bool:
     return len(value) == 40 and all(c in "0123456789abcdef" for c in value.lower())
 
 
-def evaluate(review: Review | None, current_head: str) -> tuple[Decision, str]:
+def evaluate(
+    review: Review | None,
+    current_head: str,
+    *,
+    ci: CiState = CiState.UNKNOWN,
+    ci_head: str | None = None,
+) -> tuple[Decision, str]:
     """Decide whether ``review`` authorises integration at ``current_head``.
 
     Returns the decision and a one-line reason. The reason is returned rather
     than logged so a caller cannot proceed on the decision while discarding why
     -- the failure this guards against is a green light nobody can explain.
+
+    ``ci`` is the *observed* CI state at ``current_head``. It defaults to
+    ``UNKNOWN``, and ``UNKNOWN`` blocks, so a caller that does not observe CI
+    cannot integrate by omission. That default is the whole point: at ``4a655f2``
+    every check below passed while the backend job was red, because none of them
+    looks at CI. The review was honest and the gate was blind.
     """
     if review is None:
         return Decision.BLOCKED, "no review has been recorded for this PR"
@@ -353,6 +372,25 @@ def evaluate(review: Review | None, current_head: str) -> tuple[Decision, str]:
             Decision.BLOCKED,
             f"verdict is {review.verdict.value} but acceptance criteria are recorded as "
             f"unmet: {texts}",
+        )
+    # Checked last, so a PR that is also unreviewed or has failing local checks is
+    # reported as that rather than as a CI problem. This is the one axis the checks
+    # above cannot see: they describe what a reviewer ran, not what the branch did.
+    if not ci.is_green:
+        return (
+            Decision.CI_NOT_GREEN,
+            f"verdict is {review.verdict.value} at {review.sha[:12]}, but CI there is "
+            f"{ci.value}; an acceptable review does not outvote a build that did not pass",
+        )
+    if ci_head is not None and ci_head != current_head:
+        # Green, but green *somewhere else*. The rollup was read at one commit and
+        # the head resolved at another; a push between the two calls would otherwise
+        # let a passing build of the old commit authorise the new one. The build we
+        # must trust is the one at the head we are about to merge.
+        return (
+            Decision.CI_NOT_GREEN,
+            f"CI is {ci.value} at {ci_head[:12]}, but the head is {current_head[:12]}; "
+            "the passing build describes a different commit, so it is not evidence here",
         )
     return Decision.APPROVED, f"reviewed and approved at {review.sha[:12]}"
 
