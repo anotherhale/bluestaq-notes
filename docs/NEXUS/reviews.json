@@ -883,5 +883,91 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/BACKLOG.md",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "CSV export (audit.export) out of scope; tracked as NEX-127"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/admin/AdminAuditLog.tsx:135",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "error-banner recovery is retry-on-dismiss; acceptable UX"
+      }
+    ],
+    "notes": [
+      "Independently reviewed 548a5a8. Two defects found and fixed in this PR: dismissing the error banner revealed a misleading 'No audit events' empty state (probe asserted AFTER_DISMISS_EMPTY_STATE=true) - dismiss now retries; newest-first ordering was claimed but unasserted - added an order test that fails when the fake's reverse() is removed. Both mutants killed."
+    ],
+    "pr": 40,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-126: admin Audit log tab consumes GET /organizations/{id}/audit-events"
+      },
+      {
+        "satisfied": true,
+        "text": "tab capability-gated on view_audit, matching server role matrix"
+      },
+      {
+        "satisfied": true,
+        "text": "action/result/actor filters and paging are server-side"
+      },
+      {
+        "satisfied": true,
+        "text": "meta.total is filtered-set size, not page length"
+      },
+      {
+        "satisfied": true,
+        "text": "403 vs 404 handled distinctly per ADR-008"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "548a5a8de8eb45b0cc61a1073816b561761eef4e",
+    "validation": [
+      {
+        "command": "npx vitest run (frontend 188 tests)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run build",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/python -m pytest (2657 passed / 4 skipped)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CI Backend run 46508171990",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CI Frontend run 46508171990",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

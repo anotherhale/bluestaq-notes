@@ -13887,3 +13887,80 @@ Squash-merged as `d65657261b71415bcefe1ed99bfc1f540bf71079`. Verified with
 - `AuditResult.DENIED` is modelled but never written -- only successful mutations
   are recorded. Denied-attempt auditing is a named follow-up, not an oversight.
 - No backfill for mutations that predate the table.
+
+
+## NEX-126 (run 2026-11-30) — Admin console: organization audit-trail viewer tab (#2 / M4.3, frontend)
+
+**Status: MERGED — PR #40 squash `aa6a9a7` on `ai-dev`; THEMIS `APPROVE_WITH_NOTES` at `548a5a8`; CI 4/4 green.**
+
+NEX-124 shipped the audit-trail *backend* (`GET /organizations/{id}/audit-events`,
+`VIEW_AUDIT`-gated, server-side filters + paged `meta.total`) but nothing in the
+console consumed it — the trail was readable only by hand (curl). This slice adds
+the missing read surface.
+
+### What shipped
+
+A third `AdminConsole` tab, "Audit log", shown only when the selected organization
+grants `view_audit` (owner / admin / security_admin / auditor — not member). It
+renders `GET /organizations/{id}/audit-events` through a new
+`NotesApi.listAuditEvents(orgId, query)`: action / result / actor-user-id filter
+controls, a newest-first event table (when · action · actor · resource · result),
+and Previous/Next paging. Filtering and paging are **server-side** exactly as the
+endpoint applies them to the caller's authorized set; the component never fetches
+events it did not ask for and never filters client-side. `meta.total` is the
+filtered-set size, so the pager cannot present a page as the whole trail.
+
+The `NotesApi` contract grew `listAuditEvents`, `AuditQuery`, `AuditEventList`,
+`AuditEvent`, `AuditAction` (all 13 dotted actions) and `AuditResult`, checked
+field-for-field and value-for-value against the backend response models.
+
+### Two defects found in independent review (both mutation-proven)
+
+Neither was visible by reading the diff; both were demonstrated, then fixed:
+
+1. **MEDIUM — a failed read rendered as an empty trail.** Dismissing the error
+   banner cleared `error` while leaving `events` empty, so the panel fell through
+   to "No audit events" — telling the user *nothing had happened* about a read
+   that had just failed. A live probe drove the component, clicked dismiss, and
+   asserted the post-dismiss DOM: it returned `AFTER_DISMISS_EMPTY_STATE=true`
+   against the pre-fix commit. Dismiss now re-queries from the current offset, so
+   a transient failure recovers its data and a persistent one shows the banner
+   again. Pinned by a test that counts calls (dismiss must produce a second
+   request) and asserts the empty state stays absent; reverting the fix to
+   `setError(null)` fails it with "expected 1 to be 2".
+
+2. **LOW — newest-first ordering was claimed but unasserted.** The PR and the
+   component docstring both said the trail is newest-first, but no test proved it,
+   and the seed order is oldest-first — so the existing presence-only assertions
+   (`getByText` on each action) pass even if the trail is rendered backwards, which
+   is exactly what a dropped server-side sort would cause, silently. Added an
+   order assertion that reads each data row's action cell; dropping the fake's
+   `items.slice().reverse()` now fails it on the `toEqual`.
+
+### Access control (ADR-008 split, mirrored from the server)
+
+The tab is capability-gated to match the server's 403-vs-404 split: a member
+without `view_audit` is not offered a control guaranteed to be rejected, while the
+component still maps a 403 to a permission message and a 404 to not-found, because
+the server is authoritative. A monotonic request token discards a response that
+resolves after a newer one — the debounced actor filter and rapid filter changes
+can overlap in flight, and the older page must not overwrite the newer.
+
+### Honest limits (LOW, deliberate)
+
+- **CSV export is NOT in this slice.** The spec
+  (`ENTERPRISE_AGENTIC_EXPANSION_SPEC.md:120`, `AUTHORIZATION_ARCHITECTURE.md:189`)
+  gates export on a separate `audit.export` capability *and* requires the export
+  itself to be audited. A client-side CSV dump of the on-screen rows would bypass
+  both. Tracked as **NEX-127** (needs a capability, a self-audited backend export
+  endpoint, and a gated UI control).
+- Issue #2 stays open for that export follow-up.
+
+### Merge
+
+Squash-merged as `aa6a9a7afd5f4dd6650eb57f2eccaec54e0c077d`. Verified with
+`nexus_merge`: `VERIFIED`, `ai-dev` advanced to `aa6a9a7`, `main` unchanged at
+`48ef6fc`, CI 4/4 green at the reviewed SHA `548a5a8`. THEMIS verdict
+`APPROVE_WITH_NOTES` recorded against `548a5a8` via `nexus_review`; the reviewed
+branch head is orphaned by the squash, as expected, and the net diff was confirmed
+present in `aa6a9a7`.
