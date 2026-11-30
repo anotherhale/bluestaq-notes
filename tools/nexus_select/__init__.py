@@ -70,6 +70,10 @@ class Ineligible(StrEnum):
     HAS_OPEN_PR = "HAS_OPEN_PR"
     BLOCKED = "BLOCKED"
     NO_ACCEPTANCE_CRITERIA = "NO_ACCEPTANCE_CRITERIA"
+    #: The checkpoint records this ticket as completed. Distinct from CLOSED
+    #: because the issue is still open -- the PR merged without closing it -- and
+    #: the actionable fact is "this shipped", not "this is closed".
+    ALREADY_COMPLETED = "ALREADY_COMPLETED"
 
 
 class TicketError(ValueError):
@@ -192,14 +196,27 @@ class Selection:
         return None
 
 
-def _ineligibility(ticket: Ticket, open_ticket_numbers: frozenset[int]) -> Rejection | None:
+def _ineligibility(
+    ticket: Ticket,
+    open_ticket_numbers: frozenset[int],
+    done: frozenset[int] = frozenset(),
+) -> Rejection | None:
     """Return the first reason this ticket cannot be selected, or None.
 
     Order is deliberate and stable: a closed ticket that also has a stray open PR
-    should report CLOSED, because "it is done" is the actionable fact.
+    should report CLOSED, because "it is done" is the actionable fact. For the
+    same reason a ticket the checkpoint records as completed reports
+    ALREADY_COMPLETED before HAS_OPEN_PR.
     """
     if not ticket.is_open:
         return Rejection(ticket.number, Ineligible.CLOSED, f"state is {ticket.state}")
+    if ticket.number in done:
+        return Rejection(
+            ticket.number,
+            Ineligible.ALREADY_COMPLETED,
+            "the checkpoint records this ticket as completed; its PR merged but the "
+            "issue was left open",
+        )
     if ticket.number in open_ticket_numbers:
         return Rejection(
             ticket.number,
@@ -222,17 +239,27 @@ def _ineligibility(ticket: Ticket, open_ticket_numbers: frozenset[int]) -> Rejec
     return None
 
 
-def select(candidates: list[Ticket], open_prs: list[PullRequest]) -> Selection:
+def select(
+    candidates: list[Ticket],
+    open_prs: list[PullRequest],
+    done: frozenset[int] = frozenset(),
+) -> Selection:
     """Choose the first eligible ticket, in the order given.
 
     Order is the caller's priority order; this function never re-sorts. A
     selection helper that reorders silently would make the coordinator's stated
     priority a lie, and priority is the one judgement the loop is trusted to make.
+
+    ``done`` is the set of ticket numbers already recorded as completed. A merged
+    PR does not always close its issue -- issue #27 is the worked example: the PR
+    merged and the issue stayed open -- so without this a recovery re-selects work
+    that has already shipped. It defaults to empty so a caller that has no
+    checkpoint is not silently given a different policy.
     """
     linked = frozenset(pr.ticket for pr in open_prs if pr.is_open and pr.ticket is not None)
     rejections: list[Rejection] = []
     for ticket in candidates:
-        rejection = _ineligibility(ticket, linked)
+        rejection = _ineligibility(ticket, linked, done)
         if rejection is None:
             return Selection(chosen=ticket, rejections=tuple(rejections))
         rejections.append(rejection)
