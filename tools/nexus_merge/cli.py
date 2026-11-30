@@ -30,19 +30,29 @@ import subprocess
 import sys
 from typing import NoReturn
 
-from . import INTEGRATION_BRANCH, RELEASE_BRANCH, MergeError, MergeFacts, MergeOutcome, verify
+from . import (
+    INTEGRATION_BRANCH,
+    RELEASE_BRANCH,
+    CiState,
+    MergeError,
+    MergeFacts,
+    MergeOutcome,
+    verify,
+)
 
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_NOT_MERGED = 8
 EXIT_WRONG_BASE = 9
 EXIT_RELEASE_MOVED = 10
+EXIT_CI_NOT_GREEN = 11
 
 _OUTCOME_CODES = {
     MergeOutcome.VERIFIED: EXIT_OK,
     MergeOutcome.NOT_MERGED: EXIT_NOT_MERGED,
     MergeOutcome.WRONG_BASE: EXIT_WRONG_BASE,
     MergeOutcome.RELEASE_MOVED: EXIT_RELEASE_MOVED,
+    MergeOutcome.CI_NOT_GREEN: EXIT_CI_NOT_GREEN,
 }
 
 
@@ -101,6 +111,77 @@ def _pr_facts(pr: int) -> tuple[bool, str]:
     return merged, base
 
 
+def _ci_state(pr: int) -> CiState:
+    """Observe the PR head's CI conclusion from GitHub.
+
+    This is read, never accepted as an argument. A ``--ci-green`` flag would let the
+    caller assert the very thing the gate exists to check -- the same reason this
+    tool reads the refs itself instead of taking them on trust.
+
+    Mapping is deliberately conservative, because the question is "did CI pass at
+    this head", and every answer that is not an unambiguous pass must be non-green:
+
+    - no checks configured -> ``UNKNOWN``. A repository with no CI has not passed
+      CI, and treating silence as success is how the #22/#23 merges happened.
+    - any failing or cancelled check -> ``RED``.
+    - any still pending, or skipped, or neutral -> ``UNKNOWN``. A pending run is not
+      a passing run yet, and a skipped gate is not a satisfied gate.
+    - all concluded successfully -> ``GREEN``.
+    """
+    result = subprocess.run(
+        [
+            "gh",
+            "pr",
+            "view",
+            str(pr),
+            "--json",
+            "statusCheckRollup",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise OSError(f"gh pr view --json statusCheckRollup failed: {result.stderr.strip()}")
+    payload = json.loads(result.stdout)
+    if not isinstance(payload, dict):
+        raise OSError("gh pr view returned an unexpected payload")
+    rollup = payload.get("statusCheckRollup")
+    if rollup is None:
+        return CiState.UNKNOWN
+    if not isinstance(rollup, list):
+        raise OSError("statusCheckRollup was not a list")
+    if not rollup:
+        return CiState.UNKNOWN
+
+    states: list[str] = []
+    for check in rollup:
+        if not isinstance(check, dict):
+            raise OSError("a status check entry was not an object")
+        # A CheckRun in flight has ``status: IN_PROGRESS`` and ``conclusion: null``;
+        # that is a *pending* check, not a malformed one, so it is recorded as
+        # pending rather than raising. Only an entry that says nothing at all is an
+        # error.
+        status = check.get("status")
+        conclusion = check.get("conclusion")
+        state = check.get("state")
+        if isinstance(status, str) and status.upper() != "COMPLETED":
+            states.append("PENDING")
+        elif isinstance(conclusion, str):
+            states.append(conclusion.upper())
+        elif isinstance(state, str):
+            states.append(state.upper())
+        else:
+            raise OSError("a status check entry had neither a conclusion nor a state")
+
+    failing = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+    if any(s in failing for s in states):
+        return CiState.RED
+    if any(s != "SUCCESS" for s in states):
+        # PENDING/EXPECTED/QUEUED/IN_PROGRESS/SKIPPED/NEUTRAL all land here.
+        return CiState.UNKNOWN
+    return CiState.GREEN
+
+
 def _cmd_verify(args: argparse.Namespace) -> int:
     merged, base = _pr_facts(args.pr)
     facts = MergeFacts(
@@ -111,6 +192,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         integration_after=_ref(args.remote, INTEGRATION_BRANCH),
         release_before=args.release_before,
         release_after=_ref(args.remote, RELEASE_BRANCH),
+        ci=_ci_state(args.pr),
     )
     verdict = verify(facts)
     _emit(
@@ -122,6 +204,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             "release_branch": RELEASE_BRANCH,
             "integration_after": facts.integration_after,
             "release_after": facts.release_after,
+            "ci": facts.ci.value,
         }
     )
     return _OUTCOME_CODES[verdict.outcome]

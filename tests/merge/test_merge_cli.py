@@ -6,11 +6,12 @@ A caller branches on the number. ``9`` (wrong base) must never be confused with
 
 from __future__ import annotations
 
+import json
 import subprocess
 
 import pytest
 
-from nexus_merge import cli
+from nexus_merge import CiState, cli
 
 A = "a" * 40
 B = "b" * 40
@@ -21,11 +22,18 @@ class _Fake:
     """Stands in for ``git ls-remote`` and ``gh pr view`` at the process boundary."""
 
     def __init__(
-        self, refs: dict[str, str], pr_state: str = "MERGED", base: str = "ai-dev"
+        self,
+        refs: dict[str, str],
+        pr_state: str = "MERGED",
+        base: str = "ai-dev",
+        checks: list[dict[str, str]] | None = None,
     ) -> None:
         self.refs = refs
         self.pr_state = pr_state
         self.base = base
+        # Default to a green rollup so the destination tests below isolate the
+        # destination question; CI cases pass their own.
+        self.checks = checks if checks is not None else [{"conclusion": "SUCCESS"}]
 
     def __call__(self, argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
         if argv[0] == "git":
@@ -34,6 +42,10 @@ class _Fake:
                 return subprocess.CompletedProcess(argv, 0, "", "")
             return subprocess.CompletedProcess(
                 argv, 0, f"{self.refs[branch]}\trefs/heads/{branch}\n", ""
+            )
+        if "statusCheckRollup" in argv:
+            return subprocess.CompletedProcess(
+                argv, 0, f'{{"statusCheckRollup": {json.dumps(self.checks)}}}', ""
             )
         return subprocess.CompletedProcess(
             argv, 0, f'{{"state": "{self.pr_state}", "baseRefName": "{self.base}"}}', ""
@@ -74,16 +86,18 @@ def test_a_moved_main_exits_release_moved(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_the_codes_are_all_distinct() -> None:
-    # 9 read as 0 would record a breach as a delivery.
-    codes = {
-        cli.EXIT_OK,
-        cli.EXIT_ERROR,
-        cli.EXIT_NOT_MERGED,
-        cli.EXIT_WRONG_BASE,
-        cli.EXIT_RELEASE_MOVED,
-    }
-    assert len(codes) == 5
-    assert 2 not in codes
+    # 9 read as 0 would record a breach as a delivery, and 11 read as 0 would
+    # record a red build as a pass. Derive the set from the outcome enum so a new
+    # outcome cannot be added without its code being checked here -- the previous
+    # hand-listed version silently omitted CI_NOT_GREEN.
+    from nexus_merge import MergeOutcome
+
+    codes = {cli._OUTCOME_CODES[outcome] for outcome in MergeOutcome}
+    assert len(codes) == len(MergeOutcome)
+    assert cli.EXIT_OK in codes
+    # EXIT_ERROR and EXIT_OK are not outcome codes, but must not collide either.
+    assert cli.EXIT_ERROR not in codes
+    assert 2 not in codes | {cli.EXIT_ERROR}
 
 
 def test_a_missing_branch_is_an_error_not_a_silent_success(
@@ -133,3 +147,70 @@ def test_module_entry_point_exists() -> None:
     from nexus_merge import __main__ as entry
 
     assert entry.main is cli.main
+
+
+def test_a_red_build_exits_ci_not_green(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _Fake({"ai-dev": B, "main": M}, checks=[{"conclusion": "FAILURE"}])
+    assert run(monkeypatch, fake) == cli.EXIT_CI_NOT_GREEN
+
+
+def test_a_pending_build_is_not_green(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A run still in progress has not passed. Treating it as green is how a merge
+    # lands on a build that later fails.
+    fake = _Fake({"ai-dev": B, "main": M}, checks=[{"status": "IN_PROGRESS", "conclusion": None}])
+    assert run(monkeypatch, fake) == cli.EXIT_CI_NOT_GREEN
+
+
+def test_a_skipped_check_is_not_green(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _Fake({"ai-dev": B, "main": M}, checks=[{"conclusion": "SKIPPED"}])
+    assert run(monkeypatch, fake) == cli.EXIT_CI_NOT_GREEN
+
+
+def test_no_configured_checks_is_not_green(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _Fake({"ai-dev": B, "main": M}, checks=[])
+    assert run(monkeypatch, fake) == cli.EXIT_CI_NOT_GREEN
+
+
+def test_all_successful_checks_are_green(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _Fake(
+        {"ai-dev": B, "main": M},
+        checks=[{"conclusion": "SUCCESS"}, {"state": "SUCCESS"}],
+    )
+    assert run(monkeypatch, fake) == cli.EXIT_OK
+
+
+def test_the_report_includes_the_observed_ci(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, _Fake({"ai-dev": B, "main": M}))
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ci"] == CiState.GREEN.value
+
+
+class TestCiObservation:
+    """``_ci_state`` maps GitHub's rollup to a decision without guessing."""
+
+    def test_a_failure_anywhere_is_red(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fake = _Fake({"x": A}, checks=[{"conclusion": "SUCCESS"}, {"conclusion": "FAILURE"}])
+        monkeypatch.setattr(subprocess, "run", fake)
+        assert cli._ci_state(1) is CiState.RED
+
+    def test_a_cancelled_check_is_red_not_unknown(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fake = _Fake({"x": A}, checks=[{"conclusion": "CANCELLED"}])
+        monkeypatch.setattr(subprocess, "run", fake)
+        assert cli._ci_state(1) is CiState.RED
+
+    def test_a_missing_rollup_is_unknown(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def _fake(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(argv, 0, "{}", "")
+
+        monkeypatch.setattr(subprocess, "run", _fake)
+        assert cli._ci_state(1) is CiState.UNKNOWN
+
+    def test_a_malformed_entry_is_an_error_not_a_guess(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake = _Fake({"x": A}, checks=[{"something_else": "SUCCESS"}])
+        monkeypatch.setattr(subprocess, "run", fake)
+        with pytest.raises(OSError, match="neither a conclusion nor a state"):
+            cli._ci_state(1)
