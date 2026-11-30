@@ -410,4 +410,99 @@ describe("AdminConsole", () => {
     // The row is unchanged: Bob still has no manager.
     expect(screen.getByLabelText("Manager for Bob")).toHaveValue("");
   });
+
+  it("creates a unit through the structure view (real fake, capability-gated)", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await user.click(await screen.findByRole("button", { name: "New unit" }));
+
+    await user.type(screen.getByLabelText("Unit name"), "Operations");
+    // The slug is derived from the name, matching the server's rule.
+    expect(screen.getByLabelText("Unit slug")).toHaveValue("operations");
+    await user.click(screen.getByRole("button", { name: "Create unit" }));
+
+    expect(await screen.findByRole("heading", { name: /Operations/ })).toBeInTheDocument();
+  });
+
+  it("hides structure editing from a caller without manage_units", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_member" }] });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await screen.findByText("Engineering");
+
+    expect(screen.queryByRole("button", { name: "New unit" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Parent of Engineering")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Team name")).not.toBeInTheDocument();
+  });
+
+  it("excludes a unit's own descendants from its re-parent options (no cycle offered)", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await screen.findByText("Engineering");
+
+    // Add a child unit under Engineering, then re-open the structure view.
+    await user.click(screen.getByRole("button", { name: "New unit" }));
+    await user.type(screen.getByLabelText("Unit name"), "Child");
+    await user.selectOptions(screen.getByLabelText("Unit parent"), "Engineering");
+    await user.click(screen.getByRole("button", { name: "Create unit" }));
+    await screen.findByText("Child");
+
+    // The parent selector for Engineering must not offer Engineering or its child.
+    const parentSelect = screen.getByLabelText("Parent of Engineering");
+    expect(within(parentSelect).queryByRole("option", { name: "Engineering" })).toBeNull();
+    expect(within(parentSelect).queryByRole("option", { name: "Child" })).toBeNull();
+  });
+
+  it("keeps the create form open and preserves input when the server rejects it", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    // The seed already contains a unit with slug "engineering"; reusing it must
+    // be rejected by the fake exactly as the server would (422), and the form
+    // must not close or discard what the user typed.
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await user.click(await screen.findByRole("button", { name: "New unit" }));
+
+    await user.type(screen.getByLabelText("Unit name"), "Engineering");
+    await user.click(screen.getByRole("button", { name: "Create unit" }));
+
+    expect(
+      await screen.findByText("a unit with this slug already exists in the organization"),
+    ).toBeInTheDocument();
+    // Form still open with the typed name intact.
+    expect(screen.getByLabelText("Unit name")).toHaveValue("Engineering");
+  });
+
+  it("creates a team inside a unit (real fake, manage_teams)", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await screen.findByText("Engineering");
+
+    await user.type(screen.getByLabelText("Team name"), "Growth");
+    await user.click(screen.getByRole("button", { name: "Add team" }));
+
+    expect(await screen.findByText("Growth")).toBeInTheDocument();
+  });
 });

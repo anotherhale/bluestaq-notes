@@ -8,6 +8,8 @@ import {
   lifecycleActions,
   membershipStatusLabel,
   organizationStatusLabel,
+  UNIT_TYPE_LABELS,
+  UNIT_TYPE_ORDER,
 } from "./helpers";
 
 describe("assignableRoles", () => {
@@ -85,5 +87,14 @@ describe("lifecycleActions", () => {
     expect(LIFECYCLE_LABELS.suspend).toBe("Suspend");
     expect(LIFECYCLE_LABELS.reactivate).toBe("Reactivate");
     expect(LIFECYCLE_LABELS.deprovision).toBe("Deprovision");
+  });
+});
+
+describe("unit type labels", () => {
+  it("labels every unit type and keeps a stable order", () => {
+    expect(UNIT_TYPE_ORDER).toEqual(["division", "department", "branch", "program"]);
+    for (const type of UNIT_TYPE_ORDER) {
+      expect(UNIT_TYPE_LABELS[type]).toBeTruthy();
+    }
   });
 });
