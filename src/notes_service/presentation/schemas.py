@@ -59,6 +59,11 @@ from notes_service.domain.notes.value_objects import (
     MAX_TITLE_LENGTH,
     PermissionLevel,
 )
+from notes_service.domain.organization.audit import (
+    AuditAction,
+    AuditResult,
+    OrganizationAuditEvent,
+)
 from notes_service.domain.organization.entities import (
     OrganizationMembership,
     OrganizationUnit,
@@ -505,6 +510,46 @@ class MembershipResponse(ResponseModel):
 
 class MembershipListResponse(BaseModel):
     items: list[MembershipResponse]
+    meta: PageMeta
+
+
+class AuditEventResponse(ResponseModel):
+    """One administrative audit event, as returned by the audit viewer.
+
+    ``metadata`` is exposed under that name (the domain object calls it
+    ``metadata`` too); it is an action-specific map of strings and never holds
+    note content or credentials.
+    """
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    actor_user_id: uuid.UUID
+    action: AuditAction
+    resource_type: str
+    resource_id: str
+    result: AuditResult
+    occurred_at: datetime
+    correlation_id: str | None
+    metadata: dict[str, str]
+
+    @classmethod
+    def from_domain(cls, event: OrganizationAuditEvent) -> AuditEventResponse:
+        return cls(
+            id=event.id,
+            organization_id=uuid.UUID(str(event.organization_id)),
+            actor_user_id=uuid.UUID(str(event.actor_user_id)),
+            action=event.action,
+            resource_type=event.resource_type,
+            resource_id=event.resource_id,
+            result=event.result,
+            occurred_at=event.occurred_at,
+            correlation_id=event.correlation_id,
+            metadata=event.metadata,
+        )
+
+
+class AuditEventListResponse(BaseModel):
+    items: list[AuditEventResponse]
     meta: PageMeta
 
 

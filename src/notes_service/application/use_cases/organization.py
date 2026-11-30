@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from notes_service.application.errors import AccessDenied, InvalidInput, ResourceNotFound
+from notes_service.application.ports.organization_audit import AuditQuery
 from notes_service.application.ports.organization_authorization import (
     OrganizationAuthorizationProvider,
 )
@@ -31,6 +32,7 @@ from notes_service.application.use_cases.base import UseCase
 from notes_service.application.use_cases.tenant_access import actionable_organization_ids
 from notes_service.domain.identity.principal import Principal
 from notes_service.domain.identity.value_objects import UserId
+from notes_service.domain.organization.audit import AuditAction, OrganizationAuditEvent
 from notes_service.domain.organization.entities import (
     Organization,
     OrganizationMembership,
@@ -142,6 +144,39 @@ class OrganizationUseCase(UseCase):
         ):
             raise InvalidInput("cannot remove the last administrator of the organization")
 
+    def _record(
+        self,
+        uow: UnitOfWork,
+        *,
+        organization_id: OrganizationId,
+        principal: Principal,
+        action: AuditAction,
+        resource_type: str,
+        resource_id: object,
+        correlation_id: str | None = None,
+        metadata: dict[str, str] | None = None,
+    ) -> None:
+        """Append an audit event inside the mutation's own transaction.
+
+        Called *before* ``commit`` at every admin mutation, so the event and the
+        change it describes share one transaction: neither can land without the
+        other. ``occurred_at`` comes from the injected clock rather than
+        ``datetime.now`` so a test can pin it, matching how the rest of the use
+        cases treat time.
+        """
+        uow.organization_audit.add(
+            OrganizationAuditEvent.create(
+                organization_id=organization_id,
+                actor_user_id=principal.user_id,
+                action=action,
+                resource_type=resource_type,
+                resource_id=str(resource_id),
+                occurred_at=self._clock.now(),
+                correlation_id=correlation_id,
+                metadata=metadata,
+            )
+        )
+
 
 # -- read models -----------------------------------------------------------
 
@@ -173,6 +208,7 @@ class CreateOrganization(OrganizationUseCase):
         name: str,
         slug: str,
         title: str | None = None,
+        correlation_id: str | None = None,
     ) -> OrganizationView:
         with self._uow_factory() as uow:
             parsed_slug = Slug(slug)
@@ -187,6 +223,18 @@ class CreateOrganization(OrganizationUseCase):
                 title=title,
             )
             uow.organization_memberships.add(membership)
+            # The creator is the actor of their own bootstrap; there is no prior
+            # membership to resolve, so the event is written directly here.
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.ORGANIZATION_CREATED,
+                resource_type="organization",
+                resource_id=organization.id,
+                correlation_id=correlation_id,
+                metadata={"slug": str(organization.slug)},
+            )
             uow.commit()
             return OrganizationView(
                 organization=organization,
@@ -260,6 +308,7 @@ class UpdateOrganization(OrganizationUseCase):
         name: str | None = None,
         status: str | None = None,
         expected_version: int | None = None,
+        correlation_id: str | None = None,
     ) -> OrganizationView:
         with self._uow_factory() as uow:
             organization, membership = self._load_organization(
@@ -270,11 +319,24 @@ class UpdateOrganization(OrganizationUseCase):
                 membership=membership,
                 permission=OrgPermission.MANAGE_ORGANIZATION,
             )
+            changes: dict[str, str] = {}
             if name is not None:
+                changes["name"] = name
                 organization.rename(name=name)
             if status is not None:
+                changes["status"] = status
                 organization.change_status(status=OrganizationStatus(status))
             uow.organizations.save(organization, expected_version=expected_version)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.ORGANIZATION_UPDATED,
+                resource_type="organization",
+                resource_id=organization.id,
+                correlation_id=correlation_id,
+                metadata=changes,
+            )
             uow.commit()
             return OrganizationView(
                 organization=organization,
@@ -298,6 +360,7 @@ class CreateOrganizationUnit(OrganizationUseCase):
         slug: str,
         unit_type: OrgUnitType = OrgUnitType.DEPARTMENT,
         parent_id: OrganizationUnitId | None = None,
+        correlation_id: str | None = None,
     ) -> OrganizationUnit:
         with self._uow_factory() as uow:
             organization, membership = self._load_organization(
@@ -330,6 +393,16 @@ class CreateOrganizationUnit(OrganizationUseCase):
             if uow.organization_units.slug_exists(organization.id, unit.slug):
                 raise InvalidInput("a unit with this slug already exists in the organization")
             uow.organization_units.add(unit)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.UNIT_CREATED,
+                resource_type="unit",
+                resource_id=unit.id,
+                correlation_id=correlation_id,
+                metadata={"slug": str(unit.slug), "unit_type": unit.unit_type.value},
+            )
             uow.commit()
             return unit
 
@@ -362,6 +435,7 @@ class MoveOrganizationUnit(OrganizationUseCase):
         organization_id: OrganizationId,
         unit_id: OrganizationUnitId,
         parent_id: OrganizationUnitId | None,
+        correlation_id: str | None = None,
     ) -> OrganizationUnit:
         with self._uow_factory() as uow:
             organization, membership = self._load_organization(
@@ -384,6 +458,16 @@ class MoveOrganizationUnit(OrganizationUseCase):
                 parent_path.append(parent_id)
             unit.move_to(parent_id=parent_id, parent_path=parent_path)
             uow.organization_units.save(unit)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.UNIT_MOVED,
+                resource_type="unit",
+                resource_id=unit.id,
+                correlation_id=correlation_id,
+                metadata={"parent_id": str(parent_id) if parent_id else ""},
+            )
             uow.commit()
             return unit
 
@@ -403,6 +487,7 @@ class CreateTeam(OrganizationUseCase):
         name: str,
         slug: str,
         parent_team_id: TeamId | None = None,
+        correlation_id: str | None = None,
     ) -> Team:
         with self._uow_factory() as uow:
             organization, membership = self._load_organization(
@@ -433,6 +518,16 @@ class CreateTeam(OrganizationUseCase):
                 path.append(parent_team_id)
                 team.set_parent(parent_team_id=parent_team_id, parent_path=path[:-1])
             uow.teams.add(team)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.TEAM_CREATED,
+                resource_type="team",
+                resource_id=team.id,
+                correlation_id=correlation_id,
+                metadata={"slug": str(team.slug), "unit_id": str(unit.id)},
+            )
             uow.commit()
             return team
 
@@ -484,6 +579,7 @@ class InviteOrganizationMember(OrganizationUseCase):
         role: OrganizationRole = OrganizationRole.ORG_MEMBER,
         manager_user_id: UserId | None = None,
         title: str | None = None,
+        correlation_id: str | None = None,
     ) -> OrganizationMembership:
         with self._uow_factory() as uow:
             organization, membership = self._load_organization(
@@ -511,6 +607,16 @@ class InviteOrganizationMember(OrganizationUseCase):
                 title=title,
             )
             uow.organization_memberships.add(new_membership)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.MEMBER_INVITED,
+                resource_type="membership",
+                resource_id=new_membership.id,
+                correlation_id=correlation_id,
+                metadata={"user_id": str(user_id), "role": role.value},
+            )
             uow.commit()
             return new_membership
 
@@ -578,6 +684,7 @@ class ChangeMemberRole(OrganizationUseCase):
         organization_id: OrganizationId,
         membership_id: OrganizationMembershipId,
         role: OrganizationRole,
+        correlation_id: str | None = None,
     ) -> OrganizationMembership:
         with self._uow_factory() as uow:
             organization, actor_membership = self._load_organization(
@@ -592,11 +699,26 @@ class ChangeMemberRole(OrganizationUseCase):
             if target is None or str(target.organization_id) != str(organization.id):
                 raise ResourceNotFound("membership not found")
             InviteOrganizationMember._assert_may_assign_role(actor=actor, role=role)
+            previous_role = target.role
             # Demoting the final active admin would strand the organization.
             if not role.is_administrative:
                 self._assert_not_last_admin(uow, organization.id, target)
             target.change_role(role=role)
             uow.organization_memberships.save(target)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.MEMBER_ROLE_CHANGED,
+                resource_type="membership",
+                resource_id=target.id,
+                correlation_id=correlation_id,
+                metadata={
+                    "user_id": str(target.user_id),
+                    "from_role": previous_role.value,
+                    "to_role": role.value,
+                },
+            )
             uow.commit()
             return target
 
@@ -618,6 +740,7 @@ class SetMemberManager(OrganizationUseCase):
         organization_id: OrganizationId,
         membership_id: OrganizationMembershipId,
         manager_user_id: UserId | None,
+        correlation_id: str | None = None,
     ) -> OrganizationMembership:
         with self._uow_factory() as uow:
             organization, actor_membership = self._load_organization(
@@ -645,6 +768,19 @@ class SetMemberManager(OrganizationUseCase):
                 )
             target.assign_manager(manager_user_id=str(manager_user_id) if manager_user_id else None)
             uow.organization_memberships.save(target)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.MEMBER_MANAGER_CHANGED,
+                resource_type="membership",
+                resource_id=target.id,
+                correlation_id=correlation_id,
+                metadata={
+                    "user_id": str(target.user_id),
+                    "manager_user_id": str(manager_user_id) if manager_user_id else "",
+                },
+            )
             uow.commit()
             return target
 
@@ -680,6 +816,7 @@ class SuspendMember(OrganizationUseCase):
         *,
         organization_id: OrganizationId,
         membership_id: OrganizationMembershipId,
+        correlation_id: str | None = None,
     ) -> OrganizationMembership:
         with self._uow_factory() as uow:
             organization, actor_membership = self._load_organization(
@@ -696,6 +833,16 @@ class SuspendMember(OrganizationUseCase):
             self._assert_not_last_admin(uow, organization.id, target)
             target.suspend()
             uow.organization_memberships.save(target)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.MEMBER_SUSPENDED,
+                resource_type="membership",
+                resource_id=target.id,
+                correlation_id=correlation_id,
+                metadata={"user_id": str(target.user_id)},
+            )
             uow.commit()
             return target
 
@@ -713,6 +860,7 @@ class ReactivateMember(OrganizationUseCase):
         *,
         organization_id: OrganizationId,
         membership_id: OrganizationMembershipId,
+        correlation_id: str | None = None,
     ) -> OrganizationMembership:
         with self._uow_factory() as uow:
             organization, actor_membership = self._load_organization(
@@ -734,6 +882,19 @@ class ReactivateMember(OrganizationUseCase):
             if not target.grants_access:
                 target.reactivate()
                 uow.organization_memberships.save(target)
+                # The event is inside the branch because it records *this*
+                # transition: a reactivation of an already-active member changes
+                # nothing, so it must not appear in the trail as if it had.
+                self._record(
+                    uow,
+                    organization_id=organization.id,
+                    principal=principal,
+                    action=AuditAction.MEMBER_REACTIVATED,
+                    resource_type="membership",
+                    resource_id=target.id,
+                    correlation_id=correlation_id,
+                    metadata={"user_id": str(target.user_id)},
+                )
                 uow.commit()
             return target
 
@@ -747,6 +908,7 @@ class DeprovisionMember(OrganizationUseCase):
         *,
         organization_id: OrganizationId,
         membership_id: OrganizationMembershipId,
+        correlation_id: str | None = None,
     ) -> OrganizationMembership:
         with self._uow_factory() as uow:
             organization, actor_membership = self._load_organization(
@@ -763,6 +925,16 @@ class DeprovisionMember(OrganizationUseCase):
             self._assert_not_last_admin(uow, organization.id, target)
             target.deprovision()
             uow.organization_memberships.save(target)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.MEMBER_DEPROVISIONED,
+                resource_type="membership",
+                resource_id=target.id,
+                correlation_id=correlation_id,
+                metadata={"user_id": str(target.user_id)},
+            )
             uow.commit()
             return target
 
@@ -781,6 +953,7 @@ class AddTeamMember(OrganizationUseCase):
         team_id: TeamId,
         user_id: UserId,
         role: TeamRole = TeamRole.TEAM_MEMBER,
+        correlation_id: str | None = None,
     ) -> TeamMembership:
         with self._uow_factory() as uow:
             organization, actor_membership = self._load_organization(
@@ -808,10 +981,30 @@ class AddTeamMember(OrganizationUseCase):
                     raise InvalidInput("user is already a member of this team")
                 existing.reactivate(role=role)
                 uow.team_memberships.save(existing)
+                self._record(
+                    uow,
+                    organization_id=organization.id,
+                    principal=principal,
+                    action=AuditAction.TEAM_MEMBER_ADDED,
+                    resource_type="team_membership",
+                    resource_id=existing.id,
+                    correlation_id=correlation_id,
+                    metadata={"team_id": str(team.id), "user_id": str(user_id)},
+                )
                 uow.commit()
                 return existing
             membership = TeamMembership.grant(team_id=team.id, user_id=str(user_id), role=role)
             uow.team_memberships.add(membership)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.TEAM_MEMBER_ADDED,
+                resource_type="team_membership",
+                resource_id=membership.id,
+                correlation_id=correlation_id,
+                metadata={"team_id": str(team.id), "user_id": str(user_id)},
+            )
             uow.commit()
             return membership
 
@@ -826,6 +1019,7 @@ class RemoveTeamMember(OrganizationUseCase):
         organization_id: OrganizationId,
         team_id: TeamId,
         user_id: UserId,
+        correlation_id: str | None = None,
     ) -> None:
         with self._uow_factory() as uow:
             organization, actor_membership = self._load_organization(
@@ -844,6 +1038,16 @@ class RemoveTeamMember(OrganizationUseCase):
                 raise ResourceNotFound("team membership not found")
             membership.remove()
             uow.team_memberships.save(membership)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.TEAM_MEMBER_REMOVED,
+                resource_type="team_membership",
+                resource_id=membership.id,
+                correlation_id=correlation_id,
+                metadata={"team_id": str(team.id), "user_id": str(user_id)},
+            )
             uow.commit()
 
 
@@ -872,6 +1076,58 @@ class ListTeamMembers(OrganizationUseCase):
             return uow.team_memberships.list_for_team(team.id)
 
 
+@dataclass(frozen=True, slots=True)
+class OrganizationAuditPage:
+    """One page of an organization's audit trail plus the filtered set's size.
+
+    ``total`` is counted, never ``len(items)``: the trail is unbounded, so a
+    page-derived total could not tell a complete result from the first 50 of
+    thousands.
+    """
+
+    items: list[OrganizationAuditEvent]
+    total: int
+
+
+class ListOrganizationAuditEvents(OrganizationUseCase):
+    """Read a page of an organization's administrative audit trail.
+
+    Gated on ``VIEW_AUDIT`` -- the capability that existed but had no consumer
+    until now. The authorization split is the same as every other org read: a
+    non-member gets 404 (no tenant enumeration), a member without the capability
+    gets 403.
+
+    The filter is applied server-side so the caller never receives events it did
+    not ask for; the response is bounded and paged for the same reason the member
+    roster is, since every admin action adds a row.
+    """
+
+    def run(
+        self,
+        principal: Principal,
+        *,
+        organization_id: OrganizationId,
+        query: AuditQuery | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> OrganizationAuditPage:
+        with self._uow_factory() as uow:
+            organization, membership = self._load_organization(
+                uow, organization_id=organization_id, principal=principal
+            )
+            self._require_permission(
+                organization=organization,
+                membership=membership,
+                permission=OrgPermission.VIEW_AUDIT,
+            )
+            effective = query or AuditQuery()
+            items = uow.organization_audit.list_page(
+                organization.id, query=effective, limit=limit, offset=offset
+            )
+            total = uow.organization_audit.count(organization.id, query=effective)
+            return OrganizationAuditPage(items=items, total=total)
+
+
 __all__ = [
     "AddTeamMember",
     "ChangeMemberRole",
@@ -882,12 +1138,14 @@ __all__ = [
     "GetOrganization",
     "InviteOrganizationMember",
     "ListMyOrganizations",
+    "ListOrganizationAuditEvents",
     "ListOrganizationMembers",
     "ListOrganizationUnits",
     "ListTeamMembers",
     "ListTeams",
     "MemberView",
     "MoveOrganizationUnit",
+    "OrganizationAuditPage",
     "OrganizationUseCase",
     "OrganizationView",
     "RemoveTeamMember",

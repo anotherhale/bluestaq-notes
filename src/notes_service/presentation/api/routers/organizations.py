@@ -15,19 +15,30 @@ who *is* a member but lacks the capability gets 403 from the application layer.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
 
+from notes_service.application.ports.organization_audit import AuditQuery
 from notes_service.domain.identity.value_objects import ExternalIdentityId, UserId
+from notes_service.domain.organization.audit import AuditAction, AuditResult
 from notes_service.domain.organization.value_objects import (
     OrganizationId,
     OrganizationMembershipId,
     OrganizationUnitId,
     TeamId,
 )
-from notes_service.presentation.dependencies import ContainerDep, PrincipalDep, RateLimitDep
+from notes_service.presentation.dependencies import (
+    ContainerDep,
+    CorrelationIdDep,
+    PrincipalDep,
+    RateLimitDep,
+)
 from notes_service.presentation.schemas import (
+    AuditEventListResponse,
+    AuditEventResponse,
     ExternalIdentityLinkRequest,
     ExternalIdentityListResponse,
     ExternalIdentityResponse,
@@ -87,10 +98,17 @@ def list_my_organizations(
     dependencies=[RateLimitDep],
 )
 def create_organization(
-    payload: OrganizationCreateRequest, principal: PrincipalDep, container: ContainerDep
+    payload: OrganizationCreateRequest,
+    principal: PrincipalDep,
+    container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> OrganizationResponse:
     view = container.create_organization().run(
-        principal, name=payload.name, slug=payload.slug, title=payload.title
+        principal,
+        name=payload.name,
+        slug=payload.slug,
+        title=payload.title,
+        correlation_id=correlation_id,
     )
     return OrganizationResponse.from_view(view)
 
@@ -121,6 +139,7 @@ def update_organization(
     payload: OrganizationUpdateRequest,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> OrganizationResponse:
     view = container.update_organization().run(
         principal,
@@ -128,6 +147,7 @@ def update_organization(
         name=payload.name,
         status=payload.status.value if payload.status else None,
         expected_version=payload.version,
+        correlation_id=correlation_id,
     )
     return OrganizationResponse.from_view(view)
 
@@ -163,6 +183,7 @@ def create_organization_unit(
     payload: OrganizationUnitCreateRequest,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> OrganizationUnitResponse:
     unit = container.create_organization_unit().run(
         principal,
@@ -171,6 +192,7 @@ def create_organization_unit(
         slug=payload.slug,
         unit_type=payload.unit_type,
         parent_id=OrganizationUnitId(str(payload.parent_id)) if payload.parent_id else None,
+        correlation_id=correlation_id,
     )
     return OrganizationUnitResponse.from_domain(unit)
 
@@ -187,12 +209,14 @@ def move_organization_unit(
     payload: OrganizationUnitMoveRequest,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> OrganizationUnitResponse:
     unit = container.move_organization_unit().run(
         principal,
         organization_id=OrganizationId(str(organization_id)),
         unit_id=OrganizationUnitId(str(unit_id)),
         parent_id=OrganizationUnitId(str(payload.parent_id)) if payload.parent_id else None,
+        correlation_id=correlation_id,
     )
     return OrganizationUnitResponse.from_domain(unit)
 
@@ -228,6 +252,7 @@ def create_team(
     payload: TeamCreateRequest,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> TeamResponse:
     team = container.create_team().run(
         principal,
@@ -236,6 +261,7 @@ def create_team(
         name=payload.name,
         slug=payload.slug,
         parent_team_id=TeamId(str(payload.parent_team_id)) if payload.parent_team_id else None,
+        correlation_id=correlation_id,
     )
     return TeamResponse.from_domain(team)
 
@@ -288,6 +314,7 @@ def invite_organization_member(
     payload: MemberInviteRequest,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> MembershipResponse:
     membership = container.invite_organization_member().run(
         principal,
@@ -296,6 +323,7 @@ def invite_organization_member(
         role=payload.role,
         manager_user_id=UserId(str(payload.manager_user_id)) if payload.manager_user_id else None,
         title=payload.title,
+        correlation_id=correlation_id,
     )
     return MembershipResponse.from_domain(membership)
 
@@ -312,12 +340,14 @@ def change_member_role(
     payload: MemberRoleChangeRequest,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> MembershipResponse:
     membership = container.change_member_role().run(
         principal,
         organization_id=OrganizationId(str(organization_id)),
         membership_id=OrganizationMembershipId(str(membership_id)),
         role=payload.role,
+        correlation_id=correlation_id,
     )
     return MembershipResponse.from_domain(membership)
 
@@ -334,14 +364,78 @@ def set_member_manager(
     payload: MemberManagerRequest,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> MembershipResponse:
     membership = container.set_member_manager().run(
         principal,
         organization_id=OrganizationId(str(organization_id)),
         membership_id=OrganizationMembershipId(str(membership_id)),
         manager_user_id=UserId(str(payload.manager_user_id)) if payload.manager_user_id else None,
+        correlation_id=correlation_id,
     )
     return MembershipResponse.from_domain(membership)
+
+
+@router.get(
+    "/{organization_id}/audit-events",
+    response_model=AuditEventListResponse,
+    summary="Read the organization's administrative audit trail (view_audit)",
+    dependencies=[RateLimitDep],
+)
+def list_organization_audit_events(
+    organization_id: UUID,
+    principal: PrincipalDep,
+    container: ContainerDep,
+    action: Annotated[AuditAction | None, Query(description="Only this action.")] = None,
+    actor_user_id: Annotated[
+        UUID | None, Query(description="Only events performed by this user.")
+    ] = None,
+    resource_type: Annotated[
+        str | None, Query(max_length=32, description="Only this resource type.")
+    ] = None,
+    result: Annotated[AuditResult | None, Query(description="Only this outcome.")] = None,
+    correlation_id: Annotated[
+        str | None, Query(max_length=128, description="Only events sharing this correlation id.")
+    ] = None,
+    since: Annotated[
+        datetime | None, Query(description="Only events at or after this instant (inclusive).")
+    ] = None,
+    until: Annotated[
+        datetime | None, Query(description="Only events strictly before this instant.")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200, description="Page size.")] = 50,
+    offset: Annotated[int, Query(ge=0, description="Events to skip, newest first.")] = 0,
+) -> AuditEventListResponse:
+    """Return a filtered, paged slice of the tenant's audit trail.
+
+    Gated on ``view_audit``: ORG_AUDITOR and ORG_SECURITY_ADMIN hold it for
+    exactly this purpose. A non-member gets 404 (no tenant enumeration); a member
+    without the capability gets 403.
+
+    ``total`` is the size of the *filtered* set, so a caller can tell a complete
+    answer from a capped page. ``since`` is inclusive and ``until`` exclusive, so
+    a caller can page a window without double-counting the boundary event.
+    """
+    query = AuditQuery(
+        actor_user_id=str(actor_user_id) if actor_user_id else None,
+        action=action,
+        resource_type=resource_type,
+        result=result,
+        correlation_id=correlation_id,
+        since=since,
+        until=until,
+    )
+    page = container.list_organization_audit_events().run(
+        principal,
+        organization_id=OrganizationId(str(organization_id)),
+        query=query,
+        limit=limit,
+        offset=offset,
+    )
+    items = [AuditEventResponse.from_domain(event) for event in page.items]
+    return AuditEventListResponse(
+        items=items, meta=PageMeta(total=page.total, limit=limit, offset=offset)
+    )
 
 
 @router.get(
@@ -426,11 +520,13 @@ def suspend_member(
     membership_id: UUID,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> MembershipResponse:
     membership = container.suspend_member().run(
         principal,
         organization_id=OrganizationId(str(organization_id)),
         membership_id=OrganizationMembershipId(str(membership_id)),
+        correlation_id=correlation_id,
     )
     return MembershipResponse.from_domain(membership)
 
@@ -446,11 +542,13 @@ def reactivate_member(
     membership_id: UUID,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> MembershipResponse:
     membership = container.reactivate_member().run(
         principal,
         organization_id=OrganizationId(str(organization_id)),
         membership_id=OrganizationMembershipId(str(membership_id)),
+        correlation_id=correlation_id,
     )
     return MembershipResponse.from_domain(membership)
 
@@ -466,11 +564,13 @@ def deprovision_member(
     membership_id: UUID,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> MembershipResponse:
     membership = container.deprovision_member().run(
         principal,
         organization_id=OrganizationId(str(organization_id)),
         membership_id=OrganizationMembershipId(str(membership_id)),
+        correlation_id=correlation_id,
     )
     return MembershipResponse.from_domain(membership)
 
@@ -512,6 +612,7 @@ def add_team_member(
     payload: TeamMemberAddRequest,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> TeamMembershipResponse:
     membership = container.add_team_member().run(
         principal,
@@ -519,6 +620,7 @@ def add_team_member(
         team_id=TeamId(str(team_id)),
         user_id=UserId(str(payload.user_id)),
         role=payload.role,
+        correlation_id=correlation_id,
     )
     return TeamMembershipResponse.from_domain(membership)
 
@@ -535,11 +637,13 @@ def remove_team_member(
     user_id: UUID,
     principal: PrincipalDep,
     container: ContainerDep,
+    correlation_id: CorrelationIdDep,
 ) -> Response:
     container.remove_team_member().run(
         principal,
         organization_id=OrganizationId(str(organization_id)),
         team_id=TeamId(str(team_id)),
         user_id=UserId(str(user_id)),
+        correlation_id=correlation_id,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -18,6 +18,7 @@ from notes_service.application.ports.agents import (
     DelegationRepository,
     ToolInvocationRepository,
 )
+from notes_service.application.ports.organization_audit import OrganizationAuditRepository
 from notes_service.application.ports.organization_repositories import (
     OrganizationMembershipRepository,
     OrganizationRepository,
@@ -222,6 +223,7 @@ class UnitOfWork(Protocol):
     approvals: ApprovalRequestRepository
     tool_invocations: ToolInvocationRepository
     agent_runs: AgentRunRepository
+    organization_audit: OrganizationAuditRepository
 
     def __enter__(self) -> Self: ...
 

@@ -73,7 +73,10 @@ above their own).
 - Membership lifecycle actions (suspend / reactivate / deprovision) and
   manager assignment. Endpoints exist; the console shows status but does not
   yet drive these transitions.
-- Audit views (`view_audit` endpoints under `/api/v1/ops`).
+- Audit views (`view_audit`). The backend read endpoint now exists
+  (`GET /api/v1/organizations/{id}/audit-events`, NEX-124, ADR-019); the console
+  does not yet render it. (Earlier notes pointed at `/api/v1/ops`; the org-scoped
+  trail lives under the organization resource, not the operator surface.)
 
 ## Verification
 
