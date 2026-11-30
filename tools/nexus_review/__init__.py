@@ -267,3 +267,61 @@ class ReviewLedger:
         """
         matches = [r for r in self.load() if r.pr == pr]
         return matches[-1] if matches else None
+
+    def history_for(self, pr: int) -> list[Review]:
+        """Every recorded review for ``pr``, oldest first."""
+        return [r for r in self.load() if r.pr == pr]
+
+
+#: How many remediation/re-review cycles a PR gets before the loop must stop.
+#: Issue #11 sets this at 3; it is a constant rather than a parameter so a
+#: caller cannot quietly raise it mid-run to keep going.
+MAX_REMEDIATION_CYCLES = 3
+
+
+@dataclass(frozen=True)
+class RemediationState:
+    """How far a PR has gone around the review/remediate loop.
+
+    Derived from the ledger rather than stored, so it cannot drift out of step
+    with the reviews it counts. A counter kept beside the reviews is a second
+    source of truth, and the one that is wrong is always the counter.
+    """
+
+    pr: int
+    cycles: int
+    exhausted: bool
+
+    @property
+    def remaining(self) -> int:
+        return max(0, MAX_REMEDIATION_CYCLES - self.cycles)
+
+
+def remediation_state(history: list[Review], pr: int) -> RemediationState:
+    """Count remediation cycles for ``pr`` from its ordered review history.
+
+    A cycle is a *rejection followed by a re-review*: the reviewer said no, NEXUS
+    changed something, the reviewer looked again. That is the thing the limit is
+    meant to bound, so it is what gets counted. Counting rejections alone would
+    overstate progress by one, because the final rejection is the outcome, not a
+    completed remediation; counting reviews alone would count the first review,
+    which remediated nothing.
+
+    A rejection with no subsequent review is not a completed cycle -- it is a
+    PR waiting on NEXUS. That distinction matters because the limit exists to
+    stop thrashing, and a PR that has not been re-reviewed yet is not thrashing.
+    """
+    reviews = [r for r in history if r.pr == pr]
+    cycles = 0
+    rejected_at: int | None = None
+    for index, review in enumerate(reviews):
+        if review.verdict is Verdict.REJECT and rejected_at is None:
+            rejected_at = index
+        elif rejected_at is not None and index > rejected_at:
+            cycles += 1
+            rejected_at = index if review.verdict is Verdict.REJECT else None
+    return RemediationState(
+        pr=pr,
+        cycles=cycles,
+        exhausted=cycles >= MAX_REMEDIATION_CYCLES,
+    )

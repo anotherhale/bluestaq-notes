@@ -36,7 +36,17 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
-from . import Decision, Finding, Review, ReviewError, ReviewLedger, Verdict, evaluate
+from . import (
+    MAX_REMEDIATION_CYCLES,
+    Decision,
+    Finding,
+    Review,
+    ReviewError,
+    ReviewLedger,
+    Verdict,
+    evaluate,
+    remediation_state,
+)
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -138,15 +148,27 @@ def _cmd_check(args: argparse.Namespace, ledger: ReviewLedger) -> int:
         matches = [r for r in ledger.load() if r.sha == args.sha]
         review = matches[-1] if matches else None
     decision, reason = evaluate(review, head)
-    _emit(
-        {
-            "decision": decision.value,
-            "reason": reason,
-            "head": head,
-            "reviewed_sha": review.sha if review else None,
-            "verdict": review.verdict.value if review else None,
-        }
-    )
+    payload: dict[str, object] = {
+        "decision": decision.value,
+        "reason": reason,
+        "head": head,
+        "reviewed_sha": review.sha if review else None,
+        "verdict": review.verdict.value if review else None,
+    }
+    if args.pr is not None:
+        state = remediation_state(ledger.history_for(args.pr), args.pr)
+        payload["remediation_cycles"] = state.cycles
+        payload["remediation_remaining"] = state.remaining
+        if state.exhausted:
+            # Surface it even when the verdict is otherwise fine. A PR at the
+            # limit that happens to look approvable is exactly the case where a
+            # reader would not think to check the count.
+            payload["remediation_exhausted"] = True
+            payload["escalate"] = (
+                f"remediation limit reached ({state.cycles} of {MAX_REMEDIATION_CYCLES} cycles); "
+                "stop the loop and escalate to the owner"
+            )
+    _emit(payload)
     return _DECISION_EXIT[decision]
 
 

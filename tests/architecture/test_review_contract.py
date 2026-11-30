@@ -100,3 +100,29 @@ def test_the_skill_remains_read_only_in_its_own_words() -> None:
     assert "never edit files" in text or "read-only" in text, (
         "the THEMIS skill must still declare itself read-only"
     )
+
+
+def test_the_skill_states_the_remediation_limit_is_mechanically_counted() -> None:
+    # AC6's limit was prose. If the skill stops naming the mechanism, the tool
+    # can keep counting while reviewers go back to trusting their own memory --
+    # which is the arrangement that failed for AC5.
+    text = SKILL.read_text()
+    assert "remediation_cycles" in text, (
+        "the skill must tell reviewers the cycle count is reported by nexus_review check"
+    )
+    assert "remediation_exhausted" in text, (
+        "the skill must name the exhausted signal, since that is the one that "
+        "demands escalation rather than another cycle"
+    )
+
+
+def test_the_remediation_limit_constant_matches_the_documented_three() -> None:
+    # The skill says "3 cycles". If the constant and the prose disagree, the
+    # mechanism silently enforces a different rule than the one reviewers were
+    # told, and nobody reading either one would notice.
+    import nexus_review
+
+    assert nexus_review.MAX_REMEDIATION_CYCLES == 3
+    assert "3 cycles" in SKILL.read_text(), (
+        "the skill no longer states the 3-cycle limit in the words the constant encodes"
+    )

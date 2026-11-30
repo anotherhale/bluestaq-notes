@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from nexus_review import (
+    MAX_REMEDIATION_CYCLES,
     Decision,
     Finding,
     Review,
@@ -27,6 +28,7 @@ from nexus_review import (
     Verdict,
     cli,
     evaluate,
+    remediation_state,
 )
 
 SHA_A = "a" * 40
@@ -35,6 +37,10 @@ SHA_C = "c" * 40
 
 
 def _review(sha: str = SHA_A, verdict: Verdict = Verdict.APPROVE, **kw: object) -> Review:
+    # A REJECT must carry a finding (enforced by Review.__post_init__); supply one
+    # unless the case is specifically about findings.
+    if verdict is Verdict.REJECT and "findings" not in kw:
+        kw["findings"] = (Finding(severity="HIGH", title="blocks integration"),)
     return Review(sha=sha, verdict=verdict, reviewer="themis", **kw)  # type: ignore[arg-type]
 
 
@@ -116,8 +122,9 @@ class TestRecordIntegrity:
             _review(SHA_A[:7])
 
     def test_reject_without_a_finding_is_refused(self) -> None:
+        # Bypass the helper: this case is precisely about a bare REJECT.
         with pytest.raises(ReviewError, match="at least one finding"):
-            _review(SHA_A, Verdict.REJECT)
+            Review(sha=SHA_A, verdict=Verdict.REJECT, reviewer="themis")
 
     def test_unknown_severity_is_refused(self) -> None:
         with pytest.raises(ReviewError, match="unknown severity"):
@@ -393,3 +400,105 @@ class TestRemediatedFindings:
 
         surviving = ledger.load()
         assert [r.sha for r in surviving] == [SHA_A], "the prior record must survive"
+
+
+class TestRemediationIsBounded:
+    """Issue #11 AC6: remediation is bounded, and the bound is enforced.
+
+    The rule was prose in the directive. A prose limit is applied until someone
+    is tired, which is precisely when thrashing happens. These cases pin the
+    counting rule so the limit cannot be argued with at the moment it binds.
+    """
+
+    def test_first_review_is_not_a_cycle(self) -> None:
+        state = remediation_state([_review(SHA_A, pr=7)], 7)
+        assert state.cycles == 0
+        assert state.remaining == MAX_REMEDIATION_CYCLES
+
+    def test_approval_on_the_first_look_is_not_a_cycle(self) -> None:
+        state = remediation_state([_review(SHA_A, Verdict.APPROVE, pr=7)], 7)
+        assert state.cycles == 0
+
+    def test_rejection_alone_is_not_a_completed_cycle(self) -> None:
+        # A PR waiting on NEXUS has not remediated anything yet. Counting the
+        # rejection as a cycle would spend the budget before any work is done.
+        state = remediation_state([_review(SHA_A, Verdict.REJECT, pr=7)], 7)
+        assert state.cycles == 0
+        assert state.exhausted is False
+
+    def test_rejection_then_re_review_is_one_cycle(self) -> None:
+        history = [
+            _review(SHA_A, Verdict.REJECT, pr=7),
+            _review(SHA_B, Verdict.APPROVE, pr=7),
+        ]
+        state = remediation_state(history, 7)
+        assert state.cycles == 1
+        assert state.remaining == MAX_REMEDIATION_CYCLES - 1
+
+    def test_the_limit_binds_at_exactly_three_cycles(self) -> None:
+        shas = [c * 40 for c in "abcdef"]
+        history = [_review(shas[i], Verdict.REJECT, pr=7) for i in range(4)]
+        state = remediation_state(history, 7)
+        assert state.cycles == 3
+        assert state.exhausted is True
+        assert state.remaining == 0
+
+    def test_two_cycles_are_not_exhausted(self) -> None:
+        history = [
+            _review(SHA_A, Verdict.REJECT, pr=7),
+            _review(SHA_B, Verdict.REJECT, pr=7),
+            _review(SHA_C, Verdict.REJECT, pr=7),
+        ]
+        state = remediation_state(history, 7)
+        assert state.cycles == 2
+        assert state.exhausted is False
+
+    def test_history_of_another_pr_does_not_count(self) -> None:
+        # A busy PR must not exhaust a quiet one's budget.
+        history = [
+            _review(SHA_A, Verdict.REJECT, pr=7),
+            _review(SHA_B, Verdict.REJECT, pr=7),
+            _review(SHA_C, Verdict.REJECT, pr=7),
+            _review(SHA_A, Verdict.APPROVE, pr=8),
+        ]
+        assert remediation_state(history, 8).cycles == 0
+        assert remediation_state(history, 7).cycles == 2
+
+    def test_limit_is_three(self) -> None:
+        # Pinned deliberately: raising it to keep going is the exact move the
+        # bound exists to prevent.
+        assert MAX_REMEDIATION_CYCLES == 3
+
+    def test_remaining_never_goes_negative(self) -> None:
+        # A PR can exceed the limit if reviews were recorded before the bound
+        # existed. "minus two cycles remaining" is nonsense a reader would have
+        # to reason about; zero is the honest floor.
+        shas = [c * 40 for c in "abcdef"]
+        history = [_review(shas[i], Verdict.REJECT, pr=7) for i in range(6)]
+        state = remediation_state(history, 7)
+        assert state.cycles > MAX_REMEDIATION_CYCLES
+        assert state.remaining == 0
+
+    def test_check_reports_exhaustion_even_when_approved(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        # A PR at the limit that happens to look approvable is the case a reader
+        # would not think to check, so the payload must say so unprompted.
+        ledger_path = tmp_path / "reviews.json"
+        ledger = ReviewLedger(ledger_path)
+        shas = [c * 40 for c in "abcd"]
+        for sha in shas:
+            ledger.append(_review(sha, Verdict.REJECT, pr=7))
+        head = shas[3]
+        ledger.append(_review(head, Verdict.APPROVE, pr=7))
+
+        monkeypatch.setattr(cli, "_live_head", lambda *a, **k: head)
+        code = cli.main(["--ledger", str(ledger_path), "check", "--branch", "x", "--pr", "7"])
+        assert code == 0
+        out = json.loads(capsys.readouterr().out)
+        assert out["decision"] == "APPROVED"
+        assert out["remediation_exhausted"] is True
+        assert "escalate" in out
