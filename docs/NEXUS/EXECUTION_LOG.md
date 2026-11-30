@@ -12834,3 +12834,89 @@ Read CI on the pushed head per run, per job and per step. If green, mark NEX-106
 the merge to the owner. Then reconcile `ROADMAP.md` (M1.5/M1.6). Before trusting any future squash
 merge, run the R41 detector: `git log --no-merges <squash>..origin/<branch> -- src tests migrations`.
 
+---
+
+## Run NEX-2026-11-30-01
+
+| Field | Value |
+| --- | --- |
+| Run ID | `NEXUS-109` |
+| Timestamp | 2026-11-30T03:45Z |
+| Branch | `nexus/11-ai-dev-integration-target` -> `ai-dev` |
+| Product commit | `551e62a` (squash of PR #13) |
+| Reviewed SHA | `cd5b49b` |
+| Phase | Issue #11 Phase 1 - policy and skill adoption |
+
+### Task: NEX-107 - `ai-dev` as the autonomous integration branch
+
+Issue #11 AC1 and AC2 are structural claims, and neither was true of the
+repository. There was no `ai-dev` branch. `NEXUS.md` said both "PRs target
+`main` and stay unmerged" and "never merge into `main`", four lines apart. The
+skill NEXUS actually loads to recover a run -
+`.agents/skills/nexus-autonomous-recovery/SKILL.md` - listed "Never: Merge a PR"
+and "All autonomous engineering work must remain on the designated feature
+branch", which forbids the integration step the loop exists to perform.
+
+Prose is not compiled and a skill is not tested, so the fix was not prose. The
+policy became data (`docs/NEXUS/branch-policy.json`) and
+`tests/architecture/test_branch_policy.py` holds `NEXUS.md`, `AGENTS.md`, every
+`nexus-*/SKILL.md` and the CI workflow to it - 26 cases.
+
+### What the guard found that the ticket did not ask for
+
+1. **Three work-branch prefixes had no CI push trigger.** `feat/`, `fix/` and
+   `security/` branches exist in this repository and got CI only from the
+   `pull_request` event. The parametrised prefix test failed on all three on its
+   first run. This asymmetry is already a recorded trap here - it once made a
+   green branch look like it had no workflow at all. Fixed by widening CI.
+2. **`AGENTS.md` never actually forbade merging `main`.** It said `main` was
+   owner-controlled but not that merging it was forbidden. Caught by the
+   prohibition assertion on its first run.
+
+### Review history - three cycles, then a fourth fix
+
+| SHA | Verdict | Finding |
+| --- | --- | --- |
+| `3a088f2` | REJECT | HIGH: the suite asserted the *absence of a contradiction* and called it the *presence of a prohibition*. Deleting every prohibition from `NEXUS.md` left all 9 cases green. MEDIUM: the contradiction patterns were narrower than the criterion. |
+| `27e01d2` | REJECT | MEDIUM still open - three phrasings missed. Adding them would have been the wrong fix: enumerating English does not converge. |
+| `a67051d` | APPROVE_WITH_NOTES | Structural rewrite: a sentence naming the release branch with a transfer verb is a contradiction unless it negates itself or attributes the action to the owner. 11/11 phrasings caught, 0 false positives across the repo. |
+| `604533d` | (self-found) | The rewrite left a dead `TARGETS_RELEASE_BRANCH` and defined two constants twice. Python accepted it, every gate stayed green. |
+| `cd5b49b` | APPROVE_WITH_NOTES | AC2 names the **skills**, which were not scanned. The recovery skill contradicted the policy outright. |
+
+The first rejection is the one worth remembering: **a test that checks for the
+absence of a wrong statement is not a test that checks for the presence of a
+right one**, and the two look identical when the suite is green.
+
+### Validation
+
+- `ruff format` 341 unchanged - `ruff check` clean - `mypy` 145 clean.
+- `pytest` **2082 passed / 0 failed / 0 errors / 4 skipped** (exit 0).
+- Baseline without the new file: 2056 passed / 4 skipped -> **+26**.
+- CI at head `cd5b49b`: push `46348148577` and pull_request `46348153445`, both
+  `completed/success`, read per job **and per step** - Backend success,
+  Frontend success, zero failed.
+- Six mutations, each reverted and byte-verified (prohibition deleted from each
+  doc, a missed phrasing added, `ai-dev` removed from CI, `main` added to
+  `agent_may_merge_to`, blanket "Merge a PR" restored). Each turned exactly the
+  intended test red.
+
+### Integration
+
+Squash-merged to `ai-dev` at `551e62a`, verified by `git merge-base --is-ancestor`
+and by diffing the branch tip against `ai-dev` on product paths (empty). `main`
+untouched at `48ef6fc`. Branch retained, not deleted.
+
+### Not done, and why
+
+- **PR #10 still targets `main`.** Opened before this policy existed; retargeting
+  an existing open PR is an owner-visible decision, recorded as follow-up rather
+  than rewritten mid-flight.
+- **`docs/NEXUS/STATE.md` and `EXECUTION_LOG.md` are not scanned** by the
+  contradiction rule. They narrate history and legitimately say work landed on
+  `main`. `STATE.md`'s *branch policy* row was corrected by hand instead.
+
+### Next exact action
+
+Issue #11 AC3: make THEMIS OH-discoverable/invocable and structurally read-only.
+The skill exists; nothing proves the runtime discovers it or that it cannot
+write. AC5 (SHA-bound review, stale after any head change) depends on it.

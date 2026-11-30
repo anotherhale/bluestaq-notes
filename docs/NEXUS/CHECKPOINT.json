@@ -1,77 +1,62 @@
 {
   "schema_version": 1,
-  "run_id": "NEXUS-108",
-  "timestamp": "2026-11-29T02:25Z",
-  "branch": "security/land-stranded-hardening (from main @ 3a21607)",
-  "commit": "Head is whatever `git ls-remote` returns; a file cannot hold the hash of the commit containing it. The PRODUCT commit for NEX-101 is ff8b6e63 (tests/architecture/test_operator_gate_boundaries.py). A docs-only state-record commit follows it. Resolve the live head with `git ls-remote origin refs/heads/feature/agentic-enterprise-platform`, never `git rev-parse origin/<branch>` -- this clone's fetch refspec maps only refs/heads/main, so origin/feature/... is a frozen snapshot.",
-  "product_commit": "Branch is unmerged. The four re-landed commits are f211a30 (credential vocabulary), 162e1dd (pair position), d0e0cd1 (CSRF origin guard), 22f388b (note-authz helper). They are cherry-picks of 3b6631a, 1c02241, afd07e1 and d47d15e from origin/feature/agentic-enterprise-platform.",
-  "product_commit_note": "All four existed on the feature branch and were CI-green there, but a squash merge of PR #5 at head 14b2a67 left them out of main. Product files applied cleanly; only docs/NEXUS/ conflicted and was reconciled by hand.",
-  "project_phase": "main is the integration branch: PR #5 squash-merged at 7ec710e (head 14b2a67), PR #8 merged at 3a21607. Phase 2 complete. Phase 5 (durable runtime): NEX-001..NEX-046 VERIFIED. Phase 3 (governance): NEX-047..NEX-102 VERIFIED. NEX-103..NEX-105 were AUTHORED on the feature branch and CI-green there but never merged; this run re-lands them. NEX-101 is COLLIDED and now resolves: operator-gate guard = NEX-101 (unchanged), legacy-policy migration repair = NEX-106.",
-  "active_task": "NEX-106 -- re-land the four security slices stranded by the PR #5 squash merge, and resolve the NEX-101 identifier collision.",
+  "run_id": "NEXUS-109",
+  "timestamp": "2026-11-30T03:45Z",
+  "branch": "ai-dev (autonomous integration branch)",
+  "commit": "Head is whatever `git ls-remote` returns; a file cannot hold the hash of the commit containing it. Resolve with `git ls-remote --heads origin ai-dev`. The PRODUCT commit for NEX-107 is 551e62a (squash of PR #13).",
+  "product_commit": "551e62ae1d786fc61d05bb52b17563b1d4fbbb32 (squash merge of PR #13 into ai-dev)",
+  "product_commit_note": "Squash merges lose the branch's individual commits by design. Verified the squash captured every change by diffing branch tip against ai-dev on product paths -- empty. `git log --no-merges <squash>..<branch>` lists the five branch commits, which is the expected shape of a squash, not evidence of stranded work. The R41 detector's question is content equality, not commit ancestry.",
+  "project_phase": "Issue #11 (Autonomous Builder v1) Phase 1: policy and skill adoption. AC1 and AC2 are now satisfied and merged to ai-dev. AC3 onward (THEMIS/CASSANDRA discoverability, SHA-bound review enforcement, safe merge, recovery proof, end-to-end proof) remain open on the parent ticket.",
+  "active_task": "NEX-107 -- establish ai-dev as the autonomous integration branch and reconcile the coordinator documentation and NEXUS skills with branch policy. COMPLETE, MERGED.",
   "task_statuses": {
-    "NEX-100": "VERIFIED at product 9afd120; CI success on both runs at head 8c243c5 (docs-only diff from 9afd120).",
-    "NEX-101": "VERIFIED at product ff8b6e63. CI PASSED at the product commit itself ff8b6e63 -- runs 46163954848 (push) and 46163960436 (pull_request), both completed/success. Read per job and per step via `gh run view <id> --json jobs`: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped, zero in any other state. This is the strongest anchor available: the verdict is on the product commit, not a later docs-only head. Local gates on the same tree: ruff format 330, ruff check clean, mypy 144 clean, pytest 1901 passed / 0 failed / 0 errors / 4 skipped."
+    "NEX-107": "VERIFIED and MERGED to ai-dev at squash 551e62a. CI success on both runs at head cd5b49b (push 46348148577, pull_request 46348153445), read per job and per step: Backend success, Frontend success, zero failed. Local gates on the same tree: ruff format 341 unchanged, ruff check clean, mypy 145 clean, pytest 2082 passed / 0 failed / 0 errors / 4 skipped.",
+    "NEX-101": "VERIFIED at product ff8b6e63. CI PASSED at the product commit itself ff8b6e63 -- runs 46163954848 (push) and 46163960436 (pull_request), both completed/success. Read per job and per step via `gh run view <id> --json jobs`: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped, zero in any other state. This is the strongest anchor available: the verdict is on the product commit, not a later docs-only head. Local gates on the same tree: ruff format 330, ruff check clean, mypy 144 clean, pytest 1901 passed / 0 failed / 0 errors / 4 skipped.",
+    "NEX-100": "VERIFIED at product 9afd120; CI success on both runs at head 8c243c5 (docs-only diff from 9afd120)."
   },
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
   "completed_tasks": [
-    "Run 103: authored tests/architecture/test_operator_gate_boundaries.py, proving gate-before-act ordering, container-field -> gated-use-case resolution, router -> gated-use-case reachability, and two-way registry reconciliation.",
-    "Measured the guard's load-bearing property by mutation (5 tests red when the gate call is removed), then restored the product tree and confirmed an empty diff before committing.",
-    "Verified the test docstring's own figure against the code (14 gated use cases, 6 modules) instead of copying it.",
-    "Committed ff8b6e63 and pushed it; remote head confirmed with `git ls-remote`."
+    "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
+    "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
+    "Reconciled NEXUS.md, AGENTS.md, docs/NEXUS/STATE.md and .agents/skills/nexus-autonomous-recovery/SKILL.md with the policy.",
+    "Widened ci.yml push triggers to main, ai-dev, feature/**, feat/**, fix/**, nexus/**, security/** -- feat/, fix/ and security/ branches previously had no push run at all.",
+    "Authored tests/architecture/test_branch_policy.py: 26 cases binding the JSON contract to the prose, the skills and the CI workflow.",
+    "Merged PR #13 into ai-dev after three THEMIS remediation cycles plus two self-found fixes."
   ],
   "validation": {
     "commands_run_on_working_tree": [
-      "ruff format --check: 330 files already formatted (bare, repo-wide, as CI runs it)",
+      "ruff format: 341 files left unchanged (bare, repo-wide, as CI runs it)",
       "ruff check: All checks passed",
-      "mypy: Success: no issues found in 144 source files",
-      "pytest (full, bare): 1901 passed, 0 failed, 0 errors, 4 skipped (exit 0)",
-      "pytest (new file only): 19 passed"
+      "mypy: Success: no issues found in 145 source files",
+      "pytest (full, bare): 2082 passed, 0 failed, 0 errors, 4 skipped (exit 0)",
+      "pytest (new file only): 26 passed",
+      "baseline without the new file: 2056 passed / 4 skipped -> +26"
     ],
-    "load_bearing_probes": "Two probes, each measured, all product artifacts restored (git diff empty before the real commit). 1) Replaced the OperatorGate.authorize call in withholding_report.py with `pass` -> 5 tests RED. 2) Injected a read (`self._policies.list()`) before the gate in GetPolicyHistory -> the ordering test RED. Both restored from backup.",
-    "tree_provenance": "The 1901-test count was confirmed to come from the FEATURE tree, not main, by asserting `main` lacks tests/architecture/test_route_authentication.py (the NEX-100 guard) while HEAD has it. This clone is shallow/grafted, so ancestry is unavailable and tree comparison was used instead.",
-    "docstring_figure_verified": "The test docstring claims 'fourteen use cases across six modules'. Resolved at runtime from the same discovery helper the test uses: 14 gated use cases across 6 modules. Verified, not copied.",
-    "environment": ".venv present in this workspace (uv, Python 3.12). notes_service resolved to this workspace's src before any result was believed."
+    "ci": "Head cd5b49b: push run 46348148577 and pull_request run 46348153445, both completed/success, read per job and per step. Backend (ruff, mypy, pytest, migrations) success; Frontend (typecheck, lint, test, build) success.",
+    "load_bearing_probes": "Six mutations, each reverted and byte-verified. (1) every prohibition deleted from NEXUS.md -> forbids test RED. (2) prohibition deleted from AGENTS.md -> forbids test RED. (3) 'NEXUS may merge approved work into main' added -> claims test RED. (4) ai-dev removed from CI push branches -> integration-branch test + 4 prefix cases RED. (5) agent_may_merge_to set to ['ai-dev','main'] -> coherence test RED. (6) skill restores blanket '- Merge a PR.' -> skill test RED. The rule itself is pinned both ways: 11 phrasings it must catch, 5 correct statements it must accept."
   },
-  "uncommitted_work": "None. Every change from run 108 is committed. The branch is not merged into main, by design and by guardrail.",
-  "ci_status": "CI PASSED at the product commit ff8b6e63 -- runs 46163954848 (push) and 46163960436 (pull_request), both completed/success, read per job and per step: Backend 12/12, Frontend 11/11, zero failed, zero skipped. That is the NEX-101 verdict and the only citable one. State-record commits likewise run CI and pass, but that evidence is about documentation and is strictly weaker; do not substitute it, and do not treat a docs head going green as new evidence for the slice. Structural note: a state file cannot contain the hash of the commit containing it, so no state-record commit ever carries its own verdict -- one commit of lag is inherent, not a defect to chase. Never rely on a watch exit code alone (`gh run watch --exit-status` returns 0 for a cancelled run) and never read `conclusion` at run level only. Also verified this run: the head's checks all passed and the PR read MERGEABLE / CLEAN once they concluded -- see pr_state.head_ci and pr_state.mergeable_observed. A run cancelled by a superseding push is `cancelled`, not `failure`; read per job, not per run.",
-  "pr_state": {
-    "number": 9,
-    "state": "OPEN",
-    "draft": false,
-    "merged": false,
-    "url": "https://github.com/anotherhale/bluestaq-notes/pull/9",
-    "base": "main",
-    "head": "security/land-stranded-hardening",
-    "head_commit": "6b425122bdd96fa3e264e38930a72371a448d916",
-    "ci_verdict": "CI PASSED at the PR head 6b42512 -- run 46216073549 (pull_request), completed/success, read per job and per step: Backend 12/12, Frontend 11/11, zero failed, zero skipped.",
-    "note": "Opened by the agent, left OPEN for the owner. Automated merging is prohibited. The push produced no run because the push trigger is scoped to main and feature/**; this branch is security/**, so CI came from the pull_request event.",
-    "base_state": "main @ 3a21607 (PR #8 merged). Branch is 5 commits ahead of main and behind by 0."
-  },
-  "tracking_issue": "Issue #2 open. NEX-101 posted as comment 7242131778 and read back from the API: 49 of 49 lines, exact match, AI-authorship disclosure present, no truncation or interleaving. The issue stays open -- its acceptance criteria are program-level, not per-slice.",
+  "uncommitted_work": "None in product paths. Untracked local scratch files (.openhands/, *.sh, solo-dev-profile*.json, github-*-backups/) are agent-local and not part of any PR.",
+  "ci_status": "PASSED at product head cd5b49b on both events, per job and per step.",
+  "pr_state": "PR #13 MERGED 2026-11-30T03:41:14Z (squash) into ai-dev at 551e62a. Branch nexus/11-ai-dev-integration-target retained, not deleted.",
+  "tracking_issue": "#11 open -- AC1 (ai-dev exists and is documented as the integration target) and AC2 (NEXUS prompt/skills forbid merging main, no longer contradict policy) are satisfied. Issue stays open: AC3-AC11 are program-level.",
   "blockers": [
-    "Issue #7 (Jev/System One) is BLOCKED on a verified vendor integration contract. No authoritative Jev/System One API, MCP or protocol documentation is present in the repository or reachable by this agent. Implementing an adapter against an invented endpoint would violate the issue's own acceptance criteria.",
-    "Automated merging is prohibited; this branch is left open for the owner."
+    "None for NEX-107.",
+    "Issue #7 (Jev/System One) remains blocked: no authoritative vendor contract exists or is reachable."
   ],
   "risks": [
-    "The guard is static (AST), not behavioural. A use case could call authorize and then read data belonging to another operation. The ordering test pins gate-before-any-statement-that-reads, which catches the realistic defect, but this is a structural proof, not a runtime one; the use-case tests remain the behavioural evidence.",
-    "GATED_ROUTERS deliberately lists only ops and policies. agents/notes routers are owner-scoped and gated by the authorization provider instead. A future platform-wide router added outside those two modules would not be covered until it is listed -- the test cannot discover routers it was not told about. Widening it would require a decision about which routers are platform-wide, which is a domain judgement rather than a syntactic one.",
-    "KNOWN_OPERATOR_OPERATIONS is resolved by walking module constants. If the registry is rewritten to build its set dynamically (a comprehension over a function call, say), the registry test's `assert registry` guard fires loudly rather than passing vacuously -- but the fix would be to teach the resolver, not to weaken the assertion.",
-    "`git rev-parse origin/<branch>` reads a frozen snapshot in this clone (remote.origin.fetch maps only refs/heads/main). Use `git ls-remote`.",
-    "A docs push supersedes the product run in the CI concurrency group; read the product commit's runs before the docs push, or its verdict reads cancelled and is unusable.",
-    "The exact-total paging family (NEX-082..NEX-098) and the auth-guard family (NEX-099b, NEX-100) are CLOSED and VERIFIED. Do not re-open either. NEX-101 is a third, distinct control (OperatorGate scope enforcement).",
-    "Prose written through a shell heredoc self-interleaves on this host. Both the commit message and the execution log were corrupted this run before being rewritten through the file editor. Never route prose through a heredoc."
+    "PR #10 (feat/r41-delivery-reconciliation-guard) still targets main. It was opened before this policy existed and is now inconsistent with docs/NEXUS/branch-policy.json. Retargeting is follow-up work; it is NOT silently rebased.",
+    "The contradiction rule reads English heuristically. It guards the defect class that existed (a doc naming main as the autonomous target) and is pinned by examples in both directions, but a novel wording outside the verb list could still pass.",
+    "STATE.md and EXECUTION_LOG.md narrate history and legitimately mention main, so they are not scanned by the rule. STATE.md's branch-policy row was corrected by hand; its historical rows still describe main as where past work landed, which is true of those runs."
   ],
-  "next_task": "1) Read CI on the pushed head of security/land-stranded-hardening per run, per job and per step; if green, mark NEX-106 VERIFIED and leave the merge to the owner. 2) After that merge, re-check for stranded commits with: git log --no-merges <squash>..origin/<branch> -- src tests migrations. This is the R41 detector. 3) Next slice: reconcile ROADMAP.md M1.5/M1.6, which still claim NOT STARTED for OIDC and identity linkage even though both are implemented (R41b). 4) Issue #7 stays BLOCKED on a real vendor contract; do not invent endpoints.",
-  "next_action": "Verify CI on the new PR, then reconcile ROADMAP.md (M1.5 OIDC, M1.6 identity linkage), which under-reports completion. Do NOT re-open NEX-082..NEX-098, NEX-099b/NEX-100 or NEX-101. Do NOT implement issue #7 without a verified vendor contract.",
-  "recovery_instructions": "Read CHECKPOINT.json then STATE.md; Git wins any disagreement. NEX-101's product commit is ff8b6e63; resolve the live head with `git ls-remote` (never `git rev-parse origin/<branch>` -- this clone's fetch refspec maps only refs/heads/main). There is no uncommitted product work. If the docs-only commit has not yet landed, the working tree will show CHECKPOINT.json / STATE.md / EXECUTION_LOG.md modified -- commit and push them; they are documentation only. First action is always the CI poll in `next_action`.",
+  "next_task": "Issue #11 AC3: make THEMIS OH-discoverable/invocable and structurally read-only. The skill exists at .agents/skills/themis-independent-pr-review/SKILL.md (PR #12), but nothing proves it is discoverable by the runtime or that it cannot write. That is the next smallest dependency-ready slice, and AC5 (SHA-bound review, stale after head change) depends on it.",
+  "next_action": "Recover/reconcile against GitHub truth, then implement AC3 as its own PR targeting ai-dev: an architecture test that asserts every .agents/skills/*/SKILL.md has valid frontmatter and that the THEMIS skill declares no write tools, plus a discoverability check against the skill index the runtime reads.",
+  "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "decisions_this_run": [
-    "Ran the state-file writes BEFORE the CI poll and committed them AFTER, so the docs commit cannot supersede the product run in the concurrency group. The alternative -- commit state immediately -- would have cancelled the ff8b6e63 verdict.",
-    "Recorded NEX-101 as COMMITTED+PUSHED rather than VERIFIED while concluded CI was still pending, then promoted it to VERIFIED in the same run once both runs concluded (superseded within this run -- the intermediate status was truthful at the time it was written, not a hedge). A local green suite is not CI.",
-    "Kept the guard's scope to ops+policies routers, and wrote the reason into the test docstring rather than leaving the exclusion unexplained. A silent exclusion is how a coverage gap hides.",
-    "Adopted 'NEX-101' as the task ID for this slice and documented that it is a distinct control from NEX-099b/NEX-100, so a later run reading only the family names does not wrongly treat the auth-guard family as re-opened.",
-    "Wrote the state files before the CI poll but committed them only after both runs concluded, so the docs commit could not supersede the product run in the concurrency group. This is why the verdict anchors on ff8b6e63 itself instead of on a later docs-only head -- the cheaper order (commit state immediately) would have produced a `cancelled` product run and no evidence at all."
+    "Made branch policy data (JSON) and held prose, skills and CI to it, rather than fixing the prose alone. A prose-only fix has no regression barrier and this repo has already re-contradicted itself twice.",
+    "Replaced phrase-enumeration in the contradiction check with a structural sentence rule after review showed enumeration does not converge (three phrasings missed on the first fix, more available).",
+    "Scanned NEXUS skills as policy sources, not just Markdown, because AC2 names the skills and a stale skill outranks correct prose -- it is the instruction the agent follows.",
+    "Did not retarget PR #10 to ai-dev. It is an owner-visible decision about an existing open PR; recorded as follow-up instead of rewritten mid-flight."
   ],
-  "run_summary": "Run 108 was a post-merge verification of PR #8 that found main and the NEXUS tracking artifacts disagreeing in two independent ways. (1) STRANDED SECURITY WORK: PR #5 was squash-merged at head 14b2a67, but four product commits were pushed to the same branch afterwards (d47d15e note-authz helper, 3b6631a and 1c02241 redaction gaps, afd07e1 CSRF origin guard). merge-base --is-ancestor confirms none is in main. Measured on main before the fix, is_sensitive_key returned False for jwt, otp, pin, code_verifier, private_key_pem and x_api_key_header, and that judgement feeds BOTH the log formatter and the tool gateway redaction obligation (ADR-014). All four are re-landed here. (2) NEX-101 COLLISION: the identifier named both the operator-gate guard (ff8b6e63, run 103) and the legacy-policy migration repair (7fa47d2, PR #8). The later claimant is renumbered NEX-106; commit 7fa47d2, PR #8, issue #6 and merge 3a21607 are untouched. Product files cherry-picked cleanly; only docs/NEXUS/ conflicted and was reconciled deliberately.",
-  "push_status": "PUSHED to origin/security/land-stranded-hardening, based on main @ 3a21607. NOT merged -- the PR is left open for the owner. Nothing was force-pushed and origin/feature/agentic-enterprise-platform was not modified; it remains the historical record.",
-  "validation_status": "VERIFIED. CI PASSED at the PR head commit 6b425122bdd96fa3e264e38930a72371a448d916 -- run 46216073549 (pull_request), completed/success, read per job AND per step: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped. Local gates on the identical committed tree were also green: ruff format --check 337 files clean; ruff check clean; mypy 145 source files clean; pytest 2060 passed / 0 failed / 0 errors / 4 skipped (main baseline 1960/4, so +100); alembic upgrade head and downgrade base exit 0 on a fresh SQLite database; frontend typecheck, lint, test (127 passed) and build all exit 0. Load-bearing proved by mutation before commit: reverting itertools.pairwise turns TestWordPairPositionDoesNotMatter red on 4 named cases; unregistering CookieAuthOriginGuardMiddleware turns exactly 4 wiring tests red. Both files restored and confirmed byte-identical with diff -q."
+  "run_summary": "Created ai-dev, codified the branch policy as JSON, reconciled four documents and one runtime skill, widened CI to every declared work-branch prefix, and added 26 guard tests. Three THEMIS cycles: REJECT (prohibition never asserted), REJECT (enumeration does not converge), then APPROVE_WITH_NOTES after the structural rewrite, plus two self-found defects (dead duplicate constants; AC2's skills surface uncovered). Merged to ai-dev at 551e62a. main untouched at 48ef6fc.",
+  "push_status": "Pushed. ai-dev remote head 551e62a, confirmed by `git ls-remote --heads origin ai-dev`.",
+  "validation_status": "All local gates green; CI green on both events at the merged head."
 }
