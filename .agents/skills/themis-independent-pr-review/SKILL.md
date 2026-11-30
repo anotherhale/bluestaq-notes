@@ -151,6 +151,37 @@ This verdict applies only to <full SHA>. Any subsequent change requires a fresh 
 
 If there are no findings, explicitly write `None`. If there are no notes, explicitly write `None`.
 
+## Recording the verdict - the mechanism, not the memory
+
+A verdict kept only in a chat message is a verdict that can be applied to the
+wrong commit, reused after the head moved, or forgotten entirely. The
+requirement is therefore enforced by a tool, not by discipline:
+
+```bash
+# Record the verdict against the exact SHA you reviewed.
+python -m nexus_review record \
+  --sha <full 40-char reviewed sha> --verdict APPROVE_WITH_NOTES \
+  --reviewer themis --pr <number> --finding "LOW:some note"
+
+# Before integrating, ask whether an acceptable verdict exists for the head
+# that exists *now*. The tool resolves the live head itself.
+python -m nexus_review check --branch <head branch> --pr <number>
+```
+
+`tools/nexus_review` compares the recorded SHA with the live head and exits:
+
+- `0` — APPROVED: an acceptable verdict exists for this exact commit.
+- `4` — STALE: the head moved. The verdict is void; review the new commit.
+- `5` — BLOCKED: no acceptable verdict for this head (never reviewed, `REJECT`,
+  or an accepting verdict that still carries an unresolved CRITICAL/HIGH
+  finding).
+
+There is no override and no ancestry exemption. An earlier commit being an
+ancestor of the head is precisely the case a stale approval tries to smuggle
+through, so equality is the only comparison. Record the verdict with this tool
+in addition to writing the structured review above.
+
+
 ## NEXUS Review Loop Contract
 
 When used in the autonomous builder workflow:
