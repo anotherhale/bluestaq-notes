@@ -13200,3 +13200,49 @@ being consulted after it. `nexus_select` was also dogfooded against the live PR.
 AC8 (safe merge to `ai-dev` with verification) is next. The merge path works but
 is verified by hand each cycle; the post-merge check — merge landed, `main`
 untouched, gates green on the merged tree — should be a mechanism.
+
+## NEXUS-114 — NEX-114 / issue #11 AC8
+
+**Selected because** AC8 was the next prose-only criterion, and `STATE.md` named it
+explicitly: "the merge verifies its own outcome (the `git ls-remote` + empty-diff
+check is currently a manual habit, not a mechanism)."
+
+**Implemented** `tools/nexus_merge`: the post-merge check as a decision over
+observed refs. Four outcomes — `VERIFIED`, `NOT_MERGED`, `WRONG_BASE`,
+`RELEASE_MOVED` — ordered deliberately. `NOT_MERGED` first, because every later
+question is meaningless for an unmerged PR; `WRONG_BASE` before `RELEASE_MOVED`, so
+the specific breach (merged *into* main) is named rather than the symptom (main
+moved). Exit codes 0/8/9/10 with 2 left unused (lease held in `nexus_coord`).
+
+The decision module holds no git and no network code. Resolving refs is the CLI's
+job, via `git ls-remote` and never `rev-parse`: this clone's fetch refspec maps only
+`refs/heads/main`, so `origin/<branch>` can be a frozen snapshot that agrees with
+itself while being wrong.
+
+**THEMIS found one real defect at `be8c3a0`**: an empty ref string passed
+validation. Since `"" != <sha>` reads as "advanced", an unobserved before-state
+produced `VERIFIED` against a ref that was never read — the exact silent-success
+failure the tool exists to prevent, reachable from inside the tool. Fixed at
+`a0ee855` by refusing blank refs, with the field named in the message.
+
+**Mutation evidence**: 13 mutations, 12 red, M12 documented equivalent. M7
+*survived* at first and was a genuine gap — every fixture differed in the first
+character, so a 7-char prefix comparison still passed; fixed with a shared-prefix
+case. After the empty-ref fix, M11 (missing branch read as unchanged) survives
+because the new guard raises one layer earlier; verified by probe that a missing
+branch still exits 1 with "branch 'main' not found", so both layers guard the same
+outcome and neither is solely load-bearing.
+
+**Validation**: ruff format 362 files, ruff check clean, mypy 154 files (151 → 154,
+so the new package is checked), pytest 2271 passed / 4 skipped.
+
+**Integrated**: PR #20 → `ai-dev` at `520383f`. The merge was then verified *by the
+mechanism it added*: `nexus_merge --pr 20` returned `VERIFIED`, `main` unchanged.
+This is the first cycle where the post-merge check was not performed by hand.
+
+### Carried forward
+
+AC10 (end-to-end proof of continuation and idle behaviour) is next. Each mechanism
+is now proven alone — selection, review, merge — but nothing proves they compose
+into one run that selects, reviews, merges, records, and then correctly reports
+idle rather than inventing work.

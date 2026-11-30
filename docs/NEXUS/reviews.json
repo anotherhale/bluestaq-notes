@@ -173,5 +173,70 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tests/merge/test_verify.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "ref format is not validated as a 40-char hex SHA, only non-empty; a typo like 'a' passes and compares unequal"
+      }
+    ],
+    "notes": [
+      "Reviewed diff at a0ee855 independently. Found the empty-ref silent-success defect at be8c3a0 and confirmed the fix by probe, not by reading the diff.",
+      "Prior approval for be8c3a0 is void: head moved."
+    ],
+    "pr": 20,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "merge to ai-dev is verified mechanically"
+      },
+      {
+        "satisfied": true,
+        "text": "a merge into main is refused, not recorded as success"
+      },
+      {
+        "satisfied": true,
+        "text": "release branch movement is detected"
+      },
+      {
+        "satisfied": true,
+        "text": "refs read authoritatively via ls-remote"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "a0ee85554a6acb521aa15c20f2e19a86b6d7e685",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mutation battery 13 (12 red, M12 equivalent)",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
