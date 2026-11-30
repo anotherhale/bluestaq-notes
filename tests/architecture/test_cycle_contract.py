@@ -18,6 +18,7 @@ import pytest
 
 from nexus_cycle import Action
 from nexus_resume import ResumeAction
+from nexus_retry import Decision
 
 SKILL = Path(".agents/skills/nexus-agent-coordination/SKILL.md")
 
@@ -68,3 +69,26 @@ def test_the_skill_names_every_recovery_outcome(action: ResumeAction, text: str)
     assert action.value in text, (
         f"recovery can answer {action.value!r} but the skill never mentions it"
     )
+
+
+def test_the_skill_tells_the_loop_to_classify_before_retrying(text: str) -> None:
+    # A bare retry counter spends its budget on a broken test and calls it
+    # resilience. The skill must tell the loop to classify first.
+    assert "python -m nexus_retry" in text, (
+        "the skill no longer tells the loop to classify a failure before retrying; "
+        "an agent would fall back to a bare retry counter"
+    )
+
+
+@pytest.mark.parametrize("decision", list(Decision), ids=lambda d: d.value)
+def test_the_skill_names_every_retry_decision(decision: Decision, text: str) -> None:
+    assert decision.value in text, (
+        f"nexus_retry can answer {decision.value!r} but the skill never mentions it; "
+        "a caller cannot handle an outcome it is not told about"
+    )
+
+
+def test_the_skill_says_a_session_crash_resumes_rather_than_retries(text: str) -> None:
+    # The distinction is why SESSION_CRASH is not retryable. If the skill stops
+    # saying so, an agent will replay the phase that died.
+    assert "session crash" in text.lower()

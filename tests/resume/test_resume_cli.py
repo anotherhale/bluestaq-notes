@@ -117,9 +117,15 @@ def test_the_documented_module_invocation_works(tmp_path: Path) -> None:
     # The skill tells the loop to run `python -m nexus_resume`. Without a
     # __main__.py that fails with "No module named nexus_resume.__main__", which
     # is a broken instruction the unit tests above cannot see.
+    #
+    # The child interpreter is given the tools directory explicitly: pytest's
+    # `pythonpath` setting does not reach a subprocess, so relying on it (or on
+    # an exported PYTHONPATH) made this pass locally and fail in CI.
+    import os
     import subprocess
     import sys
 
+    tools = Path(__file__).resolve().parents[2] / "tools"
     path = tmp_path / "in.json"
     path.write_text(json.dumps({"checkpoint": {"active_task": "NEX-115"}, "tickets": []}))
     result = subprocess.run(
@@ -127,6 +133,7 @@ def test_the_documented_module_invocation_works(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
         cwd=Path(__file__).resolve().parents[2],
+        env={**os.environ, "PYTHONPATH": str(tools)},
     )
     assert result.returncode == 9, result.stderr
     assert "CONTINUE_TASK" in result.stdout

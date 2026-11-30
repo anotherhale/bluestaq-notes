@@ -68,7 +68,7 @@ known-first-party = ["notes_service"]
 [tool.mypy]
 python_version = "3.12"
 mypy_path = "src:tools"
-packages = ["notes_service", "nexus_coord", "nexus_review", "nexus_select", "nexus_merge", "nexus_cycle", "nexus_resume"]
+packages = ["notes_service", "nexus_coord", "nexus_review", "nexus_select", "nexus_merge", "nexus_cycle", "nexus_resume", "nexus_retry"]
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
@@ -79,6 +79,14 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The operator tools in ``tools/`` are not part of the shipped wheel (only
+# ``src/notes_service`` is packaged), and ``pip install -e ".[dev]"`` does not
+# add them to the path. Without this, any test importing ``nexus_*`` fails to
+# collect in CI while passing locally for anyone who happens to have exported
+# PYTHONPATH=tools -- which is how tests/architecture/test_cycle_contract.py
+# broke collection on ai-dev from #21 onward. Declaring it here makes the path
+# a property of the project, identical in CI and on a clean checkout.
+pythonpath = ["src", "tools"]
 addopts = "-q --strict-markers"
 markers = [
     "postgresql: integration tests that require a running PostgreSQL server",
