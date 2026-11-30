@@ -13696,3 +13696,41 @@ merge commit `e8c1ac12f7e2fc5c237c99803fe7df094852f38a`.
 `ai-dev` head `e8c1ac12f7e2fc5c237c99803fe7df094852f38a`. Backend suite 2565
 passed / 4 skipped; frontend 159 passed. CI on PR #33: all 4 checks green
 (backend 2m12s, frontend 45s). No agent touched `main`.
+
+## NEX-123 — admin console structure editing (Issue #2 follow-up)
+
+**Goal.** The Structure tab rendered units and teams read-only. The backend
+already exposed `POST /units`, `PATCH /units/{id}/parent` and `POST /teams`
+(all covered by `TestOrganizationHierarchy`); there was no UI. This slice wires
+those endpoints into the console, gated on the caller's server-computed
+`manage_units` / `manage_teams`.
+
+**Delivered.** `createOrgUnit / moveOrgUnit / createTeam` on `NotesApi` (+ HTTP
+impl); editable `AdminOrgChart` ("New unit" form with name→derived slug, type
+and optional parent; a per-unit Parent selector; an inline per-unit "add team"
+form); `UNIT_TYPE_LABELS` / `UNIT_TYPE_ORDER` pure helpers; console handlers
+that apply the server-returned entity to local state; a `FakeApiClient` that
+mirrors the server's capability gates, org-wide unit-slug uniqueness, per-unit
+team-slug uniqueness, same-org resolution and cycle rejection. The Parent
+selector excludes the unit and all its descendants, so the UI never offers a
+move the server would reject. A caller without the capabilities sees the old
+read-only chart unchanged.
+
+**THEMIS** `APPROVE_WITH_NOTES` at `ee6523259e639bd9a9320434330eb92ce7ba1291`.
+One MEDIUM finding: the create forms closed and discarded typed input when the
+server rejected a create (handler swallowed the error). Remediated in `ee65232`
+— handlers now rethrow after surfacing the banner, forms stay open with their
+input; regression test added for the duplicate-slug 422 path. GitHub refused a
+self-approving review object (single collaborator), so the verdict is recorded
+as a review comment against the exact head SHA.
+
+**Merge.** PR #34 squash-merged into `ai-dev` as `12c4ab8`; verified with
+`gh pr view` (MERGED) and `git show origin/ai-dev:frontend/src/admin/AdminOrgChart.tsx`.
+
+### State
+
+`ai-dev` head `12c4ab8` (squash of PR #34). Frontend 165 passed (11 files);
+typecheck/lint/build clean. Backend unchanged (ruff/mypy clean). CI on PR #34:
+both jobs green (backend 2m41s, frontend 33s). No agent touched `main`.
+Remaining Issue #2 follow-up: the audit view (`view_audit`); Issue #7 still
+blocked on a missing authoritative vendor contract.
