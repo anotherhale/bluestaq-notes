@@ -161,12 +161,34 @@ requirement is therefore enforced by a tool, not by discipline:
 # Record the verdict against the exact SHA you reviewed.
 python -m nexus_review record \
   --sha <full 40-char reviewed sha> --verdict APPROVE_WITH_NOTES \
-  --reviewer themis --pr <number> --finding "LOW:some note"
+  --reviewer themis --pr <number> --finding "LOW:some note" \
+  --requirement "issue #11 AC7=met" --requirement "issue #11 AC8" \
+  --check "python -m pytest" --check "ruff check=0" --check "mypy=0"
 
 # Before integrating, ask whether an acceptable verdict exists for the head
 # that exists *now*. The tool resolves the live head itself.
 python -m nexus_review check --branch <head branch> --pr <number>
 ```
+
+### Evidence is required, not decorative
+
+`--check` and `--requirement` are not notes. `check` refuses integration unless
+the review carries at least one passing check and no unmet requirement, so a
+verdict is only as good as what was run behind it:
+
+- `--check "<command>"` — a command that was run and exited 0.
+- `--check "<command>=<n>"` — exited `n`. A non-zero code blocks the merge even
+  when the verdict is `APPROVE`, because a passing verdict does not outvote a
+  failing test.
+- `--check "<command>=<n>:notrun"` — was not run. Blocks, and cannot be recorded
+  with exit code 0: an unrun check has no outcome, and claiming one is the
+  untruthful evidence this exists to prevent.
+- `--requirement "<text>=met"` — an acceptance criterion you verified. Without
+  the `=met` suffix it counts as unmet and blocks, so forgetting the suffix
+  refuses the merge rather than granting it.
+
+Passing checks never average out: one failure blocks no matter how many others
+are green.
 
 `tools/nexus_review` compares the recorded SHA with the live head and exits:
 
