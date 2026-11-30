@@ -186,10 +186,14 @@ def verify(facts: MergeFacts) -> Verdict:
             f"not the integration branch {INTEGRATION_BRANCH!r}",
         )
     if not facts.release_unchanged:
+        # Report the values as given. Truncating both to seven characters turns an
+        # abbreviated input against a full SHA into "moved from 48ef6fc to
+        # 48ef6fc", which reads as a contradiction and hides that the real problem
+        # is a short SHA, not a moved branch.
         return Verdict(
             MergeOutcome.RELEASE_MOVED,
             f"PR #{facts.pr} targeted {INTEGRATION_BRANCH} but {RELEASE_BRANCH} moved "
-            f"from {facts.release_before[:7]} to {facts.release_after[:7]}",
+            f"from {facts.release_before!r} to {facts.release_after!r}",
         )
     if not facts.integration_advanced:
         # Merged, correct base, release untouched -- but the integration branch did

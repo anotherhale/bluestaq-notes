@@ -226,3 +226,14 @@ class TestCiGate:
         # A bare True or "GREEN" string would be coerced by comparison later.
         with pytest.raises(MergeError, match="ci must be a CiState"):
             facts(ci="GREEN")
+
+    def test_an_abbreviated_release_ref_is_reported_honestly(self) -> None:
+        # Passing a short SHA against a full one trips RELEASE_MOVED (fail-safe),
+        # but truncating both to 7 chars once produced "moved from 48ef6fc to
+        # 48ef6fc", which reads as a contradiction. Report the values as given.
+        short = "48ef6fc"
+        verdict = verify(facts(release_before=short, release_after=M))
+        assert verdict.outcome is MergeOutcome.RELEASE_MOVED
+        assert f"{short!r}" in verdict.reason
+        assert f"{M!r}" in verdict.reason
+        assert "from 48ef6fc to 48ef6fc" not in verdict.reason

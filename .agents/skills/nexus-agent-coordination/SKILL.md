@@ -281,15 +281,24 @@ recorded as delivered.
 
 Run `python -m nexus_merge` after every integration and branch on its exit code:
 
-- `0` — `VERIFIED`: merged into `ai-dev`, release branch untouched.
+- `0` — `VERIFIED`: merged into `ai-dev`, release branch untouched, CI green.
 - `8` — `NOT_MERGED`: not merged, or `ai-dev` did not advance (usually a stale ref).
 - `9` — `WRONG_BASE`: the PR merged into something other than `ai-dev`. **A merge
   into `main` lands here.** Never record it as delivered; report it to the owner.
 - `10` — `RELEASE_MOVED`: `ai-dev` was the base but `main` moved anyway.
+- `11` — `CI_NOT_GREEN`: it merged in the right place, but CI was red or was never
+  observed. The branch now carries a build that never passed. This is how #22 and
+  #23 landed: correct destination, untouched `main`, failing backend. Fix the build
+  before recording anything as delivered.
 
-Do not substitute a hand check for the tool. The two outcomes that matter — a
-merge into the release branch, and a release branch that moved under a
-correct-looking base — are exactly the ones a hurried manual check waves through.
+Pass full 40-character SHAs to `--integration-before` and `--release-before`. A
+short SHA is compared as a string, so an abbreviation reports `main moved from
+48ef6fc to 48ef6fc` — fail-safe, but unreadable.
+
+Do not substitute a hand check for the tool. The outcomes that matter — a merge
+into the release branch, a release branch that moved under a correct-looking base,
+and a merge onto a red build — are exactly the ones a hurried manual check waves
+through.
 
 ### Ask the planner what to do next
 
