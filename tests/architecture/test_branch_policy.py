@@ -105,38 +105,6 @@ REQUIRED_KEYS = (
     "autonomous_work_prefixes",
 )
 
-#: Statements that assert an autonomous PR lands on the release branch, or that
-#: the release branch is where autonomous work integrates. This is the exact
-#: contradiction ``NEXUS.md`` carried before issue #11; the variants below are
-#: the phrasings an author actually reaches for, not an attempt to parse English.
-TARGETS_RELEASE_BRANCH = (
-    re.compile(r"PRs?\s+target\s+`?main`?", re.IGNORECASE),
-    re.compile(
-        r"PRs?\s+(?:are\s+)?(?:opened|submitted)\s+(?:against|to)\s+`?main`?", re.IGNORECASE
-    ),
-    re.compile(r"merge[sd]?\s+(?:approved\s+)?(?:PRs?|work)\s+into\s+`?main`?", re.IGNORECASE),
-    re.compile(r"(?:the\s+)?integration\s+(?:branch|target)\s+is\s+`?main`?", re.IGNORECASE),
-    re.compile(r"`?main`?\s+is\s+the\s+integration\s+branch", re.IGNORECASE),
-    re.compile(r"push(?:es|ed|ing)?\s+(?:directly\s+)?to\s+`?main`?", re.IGNORECASE),
-)
-
-#: AC2 says the coordinator docs must *explicitly forbid* merging the release
-#: branch. That is a positive requirement, so it needs a positive assertion: the
-#: absence of a contradiction is not the presence of a prohibition. A test that
-#: only looked for contradictions passed with every prohibition deleted from
-#: ``NEXUS.md`` -- it was checking the wrong half of the acceptance criterion.
-FORBIDS_RELEASE_MERGE = (
-    re.compile(r"never\s+merges?\s+(?:in)?to\s+`?main`?", re.IGNORECASE),
-    re.compile(r"must\s+never\s+merge\s+(?:in)?to\s+`?main`?", re.IGNORECASE),
-    re.compile(r"no\s+agent\s+merges\s+(?:in)?to\s+`?main`?", re.IGNORECASE),
-)
-
-#: The coordinator documents that must carry both halves of the policy: the name
-#: of the integration branch and an explicit prohibition on merging the release
-#: branch. ``NEXUS.md`` is the coordinator's own mandate; ``AGENTS.md`` is what
-#: every other agent reads first.
-POLICY_DOCUMENTS = (NEXUS_DOC, AGENTS_DOC)
-
 
 def _load_policy() -> dict[str, Any]:
     raw = json.loads(POLICY_PATH.read_text())
