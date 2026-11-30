@@ -229,3 +229,9 @@ class TestShape:
     def test_a_duplicated_pr_is_refused(self) -> None:
         with pytest.raises(CycleError, match="twice"):
             World(tickets=[], open_prs=[pr(4), pr(4)], heads={4: A})
+
+    def test_a_non_open_pr_in_the_open_list_is_refused(self) -> None:
+        # A closed PR in the open list means the read is stale, and "MERGE a merged
+        # PR" is the shape of the failure that follows.
+        with pytest.raises(CycleError, match="read stale"):
+            World(tickets=[], open_prs=[pr(4, state="CLOSED")], heads={4: A})

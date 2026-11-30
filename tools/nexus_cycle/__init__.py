@@ -92,6 +92,14 @@ class World:
 
     def __post_init__(self) -> None:
         for pr in self.open_prs:
+            if not pr.is_open:
+                # The field is the observed *open* list. A closed PR in it means the
+                # observation is stale, and every decision below would rest on it --
+                # "MERGE a merged PR" is the shape of that failure. Refuse it.
+                raise CycleError(
+                    f"PR #{pr.number} is listed as open but its state is {pr.state!r}; "
+                    "the world was read stale"
+                )
             if pr.number not in self.heads:
                 raise CycleError(
                     f"open PR #{pr.number} has no observed head; a PR whose head is "
