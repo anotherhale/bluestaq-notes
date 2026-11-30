@@ -1,0 +1,354 @@
+"""Tests for SHA-bound review verdicts (issue #11 AC5).
+
+The property under test is narrow and absolute: a verdict authorises integration
+only at the commit it names. Every case here is an attempt to integrate at a
+different commit, or with a verdict that does not permit it, and each must be
+refused.
+
+These are pure decision tests -- no git, no network, no mocks. The only injected
+dependency is the subprocess runner behind the CLI, which is a real boundary
+rather than a mocked-away implementation detail.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from nexus_review import (
+    Decision,
+    Finding,
+    Review,
+    ReviewError,
+    ReviewLedger,
+    Verdict,
+    cli,
+    evaluate,
+)
+
+SHA_A = "a" * 40
+SHA_B = "b" * 40
+SHA_C = "c" * 40
+
+
+def _review(sha: str = SHA_A, verdict: Verdict = Verdict.APPROVE, **kw: object) -> Review:
+    return Review(sha=sha, verdict=verdict, reviewer="themis", **kw)  # type: ignore[arg-type]
+
+
+class TestBinding:
+    def test_approval_at_the_same_sha_is_approved(self) -> None:
+        decision, reason = evaluate(_review(SHA_A), SHA_A)
+        assert decision is Decision.APPROVED
+        assert SHA_A[:12] in reason
+
+    def test_approval_does_not_transfer_to_a_new_head(self) -> None:
+        decision, reason = evaluate(_review(SHA_A), SHA_B)
+        assert decision is Decision.STALE
+        assert SHA_A[:12] in reason and SHA_B[:12] in reason
+
+    def test_approve_with_notes_is_acceptable(self) -> None:
+        decision, _ = evaluate(_review(SHA_A, Verdict.APPROVE_WITH_NOTES), SHA_A)
+        assert decision is Decision.APPROVED
+
+    def test_reject_blocks_even_at_the_reviewed_sha(self) -> None:
+        review = _review(SHA_A, Verdict.REJECT, findings=(Finding("HIGH", "leaks a count"),))
+        decision, reason = evaluate(review, SHA_A)
+        assert decision is Decision.BLOCKED
+        assert "REJECT" in reason
+
+    def test_a_reject_with_only_minor_findings_still_blocks(self) -> None:
+        # Separate from the case above on purpose: there the HIGH finding alone
+        # would block, so it does not prove the *verdict* is consulted. Here every
+        # finding is non-blocking and the only thing left that can refuse the
+        # merge is REJECT not being an acceptable verdict.
+        review = _review(SHA_A, Verdict.REJECT, findings=(Finding("LOW", "naming"),))
+        decision, reason = evaluate(review, SHA_A)
+        assert decision is Decision.BLOCKED
+        assert "REJECT" in reason
+
+    def test_commits_sharing_a_twelve_character_prefix_are_not_the_same(self) -> None:
+        # The reason abbreviated shas are refused: two different commits can share
+        # a prefix, and any prefix comparison would treat the second as reviewed.
+        reviewed = "abcdef123456" + "0" * 28
+        head = "abcdef123456" + "f" * 28
+        decision, _ = evaluate(_review(reviewed), head)
+        assert decision is Decision.STALE
+
+    def test_no_review_blocks(self) -> None:
+        decision, reason = evaluate(None, SHA_A)
+        assert decision is Decision.BLOCKED
+        assert "no review" in reason
+
+    def test_an_earlier_commit_is_not_the_same_review(self) -> None:
+        # The ancestor case is the one a stale approval tries to smuggle through:
+        # SHA_A was reviewed, the branch moved on to SHA_B which *contains* it.
+        # Ancestry must not be consulted -- equality is the only test.
+        decision, _ = evaluate(_review(SHA_A), SHA_B)
+        assert decision is Decision.STALE
+
+    @pytest.mark.parametrize("severity", ["CRITICAL", "HIGH"])
+    def test_accepting_verdict_with_a_blocking_finding_does_not_integrate(
+        self, severity: str
+    ) -> None:
+        # A reviewer may write APPROVE_WITH_NOTES and still record a HIGH finding.
+        # The verdict word alone must not be enough.
+        review = _review(
+            SHA_A, Verdict.APPROVE_WITH_NOTES, findings=(Finding(severity, "unresolved"),)
+        )
+        decision, reason = evaluate(review, SHA_A)
+        assert decision is Decision.BLOCKED
+        assert severity in reason
+
+    @pytest.mark.parametrize("severity", ["MEDIUM", "LOW"])
+    def test_accepting_verdict_with_a_non_blocking_finding_integrates(self, severity: str) -> None:
+        review = _review(SHA_A, Verdict.APPROVE_WITH_NOTES, findings=(Finding(severity, "note"),))
+        decision, _ = evaluate(review, SHA_A)
+        assert decision is Decision.APPROVED
+
+
+class TestRecordIntegrity:
+    def test_abbreviated_sha_is_refused(self) -> None:
+        # A 7-char sha compares as a prefix; two different commits can share one.
+        with pytest.raises(ReviewError, match="full 40-character"):
+            _review(SHA_A[:7])
+
+    def test_reject_without_a_finding_is_refused(self) -> None:
+        with pytest.raises(ReviewError, match="at least one finding"):
+            _review(SHA_A, Verdict.REJECT)
+
+    def test_unknown_severity_is_refused(self) -> None:
+        with pytest.raises(ReviewError, match="unknown severity"):
+            Finding("SEVERE", "x")
+
+    def test_anonymous_review_is_refused(self) -> None:
+        with pytest.raises(ReviewError, match="name its reviewer"):
+            Review(sha=SHA_A, verdict=Verdict.APPROVE, reviewer="  ")
+
+    def test_roundtrip_preserves_every_field(self) -> None:
+        review = _review(
+            SHA_A,
+            Verdict.APPROVE_WITH_NOTES,
+            pr=13,
+            requirements="AC5",
+            validation="pytest",
+            findings=(Finding("LOW", "tidy", location="a.py:1"),),
+            notes=("follow up",),
+        )
+        assert Review.from_dict(review.to_dict()) == review
+
+
+class TestLedger:
+    def test_missing_ledger_reads_as_empty(self, tmp_path: Path) -> None:
+        assert ReviewLedger(tmp_path / "none.json").load() == []
+
+    def test_append_then_read(self, tmp_path: Path) -> None:
+        ledger = ReviewLedger(tmp_path / "reviews.json")
+        ledger.append(_review(SHA_A, pr=13))
+        assert [r.sha for r in ledger.load()] == [SHA_A]
+
+    def test_latest_for_pr_returns_the_newest_recorded(self, tmp_path: Path) -> None:
+        ledger = ReviewLedger(tmp_path / "reviews.json")
+        ledger.append(_review(SHA_A, pr=13))
+        ledger.append(_review(SHA_B, Verdict.REJECT, pr=13, findings=(Finding("HIGH", "x"),)))
+        latest = ledger.latest_for(13)
+        assert latest is not None and latest.sha == SHA_B
+
+    def test_a_later_rejection_supersedes_an_earlier_approval(self, tmp_path: Path) -> None:
+        # This is the whole reason order matters: an approval must not survive a
+        # subsequent rejection of the same PR.
+        ledger = ReviewLedger(tmp_path / "reviews.json")
+        ledger.append(_review(SHA_A, pr=13))
+        ledger.append(_review(SHA_A, Verdict.REJECT, pr=13, findings=(Finding("HIGH", "x"),)))
+        decision, _ = evaluate(ledger.latest_for(13), SHA_A)
+        assert decision is Decision.BLOCKED
+
+    def test_latest_for_unknown_pr_is_none(self, tmp_path: Path) -> None:
+        ledger = ReviewLedger(tmp_path / "reviews.json")
+        ledger.append(_review(SHA_A, pr=13))
+        assert ledger.latest_for(99) is None
+
+    def test_non_array_ledger_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "reviews.json"
+        path.write_text(json.dumps({"reviews": []}))
+        with pytest.raises(ReviewError, match="JSON array"):
+            ReviewLedger(path).load()
+
+
+class _FakeRun:
+    """A stand-in for ``subprocess.run`` at the CLI's git boundary.
+
+    Records the argv it was asked to run, so a test can assert the CLI asks the
+    *server* for the head rather than trusting a local ref.
+    """
+
+    def __init__(self, stdout: str = "", returncode: int = 0, stderr: str = "") -> None:
+        self.stdout = stdout
+        self.returncode = returncode
+        self.stderr = stderr
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.calls.append(argv)
+        return subprocess.CompletedProcess(argv, self.returncode, self.stdout, self.stderr)
+
+
+class TestCli:
+    def _ledger_with(self, tmp_path: Path, sha: str = SHA_A) -> Path:
+        path = tmp_path / "reviews.json"
+        ReviewLedger(path).append(_review(sha, pr=13))
+        return path
+
+    def test_check_returns_0_when_head_matches(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n")
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        code = cli.main(
+            [
+                "--ledger",
+                str(self._ledger_with(tmp_path)),
+                "check",
+                "--branch",
+                "topic",
+                "--pr",
+                "13",
+            ]
+        )
+        assert code == cli.EXIT_OK
+        # The head must come from ls-remote, not a local ref.
+        assert fake.calls[0][:3] == ["git", "ls-remote", "--heads"]
+
+    def test_check_returns_4_when_head_moved(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake = _FakeRun(stdout=f"{SHA_B}\trefs/heads/topic\n")
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        code = cli.main(
+            [
+                "--ledger",
+                str(self._ledger_with(tmp_path)),
+                "check",
+                "--branch",
+                "topic",
+                "--pr",
+                "13",
+            ]
+        )
+        assert code == cli.EXIT_STALE
+
+    def test_check_returns_5_when_never_reviewed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n")
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        code = cli.main(
+            [
+                "--ledger",
+                str(tmp_path / "empty.json"),
+                "check",
+                "--branch",
+                "topic",
+                "--pr",
+                "13",
+            ]
+        )
+        assert code == cli.EXIT_BLOCKED
+
+    def test_check_returns_1_when_ls_remote_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake = _FakeRun(returncode=128, stderr="fatal: not a git repository")
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        code = cli.main(
+            [
+                "--ledger",
+                str(self._ledger_with(tmp_path)),
+                "check",
+                "--branch",
+                "topic",
+                "--pr",
+                "13",
+            ]
+        )
+        assert code == cli.EXIT_ERROR
+
+    def test_record_then_check_round_trips(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        path = tmp_path / "reviews.json"
+        assert (
+            cli.main(
+                [
+                    "--ledger",
+                    str(path),
+                    "record",
+                    "--sha",
+                    SHA_A,
+                    "--verdict",
+                    "APPROVE",
+                    "--reviewer",
+                    "themis",
+                    "--pr",
+                    "13",
+                ]
+            )
+            == cli.EXIT_OK
+        )
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n")
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        assert (
+            cli.main(["--ledger", str(path), "check", "--branch", "topic", "--pr", "13"])
+            == cli.EXIT_OK
+        )
+
+    def test_record_refuses_an_abbreviated_sha(self, tmp_path: Path) -> None:
+        code = cli.main(
+            [
+                "--ledger",
+                str(tmp_path / "reviews.json"),
+                "record",
+                "--sha",
+                "abc1234",
+                "--verdict",
+                "APPROVE",
+                "--reviewer",
+                "themis",
+            ]
+        )
+        assert code == cli.EXIT_ERROR
+
+    def test_record_parses_a_finding_spec(self, tmp_path: Path) -> None:
+        path = tmp_path / "reviews.json"
+        assert (
+            cli.main(
+                [
+                    "--ledger",
+                    str(path),
+                    "record",
+                    "--sha",
+                    SHA_A,
+                    "--verdict",
+                    "REJECT",
+                    "--reviewer",
+                    "themis",
+                    "--finding",
+                    "HIGH:leaks a count:api/notes.py:44",
+                ]
+            )
+            == cli.EXIT_OK
+        )
+        review = ReviewLedger(path).load()[0]
+        assert review.findings[0].severity == "HIGH"
+        assert review.findings[0].location == "api/notes.py:44"
+
+
+def test_module_entry_point_exists() -> None:
+    # The THEMIS skill documents `python -m nexus_review`. Without a __main__ the
+    # documented command fails, so the skill would point at an invocation that
+    # does not work -- the exact drift the architecture test exists to prevent.
+    import nexus_review.__main__ as entry
+
+    assert callable(entry.main)
