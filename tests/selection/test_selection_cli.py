@@ -123,6 +123,29 @@ class TestInputValidation:
         )
         assert cli.main(["--input", str(path)]) == cli.EXIT_ERROR
 
+    def test_a_null_state_is_refused_not_coerced_to_a_string(self, tmp_path: Path) -> None:
+        # `str(None)` is "None", which is not "OPEN", so a coerced null state
+        # would silently read as CLOSED. Refusing is the honest answer: the input
+        # is malformed, and the operator should fix the fetch rather than be told
+        # a live ticket is closed.
+        path = world(tmp_path, tickets=[{"number": 1, "title": "t", "state": None}])
+        assert cli.main(["--input", str(path)]) == cli.EXIT_ERROR
+
+    def test_a_numeric_state_is_refused(self, tmp_path: Path) -> None:
+        path = world(tmp_path, tickets=[{"number": 1, "title": "t", "state": 1}])
+        assert cli.main(["--input", str(path)]) == cli.EXIT_ERROR
+
+    def test_a_null_base_branch_is_refused(self, tmp_path: Path) -> None:
+        path = world(
+            tmp_path,
+            pull_requests=[{"number": 1, "head_branch": "h", "base_branch": None, "ticket": None}],
+        )
+        assert cli.main(["--input", str(path)]) == cli.EXIT_ERROR
+
+    def test_a_non_string_label_is_refused(self, tmp_path: Path) -> None:
+        path = world(tmp_path, tickets=[{"number": 1, "title": "t", "labels": [1]}])
+        assert cli.main(["--input", str(path)]) == cli.EXIT_ERROR
+
 
 class TestReportedDecision:
     def test_the_report_names_the_selected_ticket(

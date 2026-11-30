@@ -80,9 +80,6 @@ def _tickets_from(raw: object) -> list[Ticket]:
     for entry in raw:
         if not isinstance(entry, dict):
             raise TicketError("each ticket must be an object")
-        labels = entry.get("labels", [])
-        if not isinstance(labels, list):
-            raise TicketError("ticket 'labels' must be a list")
         criteria = entry.get("acceptance_criteria", 0)
         if not isinstance(criteria, int) or isinstance(criteria, bool):
             raise TicketError("ticket 'acceptance_criteria' must be an integer")
@@ -90,12 +87,35 @@ def _tickets_from(raw: object) -> list[Ticket]:
             Ticket(
                 number=_int(entry, "number"),
                 title=_str(entry, "title"),
-                state=str(entry.get("state", "OPEN")),
-                labels=tuple(str(label) for label in labels),
+                state=_str_or_default(entry, "state", "OPEN"),
+                labels=tuple(_label_list(entry)),
                 acceptance_criteria=criteria,
             )
         )
     return tickets
+
+
+def _str_or_default(entry: dict[str, object], key: str, default: str) -> str:
+    # Absent is fine (use the default); present-but-not-a-string is malformed.
+    # Coercing with str() would turn a null state into "None", which is not
+    # "OPEN" and so reads as CLOSED -- a live ticket silently declared done.
+    if key not in entry or entry[key] is None:
+        if key in entry:
+            raise TicketError(f"'{key}' must be a string, not null")
+        return default
+    return _str(entry, key)
+
+
+def _label_list(entry: dict[str, object]) -> list[str]:
+    raw = entry.get("labels", [])
+    if not isinstance(raw, list):
+        raise TicketError("ticket 'labels' must be a list")
+    labels: list[str] = []
+    for label in raw:
+        if not isinstance(label, str):
+            raise TicketError("every label must be a string")
+        labels.append(label)
+    return labels
 
 
 def _pull_requests_from(raw: object) -> list[PullRequest]:
@@ -114,7 +134,7 @@ def _pull_requests_from(raw: object) -> list[PullRequest]:
                 head_branch=_str(entry, "head_branch"),
                 base_branch=_str(entry, "base_branch"),
                 ticket=ticket,
-                state=str(entry.get("state", "OPEN")),
+                state=_str_or_default(entry, "state", "OPEN"),
             )
         )
     return pulls

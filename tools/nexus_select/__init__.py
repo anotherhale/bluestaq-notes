@@ -96,10 +96,20 @@ class Ticket:
             raise TicketError(f"ticket number must be positive, got {self.number}")
         if not self.title.strip():
             raise TicketError(f"ticket #{self.number} has no title")
+        if not isinstance(self.state, str):
+            # Validated here, not at property access. A non-string state used to
+            # raise AttributeError from `is_open`, which escaped `select()`
+            # entirely and crashed the whole selection pass instead of refusing
+            # one malformed record.
+            raise TicketError(
+                f"ticket #{self.number} state must be a string, got {type(self.state).__name__}"
+            )
         if self.acceptance_criteria < 0:
             raise TicketError(
                 f"ticket #{self.number} cannot have {self.acceptance_criteria} acceptance criteria"
             )
+        if not all(isinstance(label, str) for label in self.labels):
+            raise TicketError(f"ticket #{self.number} has a non-string label")
 
     @property
     def is_open(self) -> bool:
@@ -107,9 +117,13 @@ class Ticket:
 
     @property
     def blocking_labels(self) -> tuple[str, ...]:
+        # Stripped before comparing, so "  BLOCKED  " blocks. A padded label
+        # that slips through is a ticket picked up despite being blocked.
         # Sorted so the reported reason is stable across label ordering.
         return tuple(
-            sorted(label for label in self.labels if label.strip().lower() in BLOCKING_LABELS)
+            sorted(
+                label.strip() for label in self.labels if label.strip().lower() in BLOCKING_LABELS
+            )
         )
 
 
@@ -126,8 +140,17 @@ class PullRequest:
     def __post_init__(self) -> None:
         if self.number <= 0:
             raise TicketError(f"pull request number must be positive, got {self.number}")
+        if not isinstance(self.base_branch, str):
+            raise TicketError(
+                f"PR #{self.number} base branch must be a string, got "
+                f"{type(self.base_branch).__name__}"
+            )
         if not self.base_branch.strip():
             raise TicketError(f"PR #{self.number} names no base branch")
+        if not isinstance(self.state, str):
+            raise TicketError(
+                f"PR #{self.number} state must be a string, got {type(self.state).__name__}"
+            )
 
     @property
     def is_open(self) -> bool:

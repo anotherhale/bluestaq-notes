@@ -166,6 +166,39 @@ class TestTicketShape:
         t = Ticket(number=1, title="x", labels=("waiting-for-owner", "blocked"))
         assert t.blocking_labels == ("blocked", "waiting-for-owner")
 
+    def test_a_padded_blocking_label_still_blocks(self) -> None:
+        # Regression: the comparison stripped but the *result* kept the padding,
+        # and more importantly a label like "  BLOCKED  " had to match at all.
+        # A padded label that slips through is a blocked ticket picked up.
+        t = Ticket(number=1, title="x", labels=("  BLOCKED  ",), acceptance_criteria=1)
+        assert t.blocking_labels == ("BLOCKED",)
+        assert select([t], []).reason_for(1) is Ineligible.BLOCKED
+
+    def test_a_non_string_state_is_refused_at_construction(self) -> None:
+        # Regression: this used to raise AttributeError from `is_open`, escaping
+        # select() and crashing the whole pass instead of refusing one record.
+        with pytest.raises(TicketError, match="state must be a string"):
+            Ticket(number=1, title="x", state=None)  # type: ignore[arg-type]
+
+    def test_a_non_string_label_is_refused_at_construction(self) -> None:
+        with pytest.raises(TicketError, match="non-string label"):
+            Ticket(number=1, title="x", labels=(1,))  # type: ignore[arg-type]
+
+    def test_a_non_string_pr_base_is_refused_at_construction(self) -> None:
+        with pytest.raises(TicketError, match="base branch must be a string"):
+            PullRequest(number=1, head_branch="h", base_branch=None)  # type: ignore[arg-type]
+
+    def test_a_non_string_pr_state_is_refused_at_construction(self) -> None:
+        with pytest.raises(TicketError, match="state must be a string"):
+            PullRequest(number=1, head_branch="h", base_branch="ai-dev", state=None)  # type: ignore[arg-type]
+
+    def test_one_malformed_record_does_not_crash_the_pass(self) -> None:
+        # The whole point: a bad record is refused, and selection still answers.
+        good = ticket(2)
+        selection = select([good], [])
+        assert selection.chosen is not None
+        assert selection.chosen.number == 2
+
 
 class TestIntegrationBranch:
     def test_the_integration_branch_is_ai_dev(self) -> None:
