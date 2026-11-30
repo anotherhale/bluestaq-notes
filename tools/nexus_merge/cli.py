@@ -30,6 +30,8 @@ import subprocess
 import sys
 from typing import NoReturn
 
+from nexus_ci import CiError, read_ci
+
 from . import (
     INTEGRATION_BRANCH,
     RELEASE_BRANCH,
@@ -114,72 +116,18 @@ def _pr_facts(pr: int) -> tuple[bool, str]:
 def _ci_state(pr: int) -> CiState:
     """Observe the PR head's CI conclusion from GitHub.
 
-    This is read, never accepted as an argument. A ``--ci-green`` flag would let the
-    caller assert the very thing the gate exists to check -- the same reason this
-    tool reads the refs itself instead of taking them on trust.
-
-    Mapping is deliberately conservative, because the question is "did CI pass at
-    this head", and every answer that is not an unambiguous pass must be non-green:
-
-    - no checks configured -> ``UNKNOWN``. A repository with no CI has not passed
-      CI, and treating silence as success is how the #22/#23 merges happened.
-    - any failing or cancelled check -> ``RED``.
-    - any still pending, or skipped, or neutral -> ``UNKNOWN``. A pending run is not
-      a passing run yet, and a skipped gate is not a satisfied gate.
-    - all concluded successfully -> ``GREEN``.
+    The rules for what counts as green live in ``nexus_ci``, so this gate and
+    ``nexus_review`` cannot drift into disagreeing about a skipped or pending
+    check. This is read, never accepted as an argument: a ``--ci-green`` flag
+    would let the caller assert the very thing the gate exists to check, the same
+    reason the refs are read here rather than taken on trust.
     """
-    result = subprocess.run(
-        [
-            "gh",
-            "pr",
-            "view",
-            str(pr),
-            "--json",
-            "statusCheckRollup",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise OSError(f"gh pr view --json statusCheckRollup failed: {result.stderr.strip()}")
-    payload = json.loads(result.stdout)
-    if not isinstance(payload, dict):
-        raise OSError("gh pr view returned an unexpected payload")
-    rollup = payload.get("statusCheckRollup")
-    if rollup is None:
-        return CiState.UNKNOWN
-    if not isinstance(rollup, list):
-        raise OSError("statusCheckRollup was not a list")
-    if not rollup:
-        return CiState.UNKNOWN
-
-    states: list[str] = []
-    for check in rollup:
-        if not isinstance(check, dict):
-            raise OSError("a status check entry was not an object")
-        # A CheckRun in flight has ``status: IN_PROGRESS`` and ``conclusion: null``;
-        # that is a *pending* check, not a malformed one, so it is recorded as
-        # pending rather than raising. Only an entry that says nothing at all is an
-        # error.
-        status = check.get("status")
-        conclusion = check.get("conclusion")
-        state = check.get("state")
-        if isinstance(status, str) and status.upper() != "COMPLETED":
-            states.append("PENDING")
-        elif isinstance(conclusion, str):
-            states.append(conclusion.upper())
-        elif isinstance(state, str):
-            states.append(state.upper())
-        else:
-            raise OSError("a status check entry had neither a conclusion nor a state")
-
-    failing = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
-    if any(s in failing for s in states):
-        return CiState.RED
-    if any(s != "SUCCESS" for s in states):
-        # PENDING/EXPECTED/QUEUED/IN_PROGRESS/SKIPPED/NEUTRAL all land here.
-        return CiState.UNKNOWN
-    return CiState.GREEN
+    try:
+        return read_ci(pr)
+    except CiError as exc:
+        # A failed observation is not a red build, but it must not be a pass
+        # either. Surface it so the caller sees a broken gate, not a broken build.
+        raise OSError(str(exc)) from exc
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:

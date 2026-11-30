@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from nexus_ci import CiState
 from nexus_review import (
     MAX_REMEDIATION_CYCLES,
     Check,
@@ -37,6 +38,12 @@ SHA_A = "a" * 40
 SHA_B = "b" * 40
 SHA_C = "c" * 40
 
+#: The CI premise for tests about the *review* axis. ``evaluate`` defaults to
+#: UNKNOWN and blocks, so a test that asserts approval must say the build was
+#: green -- the same way it says the verdict was APPROVE. CI has its own tests
+#: below; these hold it fixed so they keep testing one thing.
+GREEN = CiState.GREEN
+
 
 def _review(sha: str = SHA_A, verdict: Verdict = Verdict.APPROVE, **kw: object) -> Review:
     # A REJECT must carry a finding (enforced by Review.__post_init__); supply one
@@ -52,22 +59,22 @@ def _review(sha: str = SHA_A, verdict: Verdict = Verdict.APPROVE, **kw: object) 
 
 class TestBinding:
     def test_approval_at_the_same_sha_is_approved(self) -> None:
-        decision, reason = evaluate(_review(SHA_A), SHA_A)
+        decision, reason = evaluate(_review(SHA_A), SHA_A, ci=GREEN)
         assert decision is Decision.APPROVED
         assert SHA_A[:12] in reason
 
     def test_approval_does_not_transfer_to_a_new_head(self) -> None:
-        decision, reason = evaluate(_review(SHA_A), SHA_B)
+        decision, reason = evaluate(_review(SHA_A), SHA_B, ci=GREEN)
         assert decision is Decision.STALE
         assert SHA_A[:12] in reason and SHA_B[:12] in reason
 
     def test_approve_with_notes_is_acceptable(self) -> None:
-        decision, _ = evaluate(_review(SHA_A, Verdict.APPROVE_WITH_NOTES), SHA_A)
+        decision, _ = evaluate(_review(SHA_A, Verdict.APPROVE_WITH_NOTES), SHA_A, ci=GREEN)
         assert decision is Decision.APPROVED
 
     def test_reject_blocks_even_at_the_reviewed_sha(self) -> None:
         review = _review(SHA_A, Verdict.REJECT, findings=(Finding("HIGH", "leaks a count"),))
-        decision, reason = evaluate(review, SHA_A)
+        decision, reason = evaluate(review, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
         assert "REJECT" in reason
 
@@ -77,7 +84,7 @@ class TestBinding:
         # finding is non-blocking and the only thing left that can refuse the
         # merge is REJECT not being an acceptable verdict.
         review = _review(SHA_A, Verdict.REJECT, findings=(Finding("LOW", "naming"),))
-        decision, reason = evaluate(review, SHA_A)
+        decision, reason = evaluate(review, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
         assert "REJECT" in reason
 
@@ -86,11 +93,11 @@ class TestBinding:
         # a prefix, and any prefix comparison would treat the second as reviewed.
         reviewed = "abcdef123456" + "0" * 28
         head = "abcdef123456" + "f" * 28
-        decision, _ = evaluate(_review(reviewed), head)
+        decision, _ = evaluate(_review(reviewed), head, ci=GREEN)
         assert decision is Decision.STALE
 
     def test_no_review_blocks(self) -> None:
-        decision, reason = evaluate(None, SHA_A)
+        decision, reason = evaluate(None, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
         assert "no review" in reason
 
@@ -98,7 +105,7 @@ class TestBinding:
         # The ancestor case is the one a stale approval tries to smuggle through:
         # SHA_A was reviewed, the branch moved on to SHA_B which *contains* it.
         # Ancestry must not be consulted -- equality is the only test.
-        decision, _ = evaluate(_review(SHA_A), SHA_B)
+        decision, _ = evaluate(_review(SHA_A), SHA_B, ci=GREEN)
         assert decision is Decision.STALE
 
     @pytest.mark.parametrize("severity", ["CRITICAL", "HIGH"])
@@ -110,14 +117,14 @@ class TestBinding:
         review = _review(
             SHA_A, Verdict.APPROVE_WITH_NOTES, findings=(Finding(severity, "unresolved"),)
         )
-        decision, reason = evaluate(review, SHA_A)
+        decision, reason = evaluate(review, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
         assert severity in reason
 
     @pytest.mark.parametrize("severity", ["MEDIUM", "LOW"])
     def test_accepting_verdict_with_a_non_blocking_finding_integrates(self, severity: str) -> None:
         review = _review(SHA_A, Verdict.APPROVE_WITH_NOTES, findings=(Finding(severity, "note"),))
-        decision, _ = evaluate(review, SHA_A)
+        decision, _ = evaluate(review, SHA_A, ci=GREEN)
         assert decision is Decision.APPROVED
 
 
@@ -153,6 +160,65 @@ class TestRecordIntegrity:
         assert Review.from_dict(review.to_dict()) == review
 
 
+class TestCiIsItsOwnAxis:
+    """CI is independent of every other check ``evaluate`` makes (issue #27).
+
+    The failure these guard against: at ``4a655f2`` the review was honest and
+    every check below passed, while the backend job was red. A verdict can be
+    truthful on every axis ``evaluate`` inspected and still describe a broken
+    build, so CI has to be observed rather than inferred from the review.
+    """
+
+    def test_an_honest_approval_at_a_red_build_is_refused(self) -> None:
+        # The 4a655f2 scenario in miniature: APPROVE, same SHA, passing local
+        # checks, criteria met -- and CI red. This is the case the old gate
+        # approved.
+        decision, reason = evaluate(_review(SHA_A), SHA_A, ci=CiState.RED)
+        assert decision is Decision.CI_NOT_GREEN
+        assert "RED" in reason
+
+    def test_unobserved_ci_is_refused(self) -> None:
+        # The default. A caller that never asked GitHub has not observed green.
+        decision, reason = evaluate(_review(SHA_A), SHA_A, ci=CiState.UNKNOWN)
+        assert decision is Decision.CI_NOT_GREEN
+        assert "UNKNOWN" in reason
+
+    def test_the_default_is_unobserved_and_blocks(self) -> None:
+        # Not passing ``ci`` at all must not be a way to integrate. This is the
+        # omission hole: a caller that forgets to observe cannot pass by silence.
+        decision, _ = evaluate(_review(SHA_A), SHA_A)
+        assert decision is Decision.CI_NOT_GREEN
+
+    def test_green_ci_is_what_permits_approval(self) -> None:
+        decision, _ = evaluate(_review(SHA_A), SHA_A, ci=GREEN)
+        assert decision is Decision.APPROVED
+
+    def test_ci_is_distinct_from_blocked(self) -> None:
+        # Different remedy: blocked needs a review, this needs a green build.
+        # Collapsing them would send a coordinator to look for a review that
+        # already exists and is fine.
+        assert Decision.CI_NOT_GREEN is not Decision.BLOCKED
+        assert Decision.CI_NOT_GREEN.value != Decision.BLOCKED.value
+
+    def test_an_unreviewed_head_is_reported_as_unreviewed_not_as_ci(self) -> None:
+        # Ordering: with no review *and* red CI, the missing review is the more
+        # actionable fact, so it is reported first.
+        decision, _ = evaluate(None, SHA_A, ci=CiState.RED)
+        assert decision is Decision.BLOCKED
+
+    def test_a_stale_review_is_reported_as_stale_not_as_ci(self) -> None:
+        decision, _ = evaluate(_review(SHA_A), SHA_B, ci=CiState.RED)
+        assert decision is Decision.STALE
+
+    def test_failing_local_checks_are_reported_before_ci(self) -> None:
+        # Both are problems; the local failure is the one the reviewer can act on
+        # without another GitHub round trip, so it is named first.
+        review = _review(SHA_A, validation=(Check(command="pytest", exit_code=1),))
+        decision, reason = evaluate(review, SHA_A, ci=CiState.RED)
+        assert decision is Decision.BLOCKED
+        assert "pytest" in reason
+
+
 class TestValidationEvidenceIsRequired:
     """AC7: a verdict with no checks behind it cannot authorise integration.
 
@@ -162,13 +228,13 @@ class TestValidationEvidenceIsRequired:
     """
 
     def test_a_verdict_with_no_evidence_is_blocked(self) -> None:
-        decision, reason = evaluate(_review(validation=()), SHA_A)
+        decision, reason = evaluate(_review(validation=()), SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
         assert "no validation evidence" in reason
 
     def test_a_failing_check_blocks_even_though_the_verdict_approves(self) -> None:
         review = _review(validation=(Check("pytest", exit_code=1),))
-        decision, reason = evaluate(review, SHA_A)
+        decision, reason = evaluate(review, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
         assert "pytest" in reason and "exit 1" in reason
 
@@ -176,13 +242,13 @@ class TestValidationEvidenceIsRequired:
         # The dangerous case: evidence-shaped, but nothing happened. It must not
         # be able to pass by looking like a check.
         review = _review(validation=(Check("pytest", exit_code=1, ran=False),))
-        decision, reason = evaluate(review, SHA_A)
+        decision, reason = evaluate(review, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
         assert "not run" in reason
 
     def test_an_unmet_requirement_blocks(self) -> None:
         review = _review(requirements=(Requirement(text="AC7", satisfied=False),))
-        decision, reason = evaluate(review, SHA_A)
+        decision, reason = evaluate(review, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
         assert "AC7" in reason
 
@@ -196,7 +262,7 @@ class TestValidationEvidenceIsRequired:
                 Check("pytest", exit_code=1),
             )
         )
-        decision, _ = evaluate(review, SHA_A)
+        decision, _ = evaluate(review, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
 
     def test_evidence_and_requirements_together_authorise(self) -> None:
@@ -206,14 +272,14 @@ class TestValidationEvidenceIsRequired:
             requirements=(Requirement(text="AC7", satisfied=True),),
             validation=(Check("pytest"), Check("ruff")),
         )
-        decision, _ = evaluate(review, SHA_A)
+        decision, _ = evaluate(review, SHA_A, ci=GREEN)
         assert decision is Decision.APPROVED
 
     def test_staleness_is_reported_before_missing_evidence(self) -> None:
         # Ordering matters for the operator: a stale verdict must be re-reviewed,
         # not merely topped up with checks. Telling them "no evidence" would send
         # them to fix the wrong thing.
-        decision, reason = evaluate(_review(SHA_A, validation=()), SHA_B)
+        decision, reason = evaluate(_review(SHA_A, validation=()), SHA_B, ci=GREEN)
         assert decision is Decision.STALE
         assert "head is now" in reason
 
@@ -260,7 +326,7 @@ class TestLegacyRecords:
         assert loaded.validation == (
             Check(command="pytest, ruff, mypy -- all green", exit_code=1, ran=False),
         )
-        decision, _ = evaluate(loaded, SHA_A)
+        decision, _ = evaluate(loaded, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
 
     def test_a_legacy_string_requirement_is_read_as_unmet(self) -> None:
@@ -268,7 +334,7 @@ class TestLegacyRecords:
         raw["requirements"] = "AC7"
         loaded = Review.from_dict(raw)
         assert loaded.requirements == (Requirement(text="AC7", satisfied=False),)
-        decision, _ = evaluate(loaded, SHA_A)
+        decision, _ = evaluate(loaded, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
 
     def test_an_empty_legacy_string_is_no_evidence(self) -> None:
@@ -276,7 +342,7 @@ class TestLegacyRecords:
         raw["validation"] = ""
         loaded = Review.from_dict(raw)
         assert loaded.validation == ()
-        decision, _ = evaluate(loaded, SHA_A)
+        decision, _ = evaluate(loaded, SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
 
 
@@ -302,7 +368,7 @@ class TestLedger:
         ledger = ReviewLedger(tmp_path / "reviews.json")
         ledger.append(_review(SHA_A, pr=13))
         ledger.append(_review(SHA_A, Verdict.REJECT, pr=13, findings=(Finding("HIGH", "x"),)))
-        decision, _ = evaluate(ledger.latest_for(13), SHA_A)
+        decision, _ = evaluate(ledger.latest_for(13), SHA_A, ci=GREEN)
         assert decision is Decision.BLOCKED
 
     def test_latest_for_unknown_pr_is_none(self, tmp_path: Path) -> None:
@@ -318,20 +384,44 @@ class TestLedger:
 
 
 class _FakeRun:
-    """A stand-in for ``subprocess.run`` at the CLI's git boundary.
+    """A stand-in for ``subprocess.run`` at the CLI's process boundary.
+
+    The CLI shells out twice: ``git ls-remote`` for the head and ``gh pr view``
+    for the CI rollup. The fake answers each by argv rather than returning one
+    blob for every call, so a test can hold one axis fixed while varying the
+    other -- otherwise a test of the CI gate would silently depend on the ref
+    parsing, and vice versa.
 
     Records the argv it was asked to run, so a test can assert the CLI asks the
     *server* for the head rather than trusting a local ref.
     """
 
-    def __init__(self, stdout: str = "", returncode: int = 0, stderr: str = "") -> None:
+    #: A single successful CheckRun -- the default premise for tests about the
+    #: review axis. CI has its own tests; those that care pass ``ci_stdout``.
+    GREEN_ROLLUP = json.dumps(
+        {"statusCheckRollup": [{"status": "COMPLETED", "conclusion": "SUCCESS"}]}
+    )
+
+    def __init__(
+        self,
+        stdout: str = "",
+        returncode: int = 0,
+        stderr: str = "",
+        *,
+        ci_stdout: str | None = None,
+        ci_returncode: int = 0,
+    ) -> None:
         self.stdout = stdout
         self.returncode = returncode
         self.stderr = stderr
+        self.ci_stdout = self.GREEN_ROLLUP if ci_stdout is None else ci_stdout
+        self.ci_returncode = ci_returncode
         self.calls: list[list[str]] = []
 
     def __call__(self, argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         self.calls.append(argv)
+        if argv and argv[0] == "gh":
+            return subprocess.CompletedProcess(argv, self.ci_returncode, self.ci_stdout, "")
         return subprocess.CompletedProcess(argv, self.returncode, self.stdout, self.stderr)
 
 
@@ -578,6 +668,118 @@ def test_module_entry_point_exists() -> None:
     assert callable(entry.main)
 
 
+class TestCliCiGate:
+    """The CLI observes CI itself and reports it in its own exit code (issue #27)."""
+
+    def _ledger(self, tmp_path: Path, sha: str = SHA_A) -> Path:
+        path = tmp_path / "reviews.json"
+        ReviewLedger(path).append(_review(sha, pr=13))
+        return path
+
+    def test_a_red_build_blocks_with_its_own_exit_code(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        red = json.dumps({"statusCheckRollup": [{"status": "COMPLETED", "conclusion": "FAILURE"}]})
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n", ci_stdout=red)
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        code = cli.main(
+            ["--ledger", str(self._ledger(tmp_path)), "check", "--branch", "topic", "--pr", "13"]
+        )
+        out = json.loads(capsys.readouterr().out)
+        assert code == cli.EXIT_CI_NOT_GREEN
+        assert out["decision"] == "CI_NOT_GREEN"
+        assert out["ci"] == "RED"
+
+    def test_a_green_build_permits_exit_zero(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n")
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        code = cli.main(
+            ["--ledger", str(self._ledger(tmp_path)), "check", "--branch", "topic", "--pr", "13"]
+        )
+        out = json.loads(capsys.readouterr().out)
+        assert code == cli.EXIT_OK
+        assert out["ci"] == "GREEN"
+
+    def test_the_report_carries_the_observed_ci(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n")
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        cli.main(
+            ["--ledger", str(self._ledger(tmp_path)), "check", "--branch", "topic", "--pr", "13"]
+        )
+        out = json.loads(capsys.readouterr().out)
+        assert out["ci"] == "GREEN"
+
+    def test_a_sha_only_check_has_no_ci_and_blocks(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        # Without a PR there is nothing to ask GitHub about. UNKNOWN blocks, so a
+        # sha-only check cannot authorise a merge on its own.
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n")
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        path = self._ledger(tmp_path)
+        code = cli.main(["--ledger", str(path), "check", "--branch", "topic", "--sha", SHA_A])
+        out = json.loads(capsys.readouterr().out)
+        assert code == cli.EXIT_CI_NOT_GREEN
+        assert out["ci"] == "UNKNOWN"
+
+    def test_a_broken_observation_is_an_error_not_a_pass(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        fake = _FakeRun(stdout=f"{SHA_A}\trefs/heads/topic\n", ci_returncode=1)
+        monkeypatch.setattr(cli.subprocess, "run", fake)
+        code = cli.main(
+            ["--ledger", str(self._ledger(tmp_path)), "check", "--branch", "topic", "--pr", "13"]
+        )
+        out = json.loads(capsys.readouterr().out)
+        assert code == cli.EXIT_ERROR
+        assert "error" in out
+
+    def test_the_ci_exit_code_does_not_collide(self) -> None:
+        # Hand-listed distinctness is how a previous run let an aliased code
+        # through, so derive the set from the mapping itself.
+        codes = list(cli._DECISION_EXIT.values())
+        assert len(codes) == len(set(codes))
+        assert cli.EXIT_CI_NOT_GREEN not in {
+            cli.EXIT_OK,
+            cli.EXIT_ERROR,
+            cli.EXIT_STALE,
+            cli.EXIT_BLOCKED,
+            cli.EXIT_EXHAUSTED,
+        }
+
+
+class TestTheTwoGatesAgree:
+    """AC5: the review gate and the merge gate must not disagree about green."""
+
+    def test_both_gates_use_the_same_ci_state_type(self) -> None:
+        # Not a string comparison: the same class, so a mapping added to one is
+        # visible to the other. If either grew its own enum they would drift.
+        import nexus_merge
+        import nexus_review
+
+        assert nexus_merge.CiState is nexus_review.CiState
+        assert nexus_review.CiState.__module__ == "nexus_ci"
+
+
 class TestRemediatedFindings:
     """Regressions for the two MEDIUM findings THEMIS raised on PR #14."""
 
@@ -713,6 +915,7 @@ class TestRemediationIsBounded:
         ledger.append(_review(head, Verdict.APPROVE, pr=7))
 
         monkeypatch.setattr(cli, "_live_head", lambda *a, **k: head)
+        monkeypatch.setattr(cli, "_observe_ci", lambda pr: GREEN)
         code = cli.main(["--ledger", str(ledger_path), "check", "--branch", "x", "--pr", "7"])
         out = json.loads(capsys.readouterr().out)
         assert out["decision"] == "APPROVED"
@@ -740,6 +943,7 @@ class TestRemediationIsBounded:
         head = shas[1]
 
         monkeypatch.setattr(cli, "_live_head", lambda *a, **k: head)
+        monkeypatch.setattr(cli, "_observe_ci", lambda pr: GREEN)
         code = cli.main(["--ledger", str(ledger_path), "check", "--branch", "x", "--pr", "7"])
         out = json.loads(capsys.readouterr().out)
         assert code == cli.EXIT_OK

@@ -47,6 +47,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from nexus_ci import CiState
+
+__all__ = [
+    "INTEGRATION_BRANCH",
+    "RELEASE_BRANCH",
+    "CiState",
+    "MergeError",
+    "MergeFacts",
+    "MergeOutcome",
+    "Verdict",
+    "verify",
+]
+
 #: The only branch autonomous work may integrate into. ``main`` is owner-controlled.
 INTEGRATION_BRANCH = "ai-dev"
 
@@ -62,23 +75,6 @@ class MergeOutcome(StrEnum):
     WRONG_BASE = "WRONG_BASE"
     RELEASE_MOVED = "RELEASE_MOVED"
     CI_NOT_GREEN = "CI_NOT_GREEN"
-
-
-class CiState(StrEnum):
-    """What was observed about the PR's CI at its head.
-
-    Deliberately three states, not a bool. "I did not look" and "I looked and it was
-    red" are different failures with different remedies -- the first is a broken
-    gate, the second is a broken build -- and a bool that defaults to ``False``
-    would report both as the same thing, so the operator could not tell which they
-    were looking at. ``UNKNOWN`` is the default for exactly that reason: a caller
-    that never asked GitHub has not observed green, and must not be able to claim
-    it by saying nothing.
-    """
-
-    UNKNOWN = "UNKNOWN"
-    GREEN = "GREEN"
-    RED = "RED"
 
 
 class MergeError(ValueError):

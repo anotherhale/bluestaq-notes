@@ -300,6 +300,31 @@ into the release branch, a release branch that moved under a correct-looking bas
 and a merge onto a red build — are exactly the ones a hurried manual check waves
 through.
 
+### Ask the review gate before merging, not after
+
+`nexus_merge` checks CI *after* the merge, when it is too late. `nexus_review
+check` is the pre-merge gate: it refuses to authorise integration unless the
+review is acceptable **and** CI at that head is green. Both read the same
+definition of "green" (`tools/nexus_ci`), so they cannot disagree.
+
+```bash
+python -m nexus_review check --branch <pr-head-branch> --pr <number>
+```
+
+Branch on its exit code:
+
+- `0` — `APPROVED`: acceptable review at the live head, CI green. Safe to merge.
+- `4` — `STALE`: the head moved since the review. Re-review the new commit.
+- `5` — `BLOCKED`: no acceptable review, failing local checks, or unmet criteria.
+- `6` — `EXHAUSTED`: the remediation budget is spent. Escalate to the owner.
+- `11` — `CI_NOT_GREEN`: the review is fine but the build at this head is red or was
+  never observed. **This is a different remedy from `5`** — do not go looking for a
+  missing review; go fix the build. A sha-only check (`--sha`) has no PR to observe,
+  so it reports this too: no CI observed means none has passed.
+
+The gate observes CI itself; there is no flag to assert it green, because that
+would let the caller assert the very thing the gate exists to check.
+
 ### Ask the planner what to do next
 
 Before selecting work, ask the planner. It composes selection, review and merge
@@ -311,8 +336,8 @@ python -m nexus_cycle --input world.json   # then branch on the exit code
 ```
 
 Write `world.json` from observed GitHub state — open tickets, open PRs with their
-bases, each open PR's current head, and the review ledger. Then branch on the exit
-code:
+bases, each open PR's current head, its observed CI (`"GREEN"`/`"RED"`/`"UNKNOWN"`),
+and the review ledger. Then branch on the exit code:
 
 - `0` — `START`: an eligible ticket is waiting. Begin it.
 - `4` — `MERGE`: an approved PR is at its reviewed head. Integrate it.
@@ -320,6 +345,13 @@ code:
 - `6` — `IDLE`: nothing to escalate, nothing in flight, nothing eligible.
 - `7` — `ESCALATE`: a human is needed. Either a PR has used its remediation budget
   and is still not approved, or it targets a branch other than `ai-dev`.
+- `11` — `CI_NOT_GREEN`: an approved PR whose build is red or unobserved. Not the
+  same as `5`: the review is fine, so re-reviewing loops forever. Fix the build,
+  which moves the head and needs a fresh review.
+
+Every open PR must carry its observed CI in `world.json`; a PR whose build was not
+observed is refused rather than assumed green or assumed red. The number `11` means
+"fix the build" in `nexus_review`, `nexus_merge` and `nexus_cycle` alike.
 
 Idle is a result, not a failure. A loop that cannot say "done" cannot be trusted
 to say "next": given no way to report the backlog exhausted, an agent will

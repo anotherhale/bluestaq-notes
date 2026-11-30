@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import pytest
 
+from nexus_ci import CiState
 from nexus_cycle import Action, CycleError, World, plan
 from nexus_review import Check, Finding, Requirement, Review, Verdict
 from nexus_select import PullRequest, Ticket
 
 A = "a" * 40
 B = "b" * 40
+GREEN = CiState.GREEN
 
 
 def review(
@@ -94,21 +96,23 @@ class TestStart:
 
     def test_a_ticket_with_an_open_pr_does_not_start(self) -> None:
         result = plan(
-            World(tickets=[ticket(1)], open_prs=[pr(1)], heads={1: A}),
+            World(tickets=[ticket(1)], open_prs=[pr(1)], heads={1: A}, ci={1: GREEN}),
         )
         assert result.action is not Action.START
 
 
 class TestMerge:
     def test_an_approved_pr_at_its_head_is_merged(self) -> None:
-        world = World(tickets=[], open_prs=[pr(4)], ledger=[review(4)], heads={4: A})
+        world = World(tickets=[], open_prs=[pr(4)], ledger=[review(4)], heads={4: A}, ci={4: GREEN})
         result = plan(world)
         assert result.action is Action.MERGE
         assert result.pr == 4
 
     def test_a_stale_verdict_is_not_merged(self) -> None:
         # The head moved after review; the verdict is void.
-        world = World(tickets=[], open_prs=[pr(4)], ledger=[review(4, sha=A)], heads={4: B})
+        world = World(
+            tickets=[], open_prs=[pr(4)], ledger=[review(4, sha=A)], heads={4: B}, ci={4: GREEN}
+        )
         assert plan(world).action is Action.REVIEW
 
     def test_a_rejection_is_not_merged(self) -> None:
@@ -117,23 +121,26 @@ class TestMerge:
             open_prs=[pr(4)],
             ledger=[review(4, verdict=Verdict.REJECT, findings=(Finding("HIGH", "bad"),))],
             heads={4: A},
+            ci={4: GREEN},
         )
         assert plan(world).action is Action.REVIEW
 
     def test_a_merge_outranks_starting_new_work(self) -> None:
         # Half-delivered work comes before new work; otherwise the loop accumulates
         # unmerged PRs and loses track of what landed.
-        world = World(tickets=[ticket(7)], open_prs=[pr(4)], ledger=[review(4)], heads={4: A})
+        world = World(
+            tickets=[ticket(7)], open_prs=[pr(4)], ledger=[review(4)], heads={4: A}, ci={4: GREEN}
+        )
         assert plan(world).action is Action.MERGE
 
 
 class TestReview:
     def test_an_unreviewed_pr_needs_review(self) -> None:
-        world = World(tickets=[], open_prs=[pr(4)], heads={4: A})
+        world = World(tickets=[], open_prs=[pr(4)], heads={4: A}, ci={4: GREEN})
         assert plan(world).action is Action.REVIEW
 
     def test_review_outranks_starting_new_work(self) -> None:
-        world = World(tickets=[ticket(7)], open_prs=[pr(4)], heads={4: A})
+        world = World(tickets=[ticket(7)], open_prs=[pr(4)], heads={4: A}, ci={4: GREEN})
         assert plan(world).action is Action.REVIEW
 
 
@@ -146,6 +153,7 @@ class TestEscalate:
             open_prs=[pr(4, base_branch="main")],
             ledger=[review(4)],
             heads={4: A},
+            ci={4: GREEN},
         )
         result = plan(world)
         assert result.action is Action.ESCALATE
@@ -155,7 +163,11 @@ class TestEscalate:
         # An approved PR aimed at the release branch is still not mergeable by the
         # loop; approval does not grant permission to merge into main.
         world = World(
-            tickets=[], open_prs=[pr(4, base_branch="main")], ledger=[review(4)], heads={4: A}
+            tickets=[],
+            open_prs=[pr(4, base_branch="main")],
+            ledger=[review(4)],
+            heads={4: A},
+            ci={4: GREEN},
         )
         assert plan(world).action is Action.ESCALATE
 
@@ -166,7 +178,9 @@ class TestEscalate:
             ledger.append(
                 review(4, sha=sha, verdict=Verdict.REJECT, findings=(Finding("HIGH", "x"),))
             )
-        world = World(tickets=[], open_prs=[pr(4)], ledger=ledger, heads={4: "4" * 40})
+        world = World(
+            tickets=[], open_prs=[pr(4)], ledger=ledger, heads={4: "4" * 40}, ci={4: GREEN}
+        )
         result = plan(world)
         assert result.action is Action.ESCALATE
         assert result.remediation_cycles >= 3
@@ -182,6 +196,7 @@ class TestEscalate:
             open_prs=[pr(5), pr(4)],
             ledger=[*ledger, review(5)],
             heads={5: A, 4: "4" * 40},
+            ci={5: GREEN, 4: GREEN},
         )
         assert plan(world).action is Action.ESCALATE
 
@@ -190,7 +205,9 @@ class TestEscalate:
             review(4, sha=s, verdict=Verdict.REJECT, findings=(Finding("HIGH", "x"),))
             for s in ("1" * 40, "2" * 40, "3" * 40, "4" * 40)
         ]
-        world = World(tickets=[ticket(7)], open_prs=[pr(4)], ledger=ledger, heads={4: "4" * 40})
+        world = World(
+            tickets=[ticket(7)], open_prs=[pr(4)], ledger=ledger, heads={4: "4" * 40}, ci={4: GREEN}
+        )
         assert plan(world).action is Action.ESCALATE
 
     def test_an_approved_pr_is_never_escalated_even_with_a_long_history(self) -> None:
@@ -200,7 +217,9 @@ class TestEscalate:
             for s in ("1" * 40, "2" * 40, "3" * 40)
         ]
         ledger.append(review(4, sha="9" * 40))
-        world = World(tickets=[], open_prs=[pr(4)], ledger=ledger, heads={4: "9" * 40})
+        world = World(
+            tickets=[], open_prs=[pr(4)], ledger=ledger, heads={4: "9" * 40}, ci={4: GREEN}
+        )
         assert plan(world).action is Action.MERGE
 
 
@@ -211,8 +230,93 @@ class TestTheMostRecentReviewWins:
             review(4, sha=A),
             review(4, sha=B, verdict=Verdict.REJECT, findings=(Finding("HIGH", "regression"),)),
         ]
-        world = World(tickets=[], open_prs=[pr(4)], ledger=ledger, heads={4: B})
+        world = World(tickets=[], open_prs=[pr(4)], ledger=ledger, heads={4: B}, ci={4: GREEN})
         assert plan(world).action is Action.REVIEW
+
+
+class TestCiIsItsOwnAxis:
+    """#27: an honest approval at a red build must not be planned for merge.
+
+    The planner is where the loop decides what to do next. If it folds CI into the
+    review verdict it will plan MERGE on a red build, which is exactly how ``4a655f2``
+    landed. Each test below is one shape of that failure.
+    """
+
+    def test_a_red_build_is_not_merged(self) -> None:
+        world = World(
+            tickets=[],
+            open_prs=[pr(4)],
+            ledger=[review(4)],
+            heads={4: A},
+            ci={4: CiState.RED},
+        )
+        assert plan(world).action is not Action.MERGE
+
+    def test_an_unobserved_build_is_not_merged(self) -> None:
+        world = World(
+            tickets=[],
+            open_prs=[pr(4)],
+            ledger=[review(4)],
+            heads={4: A},
+            ci={4: CiState.UNKNOWN},
+        )
+        assert plan(world).action is not Action.MERGE
+
+    def test_a_red_build_is_not_sent_back_for_review(self) -> None:
+        # The distinct action matters: a review already exists and is fine, and
+        # re-reviewing cannot make a build pass. Planning REVIEW here loops forever.
+        world = World(
+            tickets=[],
+            open_prs=[pr(4)],
+            ledger=[review(4)],
+            heads={4: A},
+            ci={4: CiState.RED},
+        )
+        assert plan(world).action is Action.CI_NOT_GREEN
+
+    def test_the_reason_names_the_build_not_the_review(self) -> None:
+        world = World(
+            tickets=[],
+            open_prs=[pr(4)],
+            ledger=[review(4)],
+            heads={4: A},
+            ci={4: CiState.RED},
+        )
+        reason = plan(world).reason.lower()
+        assert "ci" in reason or "build" in reason
+
+    def test_green_ci_lets_an_approval_merge(self) -> None:
+        world = World(
+            tickets=[],
+            open_prs=[pr(4)],
+            ledger=[review(4)],
+            heads={4: A},
+            ci={4: GREEN},
+        )
+        assert plan(world).action is Action.MERGE
+
+    def test_a_red_build_does_not_exhaust_remediation(self) -> None:
+        # A red build is not a review finding: it must not consume the remediation
+        # budget, or fixing CI would burn the cycles the loop needs for real review.
+        # One rejection followed by an approval is one completed cycle; a red build
+        # on top of that must still read as CI_NOT_GREEN, not as another cycle.
+        from nexus_review import remediation_state
+
+        ledger = [
+            review(4, sha=A, verdict=Verdict.REJECT, findings=(Finding("HIGH", "x"),)),
+            review(4, sha=B),
+        ]
+        before = remediation_state(ledger, 4)
+        assert before.cycles == 1
+        world = World(
+            tickets=[],
+            open_prs=[pr(4)],
+            ledger=ledger,
+            heads={4: B},
+            ci={4: CiState.RED},
+        )
+        assert plan(world).action is Action.CI_NOT_GREEN
+        assert remediation_state(ledger, 4) == before
 
 
 class TestShape:
@@ -222,16 +326,22 @@ class TestShape:
         with pytest.raises(CycleError, match="no observed head"):
             World(tickets=[], open_prs=[pr(4)], heads={})
 
+    def test_an_open_pr_without_an_observed_build_is_refused(self) -> None:
+        # Defaulting this to "not green" would plan CI_NOT_GREEN forever on a PR
+        # nobody observed, and defaulting it to green is the false pass of #27.
+        with pytest.raises(CycleError, match="no observed CI"):
+            World(tickets=[], open_prs=[pr(4)], heads={4: A}, ci={})
+
     def test_a_blank_head_is_refused(self) -> None:
         with pytest.raises(CycleError, match="non-empty"):
-            World(tickets=[], open_prs=[], heads={4: "  "})
+            World(tickets=[], open_prs=[], heads={4: "  "}, ci={4: GREEN})
 
     def test_a_duplicated_pr_is_refused(self) -> None:
         with pytest.raises(CycleError, match="twice"):
-            World(tickets=[], open_prs=[pr(4), pr(4)], heads={4: A})
+            World(tickets=[], open_prs=[pr(4), pr(4)], heads={4: A}, ci={4: GREEN})
 
     def test_a_non_open_pr_in_the_open_list_is_refused(self) -> None:
         # A closed PR in the open list means the read is stale, and "MERGE a merged
         # PR" is the shape of the failure that follows.
         with pytest.raises(CycleError, match="read stale"):
-            World(tickets=[], open_prs=[pr(4, state="CLOSED")], heads={4: A})
+            World(tickets=[], open_prs=[pr(4, state="CLOSED")], heads={4: A}, ci={4: GREEN})

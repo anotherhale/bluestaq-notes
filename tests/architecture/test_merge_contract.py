@@ -100,3 +100,43 @@ def test_the_guidance_documents_the_ci_exit_code() -> None:
         "a coordinator reading the skill must learn that exit 11 means a merge onto a "
         "red build, or it will treat it as an unknown failure"
     )
+
+
+def test_the_guidance_documents_every_review_exit_code() -> None:
+    # Same drift, other tool. #27 added a pre-merge gate with its own exit codes;
+    # if the skill does not list them a coordinator will read 11 as an unknown
+    # failure and retry the merge, which is the behaviour the gate exists to stop.
+    from nexus_review import cli as review_cli
+
+    text = SKILL.read_text()
+    codes = [
+        review_cli.EXIT_OK,
+        review_cli.EXIT_STALE,
+        review_cli.EXIT_BLOCKED,
+        review_cli.EXIT_EXHAUSTED,
+        review_cli.EXIT_CI_NOT_GREEN,
+    ]
+    missing = [c for c in codes if f"`{c}`" not in text]
+    assert not missing, f"the coordination skill does not document review exit codes: {missing}"
+
+
+def test_the_guidance_documents_every_cycle_action() -> None:
+    # The planner's exit code *is* its instruction. Adding CI_NOT_GREEN to the enum
+    # without a documented code leaves a coordinator reading 11 as an unknown failure
+    # and retrying the merge.
+    from nexus_cycle import Action
+    from nexus_cycle import cli as cycle_cli
+
+    text = SKILL.read_text()
+    missing = [a.value for a in Action if f"`{cycle_cli._ACTION_CODES[a]}`" not in text]
+    assert not missing, f"the coordination skill does not document cycle actions: {missing}"
+
+
+def test_the_guidance_documents_the_shared_ci_definition() -> None:
+    # AC5: the two gates must not disagree about green. The skill must point a
+    # reader at the one shared definition, or someone will add a second one.
+    text = SKILL.read_text()
+    assert "tools/nexus_ci" in text, (
+        "the skill must name tools/nexus_ci as the single definition of green, so the "
+        "review and merge gates are not re-derived independently"
+    )
