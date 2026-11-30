@@ -157,9 +157,15 @@ Never:
 - Delete branches without authorization.
 - Overwrite uncommitted changes.
 - Push to `main`.
-- Merge a PR.
+- Merge to `main`, or merge any PR that targets `main`.
+- Merge a PR without a valid SHA-bound THEMIS `APPROVE` or `APPROVE_WITH_NOTES`
+  verdict for the *current* head SHA.
 
-All autonomous engineering work must remain on the designated feature branch.
+Autonomous work integrates into `ai-dev`, never into `main`. `main` is the
+owner's release branch: the owner promotes `ai-dev` into `main` manually. NEXUS
+merges THEMIS-approved PRs into `ai-dev` and verifies the merge afterwards. The
+contract is `docs/NEXUS/branch-policy.json`, held to these documents by
+`tests/architecture/test_branch_policy.py`.
 
 ## Checkpointing
 

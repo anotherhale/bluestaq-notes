@@ -92,7 +92,16 @@ FORBIDS_RELEASE_MERGE = (
 #: of the integration branch and an explicit prohibition on merging the release
 #: branch. ``NEXUS.md`` is the coordinator's own mandate; ``AGENTS.md`` is what
 #: every other agent reads first.
+#:
+#: AC2 names the *prompt and skills*, not just the prose documents. The skills
+#: under ``.agents/skills/nexus-*`` are what NEXUS actually loads at runtime, so a
+#: stale sentence there outranks any amount of correct Markdown: the recovery
+#: skill said "Never: Merge a PR" and "all work must remain on the designated
+#: feature branch" while this repository integrated into ``ai-dev``.
+SKILLS_DIR = ROOT / ".agents" / "skills"
+NEXUS_SKILLS = tuple(sorted(SKILLS_DIR.glob("nexus-*/SKILL.md")))
 POLICY_DOCUMENTS = (NEXUS_DOC, AGENTS_DOC)
+POLICY_SOURCES = POLICY_DOCUMENTS + NEXUS_SKILLS
 
 #: Every key the rest of this module reads. Checked up front so a mangled
 #: contract fails as a missing-key assertion instead of as a KeyError inside a
@@ -168,19 +177,38 @@ def test_every_work_branch_prefix_gets_a_push_run(prefix: str) -> None:
 
 
 def _sentences(text: str) -> list[str]:
-    """Sentence-ish fragments of prose, with Markdown and code fences dropped."""
+    """Sentence-ish fragments of prose, with Markdown and code fences dropped.
+
+    A bullet under a negating heading inherits that negation: ``Never:`` followed
+    by ``- Push to `main`.`` is one prohibition, not two fragments. Carrying the
+    heading forward is what lets this rule read real documentation instead of
+    only the single-sentence examples in the tests.
+    """
     fragments: list[str] = []
     in_fence = False
+    negating_context = False
     for line in text.splitlines():
         if line.strip().startswith("```"):
             in_fence = not in_fence
             continue
         if in_fence:
             continue
-        stripped = line.strip().lstrip("-*|").strip()
-        if not stripped or stripped.startswith("#"):
+        stripped = line.strip()
+        if not stripped:
             continue
-        fragments.extend(part for part in re.split(r"(?<=[.!?])\s+", stripped) if part.strip())
+        is_bullet = bool(re.match(r"^[-*|]\s*", stripped))
+        body = stripped.lstrip("-*|").strip()
+        if not body:
+            continue
+        if not is_bullet:
+            if body.startswith("#") or body.endswith(":"):
+                negating_context = bool(NEGATION.search(body))
+                continue
+            if body.startswith("#"):
+                continue
+        elif negating_context:
+            body = f"never {body}"
+        fragments.extend(part for part in re.split(r"(?<=[.!?])\s+", body) if part.strip())
     return fragments
 
 
@@ -265,10 +293,41 @@ def test_document_explicitly_forbids_merging_the_release_branch(document: Path) 
     )
 
 
-@pytest.mark.parametrize("document", POLICY_DOCUMENTS, ids=lambda path: path.name)
+@pytest.mark.parametrize("document", POLICY_SOURCES, ids=lambda path: str(path.name))
 def test_document_does_not_place_autonomous_work_on_the_release_branch(document: Path) -> None:
     claims = release_branch_claims(document.read_text())
     assert not claims, (
         f"{document.name} places autonomous work on the release branch: {claims}. The release "
         f"branch is owner-controlled; agent PRs target {_load_policy()['integration_branch']!r}."
+    )
+
+
+def test_every_nexus_skill_is_covered_by_the_policy_check() -> None:
+    # A skill added later must not be able to reintroduce the contradiction just
+    # by being new; the glob has to keep finding the skills it is meant to police.
+    assert NEXUS_SKILLS, f"no NEXUS skills found under {SKILLS_DIR}; the policy check is vacuous"
+    names = {path.parent.name for path in NEXUS_SKILLS}
+    assert names == {
+        "nexus-agent-coordination",
+        "nexus-architecture-guardian",
+        "nexus-autonomous-recovery",
+        "nexus-dependency-planner",
+        "nexus-vertical-slice-engineering",
+    }, f"the NEXUS skill set changed; update this expectation and the policy check: {names}"
+
+
+@pytest.mark.parametrize("skill", NEXUS_SKILLS, ids=lambda path: path.parent.name)
+def test_skill_does_not_forbid_the_integration_merge(skill: Path) -> None:
+    # The recovery skill forbade "Merge a PR" outright, which contradicts the
+    # loop it exists to support: NEXUS is authorised to merge approved PRs into
+    # ai-dev. What must be forbidden is merging *main*, or merging without a
+    # current SHA-bound review.
+    text = skill.read_text()
+    blanket = re.search(
+        r"^-\s*Merge a PR\.?\s*$|^-\s*Merge PRs?\.?\s*$", text, re.MULTILINE | re.IGNORECASE
+    )
+    assert blanket is None, (
+        f"{skill.parent.name} forbids merging a PR outright ({blanket.group(0).strip()!r}). "
+        "NEXUS merges THEMIS-approved PRs into the integration branch; only merging the release "
+        "branch, or merging without a valid SHA-bound verdict, is forbidden."
     )
