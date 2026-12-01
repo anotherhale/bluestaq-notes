@@ -14697,3 +14697,78 @@ Bind the frontend `AuditAction` union to `domain/organization/audit.py` with an
 architecture test (the shape `tests/architecture/test_branch_policy.py` already
 uses: read both files, assert set equality). It is the reason `audit.exported`
 was missing and will be missing again for the next server-side action.
+
+---
+
+## Run `NEX-2026-12-01-136` — showcase demo dataset delivered, and NEX-135 was already in flight
+
+**Status: PR #56 MERGED into `ai-dev` as squash `14b7b20`.** Run started from the
+owner's resume directive, reconciled state first, and found that the *next*
+recommended slice (NEX-135) already had an open PR (#55) — so the resume did not
+start a duplicate.
+
+### Task selected and why
+
+The owner's directive named a showcase dataset as the active task; the previous
+run had shipped it as PR #56 and left it under review. Resuming therefore meant
+finishing that review rather than opening anything new.
+
+### What was delivered (PR #56, reviewed at `63cd69f`)
+
+Seven personas (`a1111111…`–`a7777777…`), 26 folders, 36 written notes, 57 grants,
+50 stars; a development-only `notes-service showcase [--reset] [--now]`; and a
+container path that seeds the showcase **instead of** the generated set. Reset
+deletes rows from every table in `Base.metadata` child-first and never touches
+DDL or `alembic_version`; wipe and seed commit in one transaction, so a reset
+against a live API never serves a half-empty database.
+
+### Review findings — three, all fixed before the reviewed SHA
+
+The first pass found:
+
+1. **MEDIUM — the starred view had no caller-scoping test.** Every starred-view
+   test used notes the caller had starred themselves, so
+   `WHERE note_id IN (SELECT note_id FROM note_stars)` passed all 2769 tests.
+   Fixed with a test over a note only a collaborator starred (Sarah on Alex's
+   "System Reliability Goals"). Under that mutation the new test is the **only**
+   failure in the whole suite — the finding was real, and the test is the sole
+   guard against it.
+2. **LOW — `--now` accepted a naive value** and produced naive timestamps, which
+   the timezone-aware columns would reinterpret in the session timezone. A naive
+   reference is now read as UTC, with a test asserting both the offset and that
+   the instants match an explicit-UTC reference.
+3. **LOW — `showcase_user_ids()` was dead code**; removed with its imports.
+
+A first attempt at proving finding 1 with a mutation was itself wrong: mutating
+`is_starred` to `True` kills the *pre-existing* test too, so it proved nothing
+about coverage. The honest mutation is the unscoped **filter**, and the
+distinction matters — a mutation that kills both tests cannot show that either
+one was missing.
+
+### Validation
+
+`ruff format --check` 417 files unchanged · `ruff check` clean · `mypy` clean
+(175 files) · `pytest` **2770 passed / 4 skipped** · CI 2/2 green at `63cd69f`
+(push and pull_request runs, both jobs) · live stack through the nginx proxy
+**27/27**, DB counts exactly 7 / 26 / 36 / 57 / 50.
+
+THEMIS `APPROVE_WITH_NOTES` at `63cd69f`, **0 remediation cycles**; `nexus_review
+check` returned `decision: APPROVED`, `ci: GREEN` for that head.
+
+### Observation recorded, not ticketed
+
+The editor reports "Unsaved changes" on a freshly opened note (seen while
+demoing the showcase data). It is a real UI defect, it is not introduced by this
+slice, and it is recorded in `docs/DEMO_DATA.md` rather than filed as a ticket:
+the directive forbids inventing tickets, and this needs a decision about what
+"dirty" should mean for a document that has not been edited.
+
+### Next best action
+
+**Resume PR #55 (NEX-135), not a new slice.** It is open against `ai-dev`, two
+commits, CI green at `4707418`, and it carries no review comment yet — so the
+work left is an independent THEMIS review of that exact SHA, remediation if it
+finds anything, and the merge. Blocked work is unchanged: Issue #7 needs a real
+Jev/System One vendor contract and PR #10 targets `main` rather than `ai-dev`;
+both are owner decisions.
+

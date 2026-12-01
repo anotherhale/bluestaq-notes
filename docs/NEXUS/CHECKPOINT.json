@@ -6,7 +6,7 @@
   ],
   "branch": "ai-dev",
   "ci_status": "CI 2/2 green at reviewed head b238e5c (push run 46740429236 and pull_request run 46740439836, both completed/success, read per job via gh run view --json jobs: zero failed steps); merged to ai-dev as a739901, verified by nexus_merge (outcome VERIFIED, main unchanged at 48ef6fc).",
-  "commit": "a73990142d562f34df492c90a210ea9b83c1feab",
+  "commit": "14b7b20b5e34f196a8ec4ce0a00d88939819ce01",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -107,30 +107,30 @@
     }
   ],
   "decisions_this_run": [
-    "The slug is preserved across a rename rather than regenerated from the new name: it is the stable handle other records resolve through, and the organization itself already keeps name and slug apart.",
-    "The rename request models are strict, so the slug cannot be changed through a rename body even though the use case would ignore it; a silently ignored field is a lie to the client.",
-    "Another organization's unit or team answers 404, not 403, per ADR-008: the caller has no relationship to the resource, so its existence must not leak.",
-    "Delete was deliberately not delivered with rename: it needs a product decision about what happens to a team's members and a unit's children, which a rename does not.",
-    "The persistence tests read through a second engine over a file-backed database, because the suite's shared StaticPool connection makes an uncommitted change visible to the next session and would let a missing commit pass."
+    "Reset deletes rows from Base.metadata in reverse dependency order and never touches DDL or alembic_version: a demo reset must be safe on a migrated database and must not require a rebuild.",
+    "Wipe and seed commit in one transaction, so a reset against a live API serves either the old dataset or the new one, never a half-empty database.",
+    "The container seeds showcase *instead of* the generated set: the identity selector is built from the identities endpoint, and seeding both would offer twenty people in a seven-person demo.",
+    "A naive --now is read as UTC rather than as server-local time; the columns are timezone-aware and the alternative is a silent shift.",
+    "The next recommended slice (NEX-135) was not restarted: PR #55 already carries it, CI green. Reconciliation precedes selection."
   ],
-  "last_completed": "NEX-134 unit/team rename delivered and merged (PR #54, squash a739901). THEMIS APPROVE_WITH_NOTES at b238e5c with 1 remediation cycle: the claim that a rejected rename keeps its draft had no test (the NEX-123 shape), fixed at b238e5c and mutation-proven by F9/F10. 13 HTTP contract tests, 2 persistence tests reading through a second independent engine, 8 frontend tests; 26 mutants (14 backend + 2 commit + 10 frontend), 0 survived. Prior: NEX-133 member invitation (PR #53, squash 77b489a, THEMIS APPROVE_WITH_NOTES at faeb487, 0 remediation cycles, 12/12 mutants killed, live smoke 17/17 and 7/7).",
-  "next_action": "Implement the audit-action drift guard as a small test-only slice (NEX-135), then survey again. Blocked work is unchanged: Issue #7 needs a real Jev/System One vendor contract (none reachable) and PR #10 targets main rather than ai-dev (retargeting is an owner decision). The remaining Issue #2 console candidate is unit/team delete, which needs a product decision about team members and unit children.",
-  "next_recommended": "NEX-135: a test that reads domain/organization/audit.py and frontend/src/api/types.ts and asserts the AuditAction enum and the TS union are the same set, in both directions.",
-  "next_task": "Bind the frontend AuditAction union to domain/organization/audit.py with an architecture test (set equality, the shape tests/architecture/test_branch_policy.py already uses). This slice had to add audit.exported by hand because the server has emitted it since NEX-127 and the union omitted it; nothing stops the next server-side action from going unlabelled and unfilterable the same way.",
-  "pr_state": "PR #54 MERGED (squash a739901, THEMIS APPROVE_WITH_NOTES at b238e5c, 1 remediation cycle).",
-  "product_commit": "a73990142d562f34df492c90a210ea9b83c1feab",
+  "last_completed": "PR #56 showcase demo dataset delivered and merged (squash 14b7b20). THEMIS APPROVE_WITH_NOTES at 63cd69f, 0 remediation cycles: a MEDIUM coverage gap (the starred-view filter had no caller-scoping test; an unscoped filter passed all 2769 tests and the new test is the only failure under that mutation), a LOW (naive --now read as UTC) and a LOW (dead code) were found in the first pass and fixed before the reviewed SHA. Prior: NEX-134 unit/team rename (PR #54, squash a739901, 1 remediation cycle).",
+  "next_action": "THEMIS-review PR #55 at its current head, remediate any finding, merge to ai-dev, then survey again. Blocked work is unchanged: Issue #7 needs a real Jev/System One vendor contract (none reachable) and PR #10 targets main rather than ai-dev (retargeting is an owner decision). The remaining Issue #2 console candidate is unit/team delete, which needs a product decision about team members and unit children.",
+  "next_recommended": "PR #55 (NEX-135): bind the frontend AuditAction union to domain/organization/audit.py with a set-equality architecture test.",
+  "next_task": "Review and land PR #55 (NEX-135): the architecture test that binds the frontend AuditAction union to domain/organization/audit.py in both directions. The work is already written and CI-green; what remains is an independent THEMIS review of 4707418, remediation if it finds anything, and the merge. Do not open a duplicate branch.",
+  "pr_state": "PR #56 MERGED (squash 14b7b20, THEMIS APPROVE_WITH_NOTES at 63cd69f, 0 remediation cycles). PR #55 (NEX-135 audit-action parity) OPEN against ai-dev, CI green at 4707418, no review recorded yet.",
+  "product_commit": "14b7b20b5e34f196a8ec4ce0a00d88939819ce01",
   "product_commit_note": "Squash merge of PR #54 (NEX-134). The reviewed head b238e5c is not an ancestor by construction; the reviewed content was verified present at the merge commit (organizations.py carries both rename routes, AdminOrgChart carries RenameForm, and AdminConsole.test.tsx carries the rejected-draft regression test).",
-  "project_phase": "NEX-134 - unit and team rename reachable from the admin console, merged into ai-dev (PR #54). OrganizationUnit.rename and Team.rename had existed in the domain since the hierarchy landed with no caller at any layer, so a typo in a unit or team name was permanent from every surface including the console that creates them. Two use cases now expose PATCH /organizations/{id}/units/{unit_id} and PATCH /organizations/{id}/teams/{team_id} behind manage_units / manage_teams: the slug (the stable handle) is preserved, the version is bumped, another organization's resource is absent (404) per ADR-008, strict request models mean a slug cannot be smuggled through a rename body, blank and over-long names are refused by the domain name type, and unit.renamed / team.renamed are audited with previous_name + name + slug inside the mutation's own UoW before commit. The console renders an inline RenameForm on each unit heading and team row that offers no slug field, refuses a blank or unchanged name client-side, and keeps the draft open when the server refuses.",
-  "push_status": "merged to ai-dev as squash a739901; branch feat/nex-134-unit-team-rename deleted remotely",
+  "project_phase": "PR #56 showcase demo dataset, merged into ai-dev: seven personas, 26 folders, 36 written notes, 57 grants, 50 stars, authored in infrastructure/db/showcase_content.py with deterministic uuid5 ids and timestamps relative to a reference time; showcase_seed.py seeds idempotently and reset_demo_data wipes every table in Base.metadata child-first without touching DDL or alembic_version, committing wipe and seed in one transaction. notes-service showcase [--reset] [--now] refuses outside ENVIRONMENT=development; the container seeds showcase instead of the generated set. 42 showcase tests, 24 of which drive the real routes as the personas. Prior: NEX-134 unit/team rename (PR #54).",
+  "push_status": "merged to ai-dev as squash 14b7b20; branch feat/showcase-demo-data deleted remotely",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "risks": [
-    "The rename route applies last-write-wins to the name and bumps the version; it does not take the current version as a precondition, so two operators renaming at once means the later request wins silently. Accepted for a display name; revisit if renames ever drive external references.",
-    "The console does not re-read the structure after a rename, so another operator's concurrent change appears on the next load.",
-    "Nothing binds the frontend AuditAction union to the Python enum. This slice had to add audit.exported by hand; the next server-side action can go unlabelled and unfilterable the same way. NEX-135 is the proposed guard.",
-    "Mutation harnesses in this repository must disable bytecode caching: two apparent survivors here were CPython re-importing a stale .pyc after the source was rewritten twice inside one mtime tick. A harness that can silently re-import the wrong source manufactures confidence."
+    "The showcase seed is additive, so SEED_SHOWCASE_DATA=true on a database that already holds the generated demo set produces twenty-one identities. Documented in docs/DEMO_DATA.md; the CLI reset is the clean path.",
+    "SEED_SHOWCASE_DATA=true with ENVIRONMENT!=development makes the entrypoint exit (the CLI refuses), so a misconfiguration crash-loops rather than seeding a production database. Fail-closed, accepted.",
+    "The editor reports 'Unsaved changes' on a freshly opened note (observed while demoing the showcase data). Recorded in docs/DEMO_DATA.md as a candidate slice; not ticketed, because it needs a product decision about what 'dirty' means for an unedited document.",
+    "Nothing binds the frontend AuditAction union to the Python enum yet; PR #55 (NEX-135) is the proposed guard and is open, CI green."
   ],
-  "run_id": "NEX-2026-12-01-134",
-  "run_summary": "Delivered NEX-134 unit and team rename end to end over domain methods that had no caller: two use cases, two PATCH routes, strict request models, audit events, and an inline console form that keeps a rejected draft. THEMIS APPROVE_WITH_NOTES, 1 remediation cycle, merged to ai-dev (a739901). 26 mutants killed.",
+  "run_id": "NEX-2026-12-01-136",
+  "run_summary": "Resumed the showcase dataset slice and carried it through independent review to the merge: three review findings fixed before the reviewed SHA (MEDIUM the starred-view filter had no caller-scoping test, LOW naive --now, LOW dead code), THEMIS APPROVE_WITH_NOTES at 63cd69f with 0 remediation cycles, merged to ai-dev as 14b7b20. Found on reconciliation that the next recommended slice (NEX-135) already has an open PR (#55, CI green at 4707418) and did not duplicate it.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
   "task_statuses": {
@@ -142,15 +142,15 @@
     "NEX-133": "MERGED into ai-dev as 77b489a (PR #53). THEMIS APPROVE_WITH_NOTES at faeb487, 0 remediation cycles; 3 defects fixed in-PR and mutation-proven; 12/12 mutants killed; live sqlite smoke 17/17 and 7/7 at MAX_PAGE_SIZE=5; CI 2/2 green per step.",
     "NEX-134": "MERGED into ai-dev as a739901 (PR #54). THEMIS APPROVE_WITH_NOTES at b238e5c, 1 remediation cycle (a MEDIUM coverage gap: the rejected-draft behaviour was claimed and untested). 2726 backend tests / 317 frontend tests; 26 mutants killed; nexus_merge VERIFIED."
   },
-  "timestamp": "2026-12-01T20:50:00+00:00",
+  "timestamp": "2026-12-01T22:20:00+00:00",
   "tracking_issue": "#2 open (admin platform). Console slices delivered: member lifecycle, reporting line, structure editing (create/move), audit viewer + CSV export, agent approvals, co-signature inbox, team rosters, member invitation, unit/team rename. Remaining candidate: unit/team delete, which needs a product decision (team members, unit children). #7 open (JEV MCP transport slice delivered; real live Jev/System One integration blocked - no authoritative vendor contract exists).",
   "uncommitted_work": "none after this record commit",
   "validation": {
-    "backend": "2726 passed, 4 skipped (pytest, 52.6s); includes 13 new rename contract tests and 2 persistence tests",
-    "frontend": "317 passed (vitest), 21 files",
-    "gates": "ruff format --check clean (412 files), ruff check clean, mypy clean (173 files), tsc -b --force clean, eslint clean, vite build OK; CI 2/2 green at b238e5c per job and step",
-    "live": "not re-run this slice: the rename contract is exercised end to end by the HTTP tests against the real app and by a second-engine persistence test; the sqlite smoke script does not cover organization structure routes",
-    "mutations": "26 probes killed, 0 survived: 14 backend guards (capability gate, cross-org absence, rename applied, commit, audit action, previous_name, audit ordering, slug smuggling), 2 commit-only, 10 frontend (capability gating x2, blank/unchanged submit, fake gate/cross-org/slug/audit/blank, console rethrow, console error surfacing)"
+    "backend": "2770 passed, 4 skipped (pytest, 54.2s); includes 42 showcase tests (24 HTTP persona tests + 18 persistence/dataset tests)",
+    "frontend": "unchanged this slice (317 tests last run on ai-dev)",
+    "gates": "ruff format --check clean (417 files), ruff check clean, mypy clean (175 files); CI 2/2 green at 63cd69f per job, both push and pull_request runs",
+    "live": "docker compose stack verified through the nginx proxy: 27/27 end-to-end checks; DB counts exactly 7 users / 26 folders / 36 notes / 57 grants / 50 stars; all seven personas present in /api/v1/demo/identities",
+    "mutations": "6 probes killed, 0 survived: READ->WRITE widened, share added to a private note, share removed, note pinned to the wrong folder, naive --now normalisation removed, starred filter unscoped (the last one is caught only by the new test)"
   },
   "validation_status": "green"
 }

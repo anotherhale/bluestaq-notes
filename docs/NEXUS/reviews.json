@@ -1963,5 +1963,71 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [],
+    "notes": [
+      "Fixed at this SHA, found in the first pass: MEDIUM the starred-view filter had no caller-scoping test (an unscoped filter passed all 2769 tests); the new test is the only failure under that mutation. LOW --now accepted a naive value and is now read as UTC, with a test. LOW dead showcase_user_ids() removed.",
+      "Mutation evidence, recorded as notes because a killed mutant exits 1: READ->WRITE widened, share added to a private note, share removed, note pinned to the wrong folder, naive --now normalisation removed, starred filter unscoped. All killed.",
+      "Accepted trade-off: SEED_SHOWCASE_DATA=true with ENVIRONMENT!=development makes the entrypoint exit, because the showcase CLI refuses there. A misconfiguration crash-loops instead of seeding a production database; fail-closed is the intended direction.",
+      "Known gap, not introduced here: the editor shows 'Unsaved changes' on a freshly opened note; recorded in docs/DEMO_DATA.md as a candidate ticket."
+    ],
+    "pr": 56,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "showcase dataset seeds deterministically and idempotently"
+      },
+      {
+        "satisfied": true,
+        "text": "reset wipes every application row and preserves schema and alembic_version"
+      },
+      {
+        "satisfied": true,
+        "text": "CLI refuses outside ENVIRONMENT=development"
+      },
+      {
+        "satisfied": true,
+        "text": "seeded sharing graph is enforced by the real HTTP routes"
+      },
+      {
+        "satisfied": true,
+        "text": "container seeds showcase instead of the generated set"
+      },
+      {
+        "satisfied": true,
+        "text": "docs record roster, operations and reset semantics"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "63cd69f584a590b8f3d5783dc65d42e16bb69e66",
+    "validation": [
+      {
+        "command": ".venv/bin/ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "gh pr checks 56",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
