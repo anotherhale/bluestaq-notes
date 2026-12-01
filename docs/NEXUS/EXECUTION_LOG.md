@@ -13964,3 +13964,83 @@ Squash-merged as `aa6a9a7afd5f4dd6650eb57f2eccaec54e0c077d`. Verified with
 `APPROVE_WITH_NOTES` recorded against `548a5a8` via `nexus_review`; the reviewed
 branch head is orphaned by the squash, as expected, and the net diff was confirmed
 present in `aa6a9a7`.
+
+## NEX-127 (run 2026-11-30) — Organization audit-trail **CSV export** (#2 / M4.4, backend)
+
+**Status: MERGED — PR #42 squash into `ai-dev`; THEMIS `APPROVE_WITH_NOTES` at `0404da3` after one remediation cycle; CI 4/4 green.**
+
+NEX-124 shipped the audit-trail read backend and NEX-126 rendered it, but an
+auditor could not take the trail *out* of the system. #2's last audit follow-up
+called for a CSV export gated on a capability distinct from viewing, with the
+export itself audited. This slice delivers that.
+
+### What shipped
+
+`GET /api/v1/organizations/{id}/audit-events/export` returns the same filtered
+slice the viewer exposes, as an RFC 4180 CSV attachment, bounded at
+`MAX_AUDIT_EXPORT_ROWS` (10,000).
+
+- **`export_audit` is deliberately not implied by `view_audit`.** Reading on
+  screen is oversight; a bulk extract is exfiltration. The auditor role keeps
+  `view_audit` and is refused export (403) — separation of duties preserved. A
+  member without the capability gets 403; a non-member gets 404 (ADR-008).
+- **Truncation is proved, not guessed.** The use case reads `cap + 1`; a row
+  count above the cap sets `truncated`. `len == cap` alone cannot distinguish
+  *exactly cap* from *over cap*, and a silent cut would present a partial file as
+  complete. The response carries `X-Audit-Export-Truncated` and
+  `X-Audit-Export-Rows`.
+- **The serialiser is a pure domain function**
+  (`domain/organization/audit_export.py`, `to_csv`). Quoting delegates to the
+  stdlib `csv` module rather than a hand-rolled `",".join`, because an
+  admin-controlled metadata value can contain a comma, a quote and a newline,
+  and a naive join would corrupt the column structure.
+- **CSV formula injection is neutralised** for cells beginning with `=`, `+`,
+  `-`, `@`, tab or CR — such a cell is prefixed with `'` so an auditor's
+  spreadsheet treats it as text, not a formula.
+- **The export is itself audited** (`audit.exported`), written inside the read's
+  own transaction, recording the filter, `row_count` and `truncated`. The event is
+  excluded from the body it attests to, because the read happens before the write.
+
+### The one defect self-review caught before review
+
+`row_count` in the `audit.exported` metadata initially recorded `len(items)` —
+the number of rows **read** (which can be `cap + 1`), not the number of rows
+**written** to the CSV (which is capped). An event attesting 10,001 rows for a
+10,000-row file misdescribes the very artefact it is evidence for. Fixed to record
+`len(returned)`; mutation M10 (`len(returned)` → `len(items)`) turns the suite
+red, so the fix is load-bearing.
+
+### Two coverage gaps found in independent review (remediation cycle 1)
+
+THEMIS found, and NEXUS fixed, two MEDIUM findings — both invisible to the passing
+suite, both proven by mutating the product code:
+
+1. **Tab/CR neutralisation was untested.** Removing the two control-character
+   entries from `_FORMULA_PREFIXES` left all 8 domain tests green. Added
+   `test_control_character_prefixes_are_neutralised` (mutation M12).
+2. **The route's `since`/`until` passthrough was untested.** A route that dropped
+   either bound would pass every other test. Added
+   `test_since_and_until_bracket_the_window` (mutation M13).
+
+Both new tests were confirmed to fail against the corresponding product mutation
+before being committed.
+
+### Validation (bare, as CI runs them)
+
+`ruff format` 407 files already formatted · `ruff check` all passed · `mypy` clean
+on **173** files · full suite **2694 passed / 0 failed / 4 skipped**. Mutation
+battery **M1–M13 all killed**, restore byte-identical, baseline 73/73.
+
+### Honest limits
+
+- Export is capped at 10,000 rows per request (reported, never silent). Streaming
+  a larger tenant's trail is a follow-up, not a defect.
+- The Admin console does not yet render an export button (backend-only slice).
+  `ADMIN_CONSOLE.md` records that the control must be hidden for `view_audit`-only
+  roles when it is added.
+
+### Merge
+
+Squash-merged into `ai-dev`. THEMIS verdict `APPROVE_WITH_NOTES` recorded against
+`0404da340fd36e5294379f3bdb22c5156ecced90` via `nexus_review`; `nexus_review check`
+reported `APPROVED` (1 remediation cycle, CI GREEN) at that head before merge.
