@@ -16,6 +16,15 @@
 import { ApiError } from "../api/errors";
 import type { NotesApi } from "../api/client";
 import type {
+  Agent,
+  AgentCapability,
+  AgentList,
+  AgentStatus,
+  ApprovalDecisionInput,
+  ApprovalRequest,
+  ApprovalRequestList,
+  ApprovalRequestOpenInput,
+  ApprovalStatus,
   AuditAction,
   AuditEvent,
   AuditEventList,
@@ -147,6 +156,42 @@ interface FakeTeam {
   updated_at: string;
 }
 
+/** A registered service principal, owned by one user. Mirrors `AgentRow`. */
+interface FakeAgent {
+  id: string;
+  owner_user_id: string;
+  display_name: string;
+  runtime_identity: string;
+  capabilities: AgentCapability[];
+  status: AgentStatus;
+  max_token_ttl_seconds: number;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  revoked_at: string | null;
+}
+
+/** A human approval for one sensitive agent action. Mirrors `ApprovalRequestRow`. */
+interface FakeApproval {
+  id: string;
+  agent_id: string;
+  capability: AgentCapability;
+  resource_ref: string;
+  status: ApprovalStatus;
+  requested_at: string;
+  decided_at: string | null;
+  decided_by_user_id: string | null;
+  reason: string | null;
+  expires_at: string | null;
+  consumed_at: string | null;
+  revoked_at: string | null;
+  revoked_by_user_id: string | null;
+  revoke_reason: string | null;
+  /** How many distinct humans must approve; 1 ordinary, 2 for the policy control. */
+  required_approvals: number;
+  second_approver_user_id: string | null;
+}
+
 /**
  * The role -> capability matrix, copied faithfully from
  * `domain/organization/value_objects.py::ROLE_CAPABILITIES`. The fake computes
@@ -185,6 +230,18 @@ export const FAKE_ALICE = "11111111-1111-1111-1111-111111111111";
 export const FAKE_BOB = "22222222-2222-2222-2222-222222222222";
 export const FAKE_CAROL = "33333333-3333-3333-3333-333333333333";
 
+/**
+ * Capabilities that require an explicit human approval, copied from
+ * `domain/agent/value_objects.py::SENSITIVE_CAPABILITIES`. The fake refuses an
+ * approval request for any other capability, exactly as the server does.
+ */
+const SENSITIVE_CAPABILITIES: ReadonlySet<AgentCapability> = new Set([
+  "share_note",
+  "revoke_share",
+  "delete_note",
+  "org_search",
+]);
+
 const ISO = "2026-11-14T12:00:00Z";
 
 let idCounter = 0;
@@ -217,6 +274,8 @@ export class FakeApiClient implements NotesApi {
   private units: FakeUnit[] = [];
   private teams: FakeTeam[] = [];
   private auditEvents: AuditEvent[] = [];
+  private agents: FakeAgent[] = [];
+  private approvals: FakeApproval[] = [];
   private selected: string | null = null;
   private demoEnabled: boolean;
 
@@ -318,6 +377,84 @@ export class FakeApiClient implements NotesApi {
     };
     this.notes.push(note);
     return note;
+  }
+
+  /**
+   * Seed an agent owned by `ownerId`, as if it had been registered. Returns the
+   * agent so tests can reference its id. The capability set defaults to the
+   * sensitive ones so a test can immediately open an approval against it.
+   */
+  seedAgent(
+    ownerId: string,
+    input: {
+      displayName?: string;
+      runtimeIdentity?: string;
+      capabilities?: AgentCapability[];
+      status?: AgentStatus;
+    } = {},
+  ): FakeAgent {
+    const agent: FakeAgent = {
+      id: nextId("agent"),
+      owner_user_id: ownerId,
+      display_name: input.displayName ?? "Test Agent",
+      runtime_identity: input.runtimeIdentity ?? `rt-${idCounter}`,
+      capabilities: input.capabilities ?? ["share_note", "delete_note", "read_note"],
+      status: input.status ?? "active",
+      max_token_ttl_seconds: 300,
+      version: 1,
+      created_at: ISO,
+      updated_at: ISO,
+      revoked_at: input.status === "revoked" ? ISO : null,
+    };
+    this.agents.push(agent);
+    return agent;
+  }
+
+  /**
+   * Seed an approval request directly, bypassing the open endpoint, so a test
+   * can set up states the public API cannot reach on its own — notably a
+   * two-signature request (`requiredApprovals: 2`) that only the tool gateway
+   * opens in production.
+   */
+  seedApproval(
+    agent: FakeAgent,
+    input: {
+      capability?: AgentCapability;
+      resourceRef?: string;
+      requiredApprovals?: 1 | 2;
+      firstApprover?: string | null;
+      secondApprover?: string | null;
+      status?: ApprovalStatus;
+    } = {},
+  ): FakeApproval {
+    const required = input.requiredApprovals ?? 1;
+    const first = input.firstApprover ?? null;
+    const second = input.secondApprover ?? null;
+    const decided = first !== null;
+    const fullyApproved = required === 1 ? decided : second !== null;
+    const status =
+      input.status ??
+      (fullyApproved ? "approved" : "pending");
+    const approval: FakeApproval = {
+      id: nextId("approval"),
+      agent_id: agent.id,
+      capability: input.capability ?? "delete_note",
+      resource_ref: input.resourceRef ?? "note:seed",
+      status,
+      requested_at: ISO,
+      decided_at: decided ? ISO : null,
+      decided_by_user_id: first,
+      reason: null,
+      expires_at: null,
+      consumed_at: null,
+      revoked_at: null,
+      revoked_by_user_id: null,
+      revoke_reason: null,
+      required_approvals: required,
+      second_approver_user_id: second,
+    };
+    this.approvals.push(approval);
+    return approval;
   }
 
   /** Seed a folder directly. */
@@ -1200,6 +1337,233 @@ export class FakeApiClient implements NotesApi {
     if (activeAdmins.length <= 1) {
       throw invalidInput("cannot remove the last administrator of the organization");
     }
+  }
+
+  // -- agents & approvals (owner-scoped, mirroring the server) -----------
+
+  async listAgents(): Promise<AgentList> {
+    this.guard();
+    const caller = this.currentUserId();
+    // The server lists only the caller's own agents; a non-owner never sees
+    // another user's agent. Mirror that: filter to the caller, oldest first.
+    const mine = this.agents
+      .filter((agent) => agent.owner_user_id === caller)
+      .map((agent) => this.agentView(agent));
+    return { items: mine, meta: { total: mine.length, limit: mine.length, offset: 0 } };
+  }
+
+  async listApprovalRequests(
+    agentId: string,
+    status: ApprovalStatus = "pending",
+  ): Promise<ApprovalRequestList> {
+    this.guard();
+    const agent = this.requireOwnedAgent(agentId);
+    // Status is a stored value; filter on it exactly, and report the total of
+    // the filtered set (not the page) so "3 denied" cannot read as "first 3".
+    const items = this.approvals
+      .filter((a) => a.agent_id === agent.id && a.status === status)
+      .sort((a, b) => (a.requested_at < b.requested_at ? -1 : 1))
+      .map((a) => this.approvalView(a));
+    return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
+  }
+
+  async openApprovalRequest(
+    agentId: string,
+    input: ApprovalRequestOpenInput,
+  ): Promise<ApprovalRequest> {
+    this.guard();
+    const agent = this.requireOwnedAgent(agentId);
+    // The agent must hold the capability: approval gates its *use*, it does not
+    // grant it. A capability the agent does not hold is a 422, matching the
+    // server's refusal to open a request that could never be spent.
+    if (!agent.capabilities.includes(input.capability)) {
+      throw invalidInput(`agent does not hold capability ${input.capability}`);
+    }
+    // Only sensitive capabilities need approval; opening one for a benign
+    // capability is a 422 (the server refuses it rather than storing dead work).
+    if (!SENSITIVE_CAPABILITIES.has(input.capability)) {
+      throw invalidInput(`capability ${input.capability} is not sensitive`);
+    }
+    // Reuse an identical open request rather than piling up duplicates, exactly
+    // as the tool gateway does; otherwise open a fresh single-signature request.
+    const existing = this.approvals.find(
+      (a) =>
+        a.agent_id === agent.id &&
+        a.status === "pending" &&
+        a.capability === input.capability &&
+        a.resource_ref === input.resource_ref,
+    );
+    if (existing) {
+      return this.approvalView(existing);
+    }
+    const approval: FakeApproval = {
+      id: nextId("approval"),
+      agent_id: agent.id,
+      capability: input.capability,
+      resource_ref: input.resource_ref,
+      status: "pending",
+      requested_at: ISO,
+      decided_at: null,
+      decided_by_user_id: null,
+      reason: null,
+      expires_at: null,
+      consumed_at: null,
+      revoked_at: null,
+      revoked_by_user_id: null,
+      revoke_reason: null,
+      required_approvals: 1,
+      second_approver_user_id: null,
+    };
+    this.approvals.push(approval);
+    return this.approvalView(approval);
+  }
+
+  async decideApprovalRequest(
+    approvalId: string,
+    input: ApprovalDecisionInput,
+  ): Promise<ApprovalRequest> {
+    this.guard();
+    const approval = this.requireDecidableApproval(approvalId);
+    const caller = this.currentUserId();
+    // Separation of duties: the owner signs first; the second signature (for a
+    // two-person request) must come from a *different* human. The aggregate
+    // refuses a same-human second click, and so does the fake.
+    if (approval.required_approvals === 2 && approval.decided_by_user_id !== null) {
+      if (caller === approval.decided_by_user_id) {
+        throw invalidInput("the second approval must come from a different human");
+      }
+      if (input.approve) {
+        approval.second_approver_user_id = caller;
+        approval.status = "approved";
+      } else {
+        // A refusal after a partial approval ends the control; the first
+        // approver's grant stays visible in decided_by_user_id.
+        approval.status = "denied";
+      }
+      approval.reason = input.reason ?? null;
+      return this.approvalView(approval);
+    }
+    approval.decided_by_user_id = caller;
+    approval.decided_at = ISO;
+    approval.reason = input.reason ?? null;
+    if (input.approve) {
+      // A one-signature request is approved now; a two-signature request stays
+      // pending — one signature is a partial approval, not an approval.
+      approval.status = approval.required_approvals === 1 ? "approved" : "pending";
+    } else {
+      approval.status = "denied";
+    }
+    return this.approvalView(approval);
+  }
+
+  async revokeApprovalRequest(approvalId: string, reason?: string): Promise<ApprovalRequest> {
+    this.guard();
+    const approval = this.requireOwnedApproval(approvalId);
+    // Only a granted-but-unspent approval can be withdrawn. A pending request is
+    // denied, not revoked; a spent one is history.
+    if (approval.status !== "approved" || approval.consumed_at !== null) {
+      throw invalidInput("only an approved, unspent request can be revoked");
+    }
+    approval.status = "revoked";
+    approval.revoked_at = ISO;
+    approval.revoked_by_user_id = this.currentUserId();
+    approval.revoke_reason = reason ?? null;
+    return this.approvalView(approval);
+  }
+
+  private agentView(agent: FakeAgent): Agent {
+    return {
+      id: agent.id,
+      display_name: agent.display_name,
+      runtime_identity: agent.runtime_identity,
+      capabilities: [...agent.capabilities],
+      status: agent.status,
+      max_token_ttl_seconds: agent.max_token_ttl_seconds,
+      version: agent.version,
+      created_at: agent.created_at,
+      updated_at: agent.updated_at,
+      revoked_at: agent.revoked_at,
+    };
+  }
+
+  private approvalView(approval: FakeApproval): ApprovalRequest {
+    // The wire contract does NOT expose required_approvals / second_approver;
+    // the fake must not either, or a UI test would rely on a field the real
+    // server never sends.
+    return {
+      id: approval.id,
+      agent_id: approval.agent_id,
+      capability: approval.capability,
+      resource_ref: approval.resource_ref,
+      status: approval.status,
+      requested_at: approval.requested_at,
+      decided_at: approval.decided_at,
+      decided_by_user_id: approval.decided_by_user_id,
+      reason: approval.reason,
+      expires_at: approval.expires_at,
+      consumed_at: approval.consumed_at,
+      revoked_at: approval.revoked_at,
+      revoked_by_user_id: approval.revoked_by_user_id,
+      revoke_reason: approval.revoke_reason,
+    };
+  }
+
+  /** The caller's own agent, or 404 — a non-owner must not learn it exists. */
+  private requireOwnedAgent(agentId: string): FakeAgent {
+    const agent = this.agents.find((a) => a.id === agentId);
+    if (!agent || agent.owner_user_id !== this.currentUserId()) {
+      throw notFound();
+    }
+    return agent;
+  }
+
+  private requireOwnedApproval(approvalId: string): FakeApproval {
+    const approval = this.approvals.find((a) => a.id === approvalId);
+    if (!approval) throw notFound();
+    const agent = this.agents.find((a) => a.id === approval.agent_id);
+    if (!agent || agent.owner_user_id !== this.currentUserId()) {
+      throw notFound();
+    }
+    return approval;
+  }
+
+  /** A pending, unexpired approval the caller may decide, or the right refusal. */
+  private requireDecidableApproval(approvalId: string): FakeApproval {
+    const approval = this.approvals.find((a) => a.id === approvalId);
+    if (!approval) throw notFound();
+    const agent = this.agents.find((a) => a.id === approval.agent_id);
+    if (!agent) throw notFound();
+    const caller = this.currentUserId();
+    const isOwner = agent.owner_user_id === caller;
+    // A second signatory may act only on a half-signed two-person request. This
+    // mirrors `DecideApprovalRequest._may_second_sign`. Anything else is 404.
+    const maySecondSign =
+      approval.required_approvals === 2 &&
+      approval.decided_by_user_id !== null &&
+      approval.status === "pending" &&
+      approval.second_approver_user_id === null &&
+      caller !== agent.owner_user_id &&
+      this.sharesTenantWith(caller, agent.owner_user_id);
+    if (!isOwner && !maySecondSign) throw notFound();
+    if (approval.status !== "pending") {
+      throw invalidInput("approval request is already decided");
+    }
+    return approval;
+  }
+
+  /** Whether two users are active members of at least one common organization. */
+  private sharesTenantWith(userA: string, userB: string): boolean {
+    const orgsA = new Set(
+      this.memberships
+        .filter((m) => m.user_id === userA && m.status === "active")
+        .map((m) => m.organization_id),
+    );
+    return this.memberships.some(
+      (m) =>
+        m.user_id === userB &&
+        m.status === "active" &&
+        orgsA.has(m.organization_id),
+    );
   }
 
   async listAuditEvents(organizationId: string, query: AuditQuery = {}): Promise<AuditEventList> {

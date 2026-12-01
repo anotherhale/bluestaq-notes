@@ -7,6 +7,10 @@
  */
 
 import type {
+  Agent,
+  AgentCapability,
+  ApprovalRequest,
+  ApprovalStatus,
   AuditAction,
   AuditResult,
   MembershipStatus,
@@ -15,6 +19,7 @@ import type {
   OrgCapability,
   OrgUnitType,
 } from "../api/types";
+import { SENSITIVE_AGENT_CAPABILITIES } from "../api/types";
 
 /** Administrative rank, mirroring `OrganizationRole.rank` on the server. */
 const ROLE_RANK: Record<OrganizationRole, number> = {
@@ -189,3 +194,132 @@ export function describeMetadata(metadata: Record<string, string>): string {
     .join(", ");
 }
 
+
+// -- agent approvals ------------------------------------------------------
+
+/** Human labels for each approval state, in the order a queue reads them. */
+export const APPROVAL_STATUS_LABELS: Record<ApprovalStatus, string> = {
+  pending: "Pending",
+  approved: "Approved",
+  denied: "Denied",
+  revoked: "Revoked",
+  expired: "Expired",
+};
+
+export const APPROVAL_STATUS_ORDER: ApprovalStatus[] = [
+  "pending",
+  "approved",
+  "denied",
+  "revoked",
+  "expired",
+];
+
+/** Human labels for the capabilities an approval can gate. */
+export const AGENT_CAPABILITY_LABELS: Record<AgentCapability, string> = {
+  search_notes: "Search notes",
+  read_note: "Read a note",
+  create_note: "Create a note",
+  update_note: "Update a note",
+  append_to_note: "Append to a note",
+  list_shared_notes: "List shared notes",
+  list_teams: "List teams",
+  share_note: "Share a note",
+  revoke_share: "Revoke a share",
+  delete_note: "Delete a note",
+  org_search: "Organization-wide search",
+};
+
+/**
+ * Whether an approval is a two-person request still awaiting its second
+ * signature.
+ *
+ * The server does not send `required_approvals`, but the aggregate's behaviour
+ * is unambiguous: a two-signature request keeps `status: "pending"` after the
+ * first signature (one signature is a partial approval, not an approval) while
+ * setting `decided_by_user_id`. A one-signature request that has any decision
+ * is `approved`/`denied`, never still pending. So "pending AND already decided
+ * by someone" can only mean "one of two signatures is in" — see
+ * `domain/agent/entities.py::ApprovalRequest.approve`.
+ */
+export function isAwaitingSecondSignature(approval: ApprovalRequest): boolean {
+  return approval.status === "pending" && approval.decided_by_user_id !== null;
+}
+
+/**
+ * A one-line description of what still has to happen, for the queue and the
+ * detail panel. Distinguishes the states a reviewer must not confuse: a request
+ * nobody has signed, one half-signed by a first approver, and a finished one.
+ */
+export function approvalProgressLabel(approval: ApprovalRequest): string {
+  if (isAwaitingSecondSignature(approval)) {
+    return "Awaiting a second approver";
+  }
+  switch (approval.status) {
+    case "pending":
+      return "Awaiting a decision";
+    case "approved":
+      return approval.consumed_at ? "Approved and used" : "Approved";
+    case "denied":
+      return "Denied";
+    case "revoked":
+      return "Revoked before use";
+    case "expired":
+      return "Expired";
+  }
+}
+
+/**
+ * Whether the UI should offer Approve/Deny for this approval to the given caller.
+ *
+ * This is a *display* decision only — the server is the enforcement point and
+ * refuses an ineligible decision regardless. The rule mirrors the server's:
+ * - a pending request nobody has signed, or a one-signature request, is decidable
+ *   by the owner (the caller who can see the agent at all);
+ * - a half-signed two-person request is decidable by a *different* human, which
+ *   the client cannot verify (it never sees other users' capabilities), so the
+ *   UI offers it and lets the server refuse a wrong second signature.
+ *
+ * A decided/revoked/expired/consumed request offers nothing.
+ */
+export function canDecide(approval: ApprovalRequest): boolean {
+  return approval.status === "pending";
+}
+
+/**
+ * Whether the UI should offer Revoke. Only a granted-but-unspent approval is
+ * revocable; a pending request is denied instead, and a spent one is history.
+ */
+export function canRevoke(approval: ApprovalRequest): boolean {
+  return approval.status === "approved" && approval.consumed_at === null;
+}
+
+/**
+ * The sensitive capabilities an agent holds and may therefore request approval
+ * for. Opening a request for anything else is refused by the server (the agent
+ * does not hold the capability, or the capability is not sensitive), so the form
+ * offers exactly this intersection.
+ */
+export function openableCapabilities(agent: Agent): AgentCapability[] {
+  return SENSITIVE_AGENT_CAPABILITIES.filter((cap) => agent.capabilities.includes(cap));
+}
+
+/**
+ * Resolve which capability the open-request form is actually on, given the
+ * caller's current selection and the agent's openable set.
+ *
+ * This exists so the `<select>` and the submit handler cannot disagree. The
+ * select shows `options[0]` when the current selection is not openable, so the
+ * submit path must resolve the *same* value — otherwise a form displaying "Share
+ * a note" submits `delete_note` and the server refuses it with a 422 the reviewer
+ * cannot reconcile with what they saw. Returns `null` when the agent has no
+ * sensitive capability to request.
+ */
+export function resolveOpenCapability(
+  agent: Agent,
+  selected: AgentCapability,
+): AgentCapability | null {
+  const options = openableCapabilities(agent);
+  const first = options[0];
+  if (first === undefined) return null;
+  return options.includes(selected) ? selected : first;
+}

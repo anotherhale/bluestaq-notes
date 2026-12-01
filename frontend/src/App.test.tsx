@@ -418,3 +418,24 @@ describe("App — whiteboard view", () => {
     });
   });
 });
+
+describe("App — agents view", () => {
+  it("navigates to the agents console and lists the caller's agents", async () => {
+    const api = new FakeApiClient();
+    api.seedAgent(FAKE_ALICE, { displayName: "Alice Agent", capabilities: ["delete_note"] });
+    api.seedAgent(FAKE_BOB, { displayName: "Bob Agent", capabilities: ["delete_note"] });
+    const user = await boot(api);
+
+    await navTo(user, "Agents");
+    expect(screen.getByRole("button", { name: "Agents" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // Only Alice's own agent is listed; Bob's stays invisible (owner-scoped).
+    const panel = await screen.findByRole("complementary", { name: "Your agents" });
+    const list = within(panel).getByRole("list");
+    expect(within(list).getByText("Alice Agent")).toBeInTheDocument();
+    expect(screen.queryByText("Bob Agent")).not.toBeInTheDocument();
+  });
+});

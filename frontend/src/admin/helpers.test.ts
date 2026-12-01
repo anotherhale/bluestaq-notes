@@ -1,17 +1,27 @@
 import { describe, expect, it } from "vitest";
 
+import type { Agent, ApprovalRequest } from "../api/types";
 import {
+  AGENT_CAPABILITY_LABELS,
+  approvalProgressLabel,
+  APPROVAL_STATUS_LABELS,
+  APPROVAL_STATUS_ORDER,
   assignableRoles,
   AUDIT_ACTION_LABELS,
   AUDIT_ACTION_ORDER,
   AUDIT_RESULT_LABELS,
+  canDecide,
+  canRevoke,
   describeMetadata,
   hasCapability,
+  isAwaitingSecondSignature,
   isDeprovisioned,
   LIFECYCLE_LABELS,
   lifecycleActions,
   membershipStatusLabel,
   organizationStatusLabel,
+  openableCapabilities,
+  resolveOpenCapability,
   UNIT_TYPE_LABELS,
   UNIT_TYPE_ORDER,
 } from "./helpers";
@@ -125,5 +135,136 @@ describe("audit helpers", () => {
 
   it("renders empty metadata as the empty string", () => {
     expect(describeMetadata({})).toBe("");
+  });
+});
+
+// -- agent approvals ------------------------------------------------------
+
+/** A minimal approval for exercising the pure display helpers. */
+function approval(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
+  return {
+    id: "approval-1",
+    agent_id: "agent-1",
+    capability: "delete_note",
+    resource_ref: "note:1",
+    status: "pending",
+    requested_at: "2026-11-14T12:00:00Z",
+    decided_at: null,
+    decided_by_user_id: null,
+    reason: null,
+    expires_at: null,
+    consumed_at: null,
+    revoked_at: null,
+    revoked_by_user_id: null,
+    revoke_reason: null,
+    ...overrides,
+  };
+}
+
+describe("isAwaitingSecondSignature", () => {
+  it("is true only for a pending request that already has a first signature", () => {
+    // One of two signatures in: still pending, but decided_by is set.
+    expect(
+      isAwaitingSecondSignature(approval({ status: "pending", decided_by_user_id: "u1" })),
+    ).toBe(true);
+  });
+
+  it("is false for a pending request nobody has signed", () => {
+    expect(isAwaitingSecondSignature(approval({ status: "pending" }))).toBe(false);
+  });
+
+  it("is false once the request is approved or denied", () => {
+    expect(
+      isAwaitingSecondSignature(
+        approval({ status: "approved", decided_by_user_id: "u1" }),
+      ),
+    ).toBe(false);
+    expect(
+      isAwaitingSecondSignature(approval({ status: "denied", decided_by_user_id: "u1" })),
+    ).toBe(false);
+  });
+});
+
+describe("approvalProgressLabel", () => {
+  it("names each state distinctly", () => {
+    expect(approvalProgressLabel(approval({ status: "pending" }))).toBe("Awaiting a decision");
+    expect(
+      approvalProgressLabel(approval({ status: "pending", decided_by_user_id: "u1" })),
+    ).toBe("Awaiting a second approver");
+    expect(approvalProgressLabel(approval({ status: "approved" }))).toBe("Approved");
+    expect(
+      approvalProgressLabel(approval({ status: "approved", consumed_at: "2026-11-14T12:05:00Z" })),
+    ).toBe("Approved and used");
+    expect(approvalProgressLabel(approval({ status: "denied" }))).toBe("Denied");
+    expect(approvalProgressLabel(approval({ status: "revoked" }))).toBe("Revoked before use");
+    expect(approvalProgressLabel(approval({ status: "expired" }))).toBe("Expired");
+  });
+});
+
+describe("canDecide / canRevoke", () => {
+  it("offers a decision only while pending", () => {
+    expect(canDecide(approval({ status: "pending" }))).toBe(true);
+    expect(canDecide(approval({ status: "approved" }))).toBe(false);
+    expect(canDecide(approval({ status: "denied" }))).toBe(false);
+  });
+
+  it("offers revoke only for an approved, unspent request", () => {
+    expect(canRevoke(approval({ status: "approved" }))).toBe(true);
+    expect(
+      canRevoke(approval({ status: "approved", consumed_at: "2026-11-14T12:05:00Z" })),
+    ).toBe(false);
+    expect(canRevoke(approval({ status: "pending" }))).toBe(false);
+    expect(canRevoke(approval({ status: "denied" }))).toBe(false);
+  });
+});
+
+describe("approval label maps", () => {
+  it("has a label for every status and every capability, with no gaps", () => {
+    for (const status of APPROVAL_STATUS_ORDER) {
+      expect(APPROVAL_STATUS_LABELS[status]).toBeTruthy();
+    }
+    for (const label of Object.values(AGENT_CAPABILITY_LABELS)) {
+      expect(label).toBeTruthy();
+    }
+  });
+});
+
+describe("openableCapabilities / resolveOpenCapability", () => {
+  function agent(capabilities: Agent["capabilities"]): Agent {
+    return {
+      id: "agent-1",
+      display_name: "A",
+      runtime_identity: "svc-a",
+      capabilities,
+      status: "active",
+      max_token_ttl_seconds: 900,
+      version: 1,
+      created_at: "2026-11-14T12:00:00Z",
+      updated_at: "2026-11-14T12:00:00Z",
+      revoked_at: null,
+    };
+  }
+
+  it("lists only the sensitive capabilities the agent actually holds", () => {
+    expect(openableCapabilities(agent(["read_note", "share_note", "delete_note"]))).toEqual([
+      "share_note",
+      "delete_note",
+    ]);
+    expect(openableCapabilities(agent(["read_note", "create_note"]))).toEqual([]);
+  });
+
+  it("keeps a selection the agent can actually open", () => {
+    expect(resolveOpenCapability(agent(["share_note", "delete_note"]), "delete_note")).toBe(
+      "delete_note",
+    );
+  });
+
+  it("falls back to the first openable capability when the selection is not held", () => {
+    // This is the display/submit divergence the resolver exists to prevent.
+    expect(resolveOpenCapability(agent(["share_note"]), "delete_note")).toBe("share_note");
+  });
+
+  it("returns null when the agent holds no sensitive capability", () => {
+    expect(resolveOpenCapability(agent(["read_note"]), "delete_note")).toBeNull();
   });
 });

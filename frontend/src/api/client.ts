@@ -14,6 +14,12 @@
 
 import { ApiError, type ValidationDetail } from "./errors";
 import type {
+  AgentList,
+  ApprovalDecisionInput,
+  ApprovalRequest,
+  ApprovalRequestList,
+  ApprovalRequestOpenInput,
+  ApprovalStatus,
   AuditEventList,
   AuditExportFile,
   AuditQuery,
@@ -126,6 +132,28 @@ export interface NotesApi {
    * result tells the caller they hold the newest slice, not the whole trail.
    */
   exportAuditEvents(organizationId: string, query?: AuditQuery): Promise<AuditExportFile>;
+
+  // -- agents & approvals (owner-scoped: the caller owns every agent here) --
+
+  /** The agents the caller owns, oldest first. `meta.total` is the exact count. */
+  listAgents(): Promise<AgentList>;
+  /**
+   * One of the caller's agents' approval requests, one status at a time
+   * (pending by default). `meta.total` counts the whole status set, not the page.
+   */
+  listApprovalRequests(agentId: string, status?: ApprovalStatus): Promise<ApprovalRequestList>;
+  /** Open a human approval request for one sensitive action the agent will take. */
+  openApprovalRequest(
+    agentId: string,
+    input: ApprovalRequestOpenInput,
+  ): Promise<ApprovalRequest>;
+  /** Approve or deny a pending request (human only). */
+  decideApprovalRequest(
+    approvalId: string,
+    input: ApprovalDecisionInput,
+  ): Promise<ApprovalRequest>;
+  /** Withdraw an approval that was granted but not yet spent. */
+  revokeApprovalRequest(approvalId: string, reason?: string): Promise<ApprovalRequest>;
 }
 
 /** The default backend origin when VITE_API_BASE_URL is not set. */
@@ -514,6 +542,53 @@ export class HttpNotesApi implements NotesApi {
     const rowCount = rowsHeader !== null && /^\d+$/.test(rowsHeader) ? Number(rowsHeader) : 0;
     const truncated = response.headers.get("X-Audit-Export-Truncated") === "true";
     return { blob, rowCount, truncated, filename: filenameFromDisposition(response) };
+  }
+
+  listAgents(): Promise<AgentList> {
+    return this.request<AgentList>("GET", "/api/v1/agents");
+  }
+
+  listApprovalRequests(
+    agentId: string,
+    status: ApprovalStatus = "pending",
+  ): Promise<ApprovalRequestList> {
+    // Status is pushed to the server (it is a stored column) so a page of one
+    // status is a page of *that* status, and `meta.total` counts the whole set.
+    const search = new URLSearchParams({ status });
+    return this.request<ApprovalRequestList>(
+      "GET",
+      `/api/v1/agents/${encodeURIComponent(agentId)}/approvals?${search.toString()}`,
+    );
+  }
+
+  openApprovalRequest(
+    agentId: string,
+    input: ApprovalRequestOpenInput,
+  ): Promise<ApprovalRequest> {
+    return this.request<ApprovalRequest>(
+      "POST",
+      `/api/v1/agents/${encodeURIComponent(agentId)}/approvals`,
+      { body: input },
+    );
+  }
+
+  decideApprovalRequest(
+    approvalId: string,
+    input: ApprovalDecisionInput,
+  ): Promise<ApprovalRequest> {
+    return this.request<ApprovalRequest>(
+      "POST",
+      `/api/v1/agents/approvals/${encodeURIComponent(approvalId)}/decision`,
+      { body: input },
+    );
+  }
+
+  revokeApprovalRequest(approvalId: string, reason?: string): Promise<ApprovalRequest> {
+    return this.request<ApprovalRequest>(
+      "POST",
+      `/api/v1/agents/approvals/${encodeURIComponent(approvalId)}/revoke`,
+      { body: reason === undefined ? {} : { reason } },
+    );
   }
 }
 

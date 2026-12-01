@@ -80,6 +80,14 @@ export function AppHeader({
           >
             Admin
           </button>
+          <button
+            type="button"
+            className={`app-header__view${view === "agents" ? " app-header__view--active" : ""}`}
+            aria-pressed={view === "agents"}
+            onClick={() => onViewChange("agents")}
+          >
+            Agents
+          </button>
         </div>
       </div>
 
