@@ -51,9 +51,7 @@ def python_actions(source: str) -> set[str]:
             values = {
                 stmt.value.value
                 for stmt in node.body
-                if isinstance(stmt, ast.Assign)
-                and len(stmt.targets) == 1
-                and isinstance(stmt.targets[0], ast.Name)
+                if isinstance(stmt, (ast.Assign, ast.AnnAssign))
                 and isinstance(stmt.value, ast.Constant)
                 and isinstance(stmt.value.value, str)
             }
@@ -68,7 +66,10 @@ def frontend_actions(source: str) -> set[str]:
     match = re.search(r"export type AuditAction\s*=([^;]*);", source, re.DOTALL)
     if match is None:
         raise AssertionError("no `export type AuditAction = ...;` declaration found")
-    values = set(re.findall(r'"([^"]+)"', match.group(1)))
+    # A comment inside the union block is prose, not a member; leaving it in
+    # would invent a phantom value and fail the comparison for the wrong reason.
+    body = re.sub(r"//[^\n]*", "", match.group(1))
+    values = set(re.findall(r'"([^"]+)"', body))
     if not values:
         raise AssertionError("the AuditAction union declares no string literals")
     return values
@@ -138,3 +139,15 @@ def test_extractors_fail_loudly_when_the_declaration_moves() -> None:
     except AssertionError:
         return
     raise AssertionError("python_actions accepted a module with no AuditAction class")
+
+
+def test_extractors_ignore_prose_and_read_annotated_members() -> None:
+    """Two ways an extractor can be wrong without failing anything.
+
+    A comment inside the union block is not a member -- counting it would invent
+    a value the server never emits and fail the comparison for the wrong reason.
+    An annotated assignment (``X: str = "a.b"``) *is* a member -- skipping it
+    would report a value the server emits as "never emitted".
+    """
+    assert frontend_actions('export type AuditAction =\n  | "a.b"; // was "z.z"\n') == {"a.b"}
+    assert python_actions('class AuditAction(StrEnum):\n    A: str = "a.b"\n') == {"a.b"}
