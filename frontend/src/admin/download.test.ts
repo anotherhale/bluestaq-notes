@@ -33,16 +33,23 @@ describe("downloadBlob", () => {
     expect(clicks[0]?.href).toBe("blob:fake-url");
   });
 
-  it("revokes the object URL after the click so it cannot leak", () => {
+  it("revokes the object URL on a later tick, not before the browser can read the blob", () => {
+    vi.useFakeTimers();
     downloadBlob(new Blob(["x"]), "f.csv");
+    // Still alive immediately after the click: revoking now could abort the
+    // download in a browser that has not consumed the blob yet.
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    vi.runAllTimers();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:fake-url");
+    vi.useRealTimers();
   });
 
-  it("revokes the object URL even if the click throws", () => {
+  it("revokes the object URL immediately if the click throws", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {
       throw new Error("click failed");
     });
     expect(() => downloadBlob(new Blob(["x"]), "f.csv")).toThrow("click failed");
+    // No download started, so nothing can leak: revoke at once rather than defer.
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:fake-url");
   });
 });

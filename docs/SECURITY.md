@@ -98,7 +98,12 @@ more specific denial.
 ## HTTP security
 
 - **CORS**: explicit allowlist from `CORS_ALLOW_ORIGINS`; wildcard is rejected
-  in production.
+  in production. `Access-Control-Expose-Headers` names the audit CSV's metadata
+  headers (`Content-Disposition`, `X-Audit-Export-Rows`,
+  `X-Audit-Export-Truncated`) so a cross-origin frontend can read them — CORS
+  hides every response header from script unless it is exposed, and a hidden
+  truncation flag would present a sliced export as the whole trail. Adding a
+  custom response header a browser must read means adding it here too.
 - **Security headers** on every response: `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
   `Cache-Control: no-store`, a restrictive `Content-Security-Policy`,
