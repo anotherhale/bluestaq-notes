@@ -194,3 +194,28 @@ class TestExportFiltering:
             "occurred_at,action,result,actor_user_id,resource_type,"
             "resource_id,correlation_id,metadata"
         )
+
+    def test_since_and_until_bracket_the_window(self, client: TestClient) -> None:
+        """``since``/``until`` must reach the query, not be dropped by the route.
+
+        Both bounds are checked with values that exclude everything: a ``since``
+        in the future and an ``until`` in the past each yield zero rows. A route
+        that forgot to forward either parameter would ignore it and return the
+        full trail, so a non-empty body here is the failure. (The window logic
+        itself is the repository's, already covered by the viewer; this pins the
+        *wiring* the export duplicated.)
+        """
+        org = create_org(client, ALICE, "acme")
+        create_unit(client, ALICE, org["id"], "eng")
+
+        future = export(client, ALICE, org["id"], since="2999-01-01T00:00:00Z")
+        assert future.status_code == 200, future.text
+        assert parse_csv(future) == [], "a future `since` must exclude every event"
+
+        past = export(client, ALICE, org["id"], until="1999-01-01T00:00:00Z")
+        assert past.status_code == 200, past.text
+        assert parse_csv(past) == [], "a past `until` must exclude every event"
+
+        # Sanity: without the bounds the same org does have rows, so the zeros
+        # above prove the filter, not an empty trail.
+        assert len(parse_csv(export(client, ALICE, org["id"]))) >= 2

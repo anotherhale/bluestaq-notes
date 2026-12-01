@@ -101,6 +101,22 @@ def test_all_formula_prefixes_are_neutralised() -> None:
         assert record["resource_type"].startswith("'"), f"{prefix!r} not neutralised"
 
 
+def test_control_character_prefixes_are_neutralised() -> None:
+    """Tab and carriage return are formula prefixes too.
+
+    Excel treats a leading tab or CR as the start of a formula just as it does
+    ``=``/``+``/``-``/``@``, so these two must be neutralised for the same
+    reason. They are easy to drop from the prefix set without any of the
+    symbolic-prefix tests noticing, so they get their own case.
+    """
+    for prefix in ("\t", "\r"):
+        event = _event(resource_type=f"{prefix}cmd")
+        rows = _rows(to_csv([event]))
+        record = dict(zip(rows[0], rows[1], strict=True))
+        assert record["resource_type"].startswith("'"), f"{prefix!r} not neutralised"
+        assert record["resource_type"].startswith("'" + prefix)
+
+
 def test_ordering_is_preserved_as_given() -> None:
     older = _event(action=AuditAction.ORGANIZATION_CREATED)
     newer = _event(action=AuditAction.MEMBER_INVITED)
