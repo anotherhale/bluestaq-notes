@@ -14328,3 +14328,74 @@ with `gh pr view 49` (`MERGED`) and `git ls-remote origin refs/heads/ai-dev`
 the reviewed content was verified present at the merge commit
 (`git show origin/ai-dev:frontend/src/admin/AdminOrgChart.tsx` contains the
 `Roster unavailable.` branch; the regression test is present).
+
+## NEX-132 (run `NEX-2026-12-01-132`) — member external identity links reachable from the console
+
+**Status: VERIFIED / MERGED** — PR #51, squash `34c7b3ca69746562dfdf9c23efc208d9be304f77`,
+THEMIS `APPROVE_WITH_NOTES` at `fec35d5b8338621152e1887a8b87bcd2b3aaebf6`, **0 remediation
+cycles**.
+
+### The gap, found by survey rather than invented
+
+`ListUserExternalIdentities`, `LinkExternalIdentity` and `UnlinkExternalIdentity` have existed
+since NEX-091, with routes, `manage_memberships` gating, a rank guard and audit logging. The
+console could not reach any of them: an operator who needed to see *which IdP subject can sign
+in as this account*, or to revoke one, had to use the API directly. This is the same class of
+gap NEX-131 closed for team rosters — a reachable backend capability with no surface.
+
+### Delivered
+
+- **Wire types** — `ExternalIdentity` (`id`/`provider`/`subject`/`created_at`; the local account
+  is implied by the URL), `ExternalIdentityList`, `ExternalIdentityLinkInput`,
+  `UnlinkExternalIdentityResult` (`sessions_revoked`).
+- **Client** — `listMemberIdentities` / `linkMemberIdentity` / `unlinkMemberIdentity` on
+  `NotesApi` and `HttpNotesApi`.
+- **UI** — `MemberIdentitiesPanel`, opened from a per-row **Identities** control in the Members
+  tab. Lists `(provider, subject)` pairs, links a pair through a two-field form, and unlinks
+  behind a confirm.
+- **Fake** — mirrors the server's rules *and ordering*: organization membership (404),
+  `manage_memberships` (403), target membership (404), rank (403); idempotent re-link; 422 for a
+  subject linked to another account; cross-member unlink id (404); `sessions_revoked` reported.
+
+### The gate asymmetry is the design, not an oversight
+
+The server has **two** gates and they differ: reading a member's links needs only
+`manage_memberships`, while link/unlink additionally refuse a target whose role outranks the
+actor. So an `org_admin` opening an `org_owner`'s row sees the links and is told
+"the account outranks yours" — with no link form and no Unlink buttons. Flattening the two gates
+would either hide a read the server permits or offer a control the server refuses. The frontend
+rank table was checked value-for-value against `_ORG_ROLE_RANK` (member 1 … owner 5).
+
+### Two LOW defects found by self-review, both fixed in-PR and mutation-proven
+
+1. **The subject input allowed 512 characters** while `ProviderSubject` refuses more than 255 —
+   so the operator could type a value the server would reject with a 422. Now capped at 255
+   (provider at 64), with a behavioral test that types 300 characters and asserts 255. Reverting
+   the constant fails that test (observed).
+2. **An unavailable read returned `[]`** in the console handler when no organization was
+   selected — an empty list is a *claim* that the member has no linked logins. It now throws, so
+   the panel's "unknown, not empty" rendering is structural rather than incidental.
+
+The two capability gates are mutation-proven as well: forcing `canEdit={true}` fails the
+rank test, and dropping `canManageMemberships &&` fails the capability test (both observed).
+
+### Validation
+
+All run at the reviewed SHA:
+
+- Frontend: `tsc -b --force` clean, `eslint` clean, `vitest` **269 passed / 18 files**,
+  `vite build` OK.
+- Backend: unchanged by this slice; CI ran ruff/mypy/pytest/migrations green.
+- CI 2/2 green on both the push and pull_request runs at `fec35d5`, read per step
+  (`gh run view 46679427401 --json jobs`): zero failed steps.
+- **Live smoke** against a real sqlite backend, 17/17: create org (201) → invite member (201) →
+  link (201, body keys exactly `id`/`provider`/`subject`/`created_at`) → re-link idempotent
+  (201, same id) → list → empty subject 422 → non-admin read 403 → non-admin link 403 → unlink
+  `{sessions_revoked: 0}` → gone → unknown link 404. This is the step that proves the *client's*
+  paths rather than the fake's.
+
+### Merge
+
+`gh pr view 51` → `MERGED`; `git ls-remote origin refs/heads/ai-dev` ==
+`34c7b3ca69746562dfdf9c23efc208d9be304f77`. Reviewed content verified present at the merge
+commit (`git show` of `MemberIdentities.tsx`, its test and the fake's `requireIdentityAdmin`).
