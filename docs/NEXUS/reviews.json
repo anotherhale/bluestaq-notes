@@ -1306,5 +1306,107 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "pr": 46,
+    "reviewer": "themis",
+    "sha": "b193fd78cf49f0bc47d6a9ab413f82ac5a067a28",
+    "verdict": "APPROVE_WITH_NOTES",
+    "requirements": [
+      {
+        "text": "owner-scoped agent listing (non-owner 404, never 403)",
+        "satisfied": true
+      },
+      {
+        "text": "open an approval for a sensitive capability the agent holds",
+        "satisfied": true
+      },
+      {
+        "text": "list approvals by status, pending by default, exact meta.total",
+        "satisfied": true
+      },
+      {
+        "text": "approve / deny a pending request",
+        "satisfied": true
+      },
+      {
+        "text": "revoke only an approved, unspent request",
+        "satisfied": true
+      },
+      {
+        "text": "surface a half-signed two-person request as awaiting a second approver",
+        "satisfied": true
+      },
+      {
+        "text": "a different human supplies the second signature; same human refused",
+        "satisfied": true
+      }
+    ],
+    "findings": [
+      {
+        "severity": "HIGH",
+        "title": "open-request form displayed options[0] but submitted the raw state (delete_note default); an agent holding only share_note showed 'Share a note' yet submitted delete_note, which the server refuses with a 422 the reviewer cannot reconcile",
+        "location": "frontend/src/admin/AdminAgents.tsx handleOpen / OpenRequestForm",
+        "evidence": "Pre-fix submit path sent openCapability while the select rendered options.includes(capability) ? capability : options[0]. Regression test 'opens a request for the capability the form actually shows' fails on the pre-fix path (verified by reverting) and passes after.",
+        "impact": "A reviewer opening a valid approval saw a server error unrelated to what the form showed; the sensitive action could not be requested for any agent that did not hold the default capability.",
+        "recommendation": "Single pure resolver shared by display and submit."
+      },
+      {
+        "severity": "LOW",
+        "title": "unreachable `?? capability` fallback in the form value expression",
+        "location": "frontend/src/admin/AdminAgents.tsx OpenRequestForm",
+        "evidence": "The empty-options early return guarantees resolveOpenCapability returns a held capability.",
+        "impact": "None at runtime; risked silently showing a non-held capability if the guard changed.",
+        "recommendation": "Drop the redundant tail."
+      }
+    ],
+    "notes": [
+      "Remediation: HIGH fixed at bff11b5 (resolveOpenCapability + openableCapabilities, shared by display and submit), LOW fixed at b193fd7. Reviewed SHA b193fd7 is post-remediation.",
+      "Two-person derivation is sound: the wire omits required_approvals, but the aggregate keeps status=pending with decided_by_user_id set after the first of two signatures, so pending && decided_by_user_id != null is exactly the co-signature state.",
+      "No XSS vector: resource_ref and all server strings render as React text nodes; no dangerouslySetInnerHTML.",
+      "Scope (documented): owner's console, not an approver's inbox. A tenant approver who must supply the second signature has no discovery endpoint today; the co-signature action works with the id but is not reachable from this view. Tracked as NEX-130."
+    ],
+    "validation": [
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm test",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run build",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      }
+    ]
   }
 ]

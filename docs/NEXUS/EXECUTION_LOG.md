@@ -14123,3 +14123,76 @@ Two, both invisible in the diff and only findable by reasoning about the browser
 PR #44 to `ai-dev`, squash `7c0c26f540848fc2bc37e5fa6b9f5eb4a6582f23`. THEMIS
 reported `APPROVE_WITH_NOTES` (0 remediation cycles; both findings were caught
 and fixed before the reviewed SHA, CI GREEN) at `40837fd`.
+
+---
+
+## NEX-129 (run `NEX-2026-12-01-129`) — owner-facing agent approvals console
+
+**Status: MERGED to `ai-dev`** at squash `81b5340580e8af1761dd775bb893a4202c3ec351` (PR #46).
+
+### What was built
+
+The human-approval control that gates sensitive agent actions already existed
+end-to-end on the backend (`/agents/*` routes, `ApprovalRequest` aggregate) but
+had no UI: an owner could register an agent and grant it sensitive capabilities
+and then had no way to review, approve, deny, or revoke the approvals those
+capabilities require. This slice adds that console.
+
+- `NotesApi` gains `listAgents / openApprovalRequest / listApprovalRequests /
+  decideApprovalRequest / revokeApprovalRequest`, implemented in `HttpNotesApi`
+  and mirrored faithfully in `FakeApiClient` (owner-404, capability-hold,
+  sensitivity, and two-person separation-of-duties all enforced in the fake).
+- New `AdminAgents` view, wired into `AppView` and the `AppHeader` nav.
+- Pure helpers in `admin/helpers.ts`: `openableCapabilities`,
+  `resolveOpenCapability`, `isAwaitingSecondSignature`, `approvalProgressLabel`,
+  `canDecide`, `canRevoke`.
+
+### The two-person state, derived correctly
+
+The response omits `required_approvals`. But the aggregate keeps a half-signed
+two-person request `status: "pending"` with `decided_by_user_id` set after the
+first signature, so `pending && decided_by_user_id != null` is exactly the
+co-signature state. That derivation is one pure function with unit tests.
+
+### THEMIS review — one remediation cycle
+
+`APPROVE_WITH_NOTES` at `b193fd7`.
+
+- **HIGH** — display/submit divergence in the open-request form. The `<select>`
+  showed `options[0]` when the current selection was not one of the agent's
+  openable capabilities, but `handleOpen` submitted the raw state (`delete_note`
+  default). For an agent holding only `share_note`, the form displayed "Share a
+  note" while submitting `delete_note`; the server returns 422, unreconcilable
+  with what the reviewer saw. Fixed at `bff11b5` with one pure resolver
+  (`resolveOpenCapability`) shared by display and submit. **Mutation-proven:**
+  reverting the submit path to the raw state fails the new regression test.
+- **LOW** — unreachable `?? capability` fallback removed at `b193fd7`.
+
+Verified independently: routes and field names match the real router/schemas;
+`SENSITIVE_AGENT_CAPABILITIES` mirrors the domain set; `resource_ref` renders as
+a text node (no XSS vector); owner-scoping and 404-not-403 hold.
+
+### Honest limits
+
+- **Co-signature is not reachable through the UI.** No tenant-approver discovery
+  endpoint exists (the only listings are per-agent and owner-only), so an
+  approver who must supply the *second* signature cannot find the request. The
+  state is shown correctly; only the discovery path is missing. Carried forward
+  as **NEX-130** rather than invented here — it is an authorization-sensitive
+  contract change that deserves its own review.
+- The fake client mirrors server authorization by hand, kept honest by review,
+  not generated; drift is a known risk class.
+
+### Validation
+
+- Frontend: `typecheck` (`tsc -b --force`) clean, `lint` clean, `test` **228
+  passed**, `build` OK.
+- CI 2/2 green on reviewed head `b193fd7` (Backend + Frontend, push and
+  pull_request events).
+- Merge verified with `gh pr view 46` and `git ls-remote origin refs/heads/ai-dev`
+  (both `81b5340`).
+
+### Merge
+
+PR #46 to `ai-dev`, squash `81b5340580e8af1761dd775bb893a4202c3ec351`. THEMIS
+`APPROVE_WITH_NOTES` (1 remediation cycle) at `b193fd7`.
