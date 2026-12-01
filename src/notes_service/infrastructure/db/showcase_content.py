@@ -1768,8 +1768,15 @@ SHOWCASE_NOTES: tuple[ShowcaseNote, ...] = (
 
 
 def build_showcase_dataset(*, now: datetime | None = None) -> ShowcaseDataset:
-    """Build the showcase dataset. Deterministic for a given ``now``."""
+    """Build the showcase dataset. Deterministic for a given ``now``.
+
+    A naive ``now`` is read as UTC rather than passed through: the entity and
+    column types are timezone-aware, so a naive reference would silently drop
+    the offset and let the database apply its own session timezone.
+    """
     reference = now or datetime.now(UTC)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=UTC)
     by_key = {spec.key: spec for spec in SHOWCASE_USERS}
 
     users = tuple(

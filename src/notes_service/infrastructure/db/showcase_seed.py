@@ -33,7 +33,6 @@ from sqlalchemy.orm import Session
 
 from notes_service.application.ports.identity import DEMO_PROVIDER_NAME
 from notes_service.domain.identity.entities import ExternalIdentity
-from notes_service.domain.identity.value_objects import UserId
 from notes_service.infrastructure.db.base import Base
 from notes_service.infrastructure.db.repositories import (
     SqlAlchemyExternalIdentityRepository,
@@ -44,7 +43,6 @@ from notes_service.infrastructure.db.repositories import (
     SqlAlchemyUserRepository,
 )
 from notes_service.infrastructure.db.showcase_content import (
-    SHOWCASE_USERS,
     ShowcaseDataset,
     build_showcase_dataset,
 )
@@ -113,13 +111,7 @@ def seed_showcase_data(session: Session, *, now: datetime | None = None) -> Show
     return dataset
 
 
-def showcase_user_ids() -> list[UserId]:
-    """The seven stable showcase user ids, in roster order."""
-    return [UserId(spec.id) for spec in SHOWCASE_USERS]
-
-
 __all__ = [
     "reset_demo_data",
     "seed_showcase_data",
-    "showcase_user_ids",
 ]

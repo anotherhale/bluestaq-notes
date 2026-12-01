@@ -83,6 +83,9 @@ Pass `--now` to pin the reference for a screenshot:
 notes-service showcase --reset --now 2026-12-01T12:00:00+00:00
 ```
 
+A value without an offset is read as **UTC** rather than as server-local time,
+because the columns are timezone-aware and the alternative is a silent shift.
+
 Star timestamps are stamped by the repository at seed time; they are not shown
 anywhere in the UI.
 
@@ -109,6 +112,14 @@ SEED_SHOWCASE_DATA=true docker compose up -d
 The entrypoint seeds **one or the other**, not both: the identity selector is
 built from `GET /api/v1/demo/identities`, and seeding both would offer twenty
 identities in a seven-person demo.
+
+That flag is additive, so it only produces a clean roster on an empty database.
+On a stack that already holds the generated set it *adds* seven people to
+fourteen. The order that works is reset first, then start with the flag:
+
+```bash
+docker compose exec api notes-service showcase --reset   # wipes, then seeds showcase
+```
 
 ## What reset does and does not touch
 

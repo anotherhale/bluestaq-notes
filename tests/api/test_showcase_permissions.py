@@ -196,6 +196,22 @@ class TestPersonalStars:
         # Sarah holds WRITE and never starred it.
         assert not client.get(f"/api/v1/notes/{note_id}", headers=_as("sarah")).json()["is_starred"]
 
+    def test_the_starred_view_uses_the_callers_own_star(
+        self, client: TestClient, showcase: None, session_factory: sessionmaker[Session]
+    ) -> None:
+        # Sarah starred Alex's "System Reliability Goals"; Alex did not. This is
+        # the case the sibling test above cannot see: it uses a note starred by
+        # *both* people, where a caller-scoped and an any-star implementation
+        # agree. The starred *view* is a separate code path (a SQL filter), so
+        # this pins that one too.
+        note_id = _note_id("System Reliability Goals", session_factory)
+        assert client.get(f"/api/v1/notes/{note_id}", headers=_as("sarah")).json()["is_starred"]
+        assert not client.get(f"/api/v1/notes/{note_id}", headers=_as("alex")).json()["is_starred"]
+        owner_starred = client.get(
+            "/api/v1/notes?starred=true&limit=50", headers=_as("alex")
+        ).json()
+        assert "System Reliability Goals" not in {item["title"] for item in owner_starred["items"]}
+
     def test_starred_view_contains_a_note_the_caller_does_not_own(
         self, client: TestClient, showcase: None, session_factory: sessionmaker[Session]
     ) -> None:

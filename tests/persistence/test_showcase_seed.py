@@ -20,7 +20,7 @@ not prove the routes enforce it.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -76,6 +76,21 @@ class TestDataset:
         # Seven notes are shared with nobody: the privacy rule is visible in the
         # demo rather than only documented.
         assert sum(1 for spec in SHOWCASE_NOTES if not spec.shares) == 7
+
+    def test_a_naive_reference_time_is_read_as_utc(self) -> None:
+        # `--now` takes whatever ISO-8601 string the operator types. A naive one
+        # must not reach the database naive: the columns are timezone-aware, so
+        # the session timezone would silently decide what "12:00" means.
+        naive = datetime(2026, 12, 1, 12, 0)
+        dataset = build_showcase_dataset(now=naive)
+        assert all(note.created_at.tzinfo is not None for note in dataset.notes)
+        assert all(note.updated_at.tzinfo is not None for note in dataset.notes)
+        assert dataset.notes[0].created_at.utcoffset() == timedelta(0)
+        # Same instants as the explicit-UTC reference, not shifted.
+        explicit = build_showcase_dataset(now=_REFERENCE)
+        assert [note.created_at for note in dataset.notes] == [
+            note.created_at for note in explicit.notes
+        ]
 
     def test_alex_owns_the_full_folder_structure(self) -> None:
         alex = next(spec for spec in SHOWCASE_USERS if spec.key == "alex")
@@ -165,7 +180,7 @@ class TestDataset:
         dataset = build_showcase_dataset(now=_REFERENCE)
         created = [note.created_at for note in dataset.notes]
         updated = [note.updated_at for note in dataset.notes]
-        assert max(created) - min(created) >= __import__("datetime").timedelta(days=60)
+        assert max(created) - min(created) >= timedelta(days=60)
         assert all(
             created_at <= updated_at <= _REFERENCE
             for created_at, updated_at in zip(created, updated, strict=False)
