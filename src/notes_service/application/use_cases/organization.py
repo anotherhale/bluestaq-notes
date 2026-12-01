@@ -1128,13 +1128,132 @@ class ListOrganizationAuditEvents(OrganizationUseCase):
             return OrganizationAuditPage(items=items, total=total)
 
 
+#: No single export may return more rows than this. The export runs in one
+#: request/response, unlike the paged viewer, so an uncapped read on a busy
+#: tenant would materialise the entire trail in memory and in one CSV body.
+MAX_AUDIT_EXPORT_ROWS = 10_000
+
+
+@dataclass(frozen=True, slots=True)
+class OrganizationAuditExport:
+    """A bounded slice of the trail, ready to be serialised to CSV.
+
+    ``truncated`` is reported rather than silently dropped: the export is capped
+    at :data:`MAX_AUDIT_EXPORT_ROWS`, and a caller must be able to tell "this is
+    the whole trail" from "this is the newest 10,000 rows of a larger trail".
+    """
+
+    items: tuple[OrganizationAuditEvent, ...]
+    total: int
+    truncated: bool
+
+
+class ExportOrganizationAuditEvents(OrganizationUseCase):
+    """Export the audit trail as CSV rows, and record that it was exported.
+
+    Two things separate this from :class:`ListOrganizationAuditEvents`:
+
+    * **A different, stronger capability.** ``EXPORT_AUDIT`` is not implied by
+      ``VIEW_AUDIT``; a plain auditor can read the trail on screen but cannot
+      pull a bulk extract (see ``ROLE_CAPABILITIES``).
+    * **The export is itself audited.** After reading the rows, one
+      ``AUDIT_EXPORTED`` event is written and committed -- inside this use
+      case's own unit of work -- naming the filter that was exported and the row
+      count. The spec requires the export to be audited, not merely gated; a CSV
+      is the one operation that takes the whole trail out of the system, so it is
+      the one most worth recording. The event is written *after* the read so it
+      can carry the row count, and the read filter is recorded so an auditor can
+      see *which* slice left the building.
+    """
+
+    def run(
+        self,
+        principal: Principal,
+        *,
+        organization_id: OrganizationId,
+        query: AuditQuery | None = None,
+        correlation_id: str | None = None,
+    ) -> OrganizationAuditExport:
+        with self._uow_factory() as uow:
+            organization, membership = self._load_organization(
+                uow, organization_id=organization_id, principal=principal
+            )
+            self._require_permission(
+                organization=organization,
+                membership=membership,
+                permission=OrgPermission.EXPORT_AUDIT,
+            )
+            effective = query or AuditQuery()
+            # One row past the cap is enough to prove truncation; the exact size
+            # of an enormous trail is what `count` is for, and it is cheaper than
+            # materialising every row to measure it.
+            items = uow.organization_audit.list_page(
+                organization.id,
+                query=effective,
+                limit=MAX_AUDIT_EXPORT_ROWS + 1,
+                offset=0,
+            )
+            truncated = len(items) > MAX_AUDIT_EXPORT_ROWS
+            returned = tuple(items[:MAX_AUDIT_EXPORT_ROWS])
+            # ``row_count`` is what left the building, not what was read: on a
+            # truncated export the probe row (cap + 1) is read but not exported,
+            # and an audit record that claims 10,001 rows for a 10,000-row file
+            # would be wrong about the artefact it is attesting to.
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.AUDIT_EXPORTED,
+                resource_type="organization",
+                resource_id=organization.id,
+                correlation_id=correlation_id,
+                metadata=_export_metadata(effective, len(returned), truncated),
+            )
+            uow.commit()
+            return OrganizationAuditExport(
+                items=returned,
+                total=len(returned),
+                truncated=truncated,
+            )
+
+
+def _export_metadata(query: AuditQuery, row_count: int, truncated: bool) -> dict[str, str]:
+    """The non-empty filter dimensions, for the ``audit.exported`` event.
+
+    Only set filters are recorded, so an unfiltered export is distinguishable at
+    a glance from one narrowed to a single action. ``row_count`` is the number of
+    rows written to the file; ``truncated`` says whether a larger trail was cut
+    short, so the event never implies a complete extract that was not.
+    """
+    metadata: dict[str, str] = {"row_count": str(row_count)}
+    if truncated:
+        metadata["truncated"] = "true"
+    if query.action is not None:
+        metadata["filter_action"] = str(query.action)
+    if query.actor_user_id is not None:
+        metadata["filter_actor_user_id"] = query.actor_user_id
+    if query.resource_type is not None:
+        metadata["filter_resource_type"] = query.resource_type
+    if query.result is not None:
+        metadata["filter_result"] = str(query.result)
+    if query.correlation_id is not None:
+        metadata["filter_correlation_id"] = query.correlation_id
+    if query.since is not None:
+        metadata["filter_since"] = query.since.isoformat()
+    if query.until is not None:
+        metadata["filter_until"] = query.until.isoformat()
+    return metadata
+
+
 __all__ = [
+    "MAX_AUDIT_EXPORT_ROWS",
     "AddTeamMember",
     "ChangeMemberRole",
     "CreateOrganization",
     "CreateOrganizationUnit",
     "CreateTeam",
     "DeprovisionMember",
+    "ExportOrganizationAuditEvents",
     "GetOrganization",
     "InviteOrganizationMember",
     "ListMyOrganizations",
@@ -1145,6 +1264,7 @@ __all__ = [
     "ListTeams",
     "MemberView",
     "MoveOrganizationUnit",
+    "OrganizationAuditExport",
     "OrganizationAuditPage",
     "OrganizationUseCase",
     "OrganizationView",

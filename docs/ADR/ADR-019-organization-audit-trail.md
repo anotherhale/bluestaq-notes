@@ -117,3 +117,35 @@ only with its tenant.
   `infrastructure/db/organization_audit.py`,
   `application/use_cases/organization.py` (`_record`,
   `ListOrganizationAuditEvents`).
+
+## Amendment: bulk export is a separate capability (NEX-127)
+
+`GET /api/v1/organizations/{id}/audit-events/export` returns the same filtered
+trail as CSV. Three decisions are worth recording because each is easy to
+"simplify" into a defect.
+
+**`export_audit` is not implied by `view_audit`.** Reading a trail on screen and
+extracting the whole thing are different acts: the first is oversight, the second
+is exfiltration. An auditor holds `view_audit` so they can review; only an owner
+or admin holds `export_audit`. This keeps separation of duties intact — the
+read-only-auditor invariant (`test_security_admin_is_read_only_over_structure`)
+is preserved, and an auditor cannot become a data-export path by asking nicely.
+The gate lives on the capability, not on the route's filter, so no filter
+combination widens it.
+
+**Truncation is reported, never silent.** The export reads at most
+`MAX_AUDIT_EXPORT_ROWS + 1` rows to detect overflow, then returns the newest
+`MAX_AUDIT_EXPORT_ROWS` with `X-Audit-Export-Truncated: true`. The `+1` read is
+what makes "there was more" provable without materialising an unbounded trail;
+a naive `len(rows) == cap` check cannot distinguish exactly-cap from over-cap and
+would claim a truncated file was complete.
+
+**Cells are neutralised against CSV formula injection.** A spreadsheet opening
+the export treats a leading `=`, `+`, `-`, `@`, tab, or CR as a formula. Audit
+metadata can contain operator-supplied strings (a correlation id, a resource
+label), so `domain/organization/audit_export.py` prefixes such cells with a single
+quote. The serialiser is a pure domain function — no FastAPI, no IO — so it is
+unit-testable in isolation and runs before the bytes ever reach HTTP. Exporting is
+itself recorded (`audit.exported`) with the filter and row count, and that event
+is excluded from its own body: the extract shows what happened *before* the
+extract.

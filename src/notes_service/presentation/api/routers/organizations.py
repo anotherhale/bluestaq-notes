@@ -24,6 +24,7 @@ from fastapi import APIRouter, Query, Response, status
 from notes_service.application.ports.organization_audit import AuditQuery
 from notes_service.domain.identity.value_objects import ExternalIdentityId, UserId
 from notes_service.domain.organization.audit import AuditAction, AuditResult
+from notes_service.domain.organization.audit_export import to_csv
 from notes_service.domain.organization.value_objects import (
     OrganizationId,
     OrganizationMembershipId,
@@ -436,6 +437,87 @@ def list_organization_audit_events(
     return AuditEventListResponse(
         items=items, meta=PageMeta(total=page.total, limit=limit, offset=offset)
     )
+
+
+@router.get(
+    "/{organization_id}/audit-events/export",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"text/csv": {}},
+            "description": "The filtered audit trail as RFC 4180 CSV.",
+        }
+    },
+    summary="Export the organization's audit trail as CSV (export_audit)",
+    dependencies=[RateLimitDep],
+)
+def export_organization_audit_events(
+    organization_id: UUID,
+    principal: PrincipalDep,
+    container: ContainerDep,
+    correlation_id: CorrelationIdDep,
+    action: Annotated[AuditAction | None, Query(description="Only this action.")] = None,
+    actor_user_id: Annotated[
+        UUID | None, Query(description="Only events performed by this user.")
+    ] = None,
+    resource_type: Annotated[
+        str | None, Query(max_length=32, description="Only this resource type.")
+    ] = None,
+    result: Annotated[AuditResult | None, Query(description="Only this outcome.")] = None,
+    correlation_match: Annotated[
+        str | None,
+        Query(
+            alias="correlation_id",
+            max_length=128,
+            description="Only events sharing this correlation id.",
+        ),
+    ] = None,
+    since: Annotated[
+        datetime | None, Query(description="Only events at or after this instant (inclusive).")
+    ] = None,
+    until: Annotated[
+        datetime | None, Query(description="Only events strictly before this instant.")
+    ] = None,
+) -> Response:
+    """Export a filtered slice of the tenant's audit trail as a CSV download.
+
+    Gated on ``export_audit``, which is *not* implied by ``view_audit``: an
+    auditor may read the trail on screen, but only an owner or admin may pull a
+    bulk extract out of the system. The same ADR-008 split applies to refusals: a
+    non-member gets 404, a member without the capability gets 403.
+
+    Accepts the same filters as the viewer so a caller can export exactly what
+    they were looking at. The export is capped at ``MAX_AUDIT_EXPORT_ROWS``; when
+    the trail is larger, ``X-Audit-Export-Truncated: true`` and
+    ``X-Audit-Export-Rows`` tell the caller they have the newest slice rather than
+    the whole thing (never a silent truncation).
+
+    Exporting is itself recorded in the trail (``audit.exported``), with the
+    filter used and the row count, so taking the data out is as auditable as
+    changing it.
+    """
+    query = AuditQuery(
+        actor_user_id=str(actor_user_id) if actor_user_id else None,
+        action=action,
+        resource_type=resource_type,
+        result=result,
+        correlation_id=correlation_match,
+        since=since,
+        until=until,
+    )
+    export = container.export_organization_audit_events().run(
+        principal,
+        organization_id=OrganizationId(str(organization_id)),
+        query=query,
+        correlation_id=correlation_id,
+    )
+    body = to_csv(export.items)
+    headers = {
+        "Content-Disposition": f'attachment; filename="audit-events-{organization_id}.csv"',
+        "X-Audit-Export-Rows": str(export.total),
+        "X-Audit-Export-Truncated": "true" if export.truncated else "false",
+    }
+    return Response(content=body.encode("utf-8"), media_type="text/csv", headers=headers)
 
 
 @router.get(

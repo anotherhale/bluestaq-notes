@@ -398,6 +398,40 @@ of action-specific detail (never note content).
 `404` if the caller is not a member (no tenant enumeration); `403` if the caller
 is a member without `view_audit`. See `docs/ADR/ADR-019`.
 
+### `GET /api/v1/organizations/{organization_id}/audit-events/export`
+
+Download the same filtered trail as a CSV file (RFC 4180, UTF-8, CRLF line
+endings, one header row). Accepts the same query parameters as the JSON viewer,
+minus `limit`/`offset`: an export is the whole filtered set, not a page.
+
+Gated on the **`export_audit`** capability, which is deliberately **not** implied
+by `view_audit`. An auditor may read the trail on screen but may not pull a bulk
+extract out of the system; only an owner or admin holds `export_audit`. The
+ADR-008 refusal split is unchanged: a non-member gets `404`, a member without the
+capability gets `403`.
+
+**200** with `Content-Type: text/csv` and
+`Content-Disposition: attachment; filename="audit-events-{organization_id}.csv"`.
+
+Two response headers make truncation explicit rather than silent:
+
+- `X-Audit-Export-Truncated` — `true` when the filtered trail exceeded the cap.
+- `X-Audit-Export-Rows` — the number of data rows written.
+
+The export is capped at `MAX_AUDIT_EXPORT_ROWS` (10,000). Over the cap the caller
+receives the **newest** slice and a `true` truncation header; they are never told
+a partial file is complete.
+
+Cells are serialised by `domain/organization/audit_export.py`. Any cell beginning
+with `=`, `+`, `-`, `@`, tab, or CR is prefixed with a single quote so a
+spreadsheet opening the file cannot execute it as a formula (CSV formula
+injection). Fields are quoted per RFC 4180, so commas, quotes, and newlines
+inside `metadata` survive as one field.
+
+Exporting is itself audited: the call appends one `audit.exported` event carrying
+the filter used and the row count, so taking data out is as traceable as changing
+it. That event is not included in its own export body.
+
 ---
 
 ## Tool gateway (agents)

@@ -60,6 +60,11 @@ class AuditAction(StrEnum):
     MEMBER_SUSPENDED = "member.suspended"
     MEMBER_REACTIVATED = "member.reactivated"
     MEMBER_DEPROVISIONED = "member.deprovisioned"
+    #: An administrative *read* that copied the trail out of the system. Recorded
+    #: in the same trail it exports, so "who pulled the audit data, and when" is
+    #: itself auditable -- the spec requires the export to be audited, not merely
+    #: gated.
+    AUDIT_EXPORTED = "audit.exported"
 
 
 class AuditResult(StrEnum):

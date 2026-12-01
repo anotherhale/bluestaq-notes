@@ -274,6 +274,25 @@ class TestCapabilities:
         assert OrgPermission.MANAGE_MEMBERSHIPS not in caps
         assert OrgPermission.MANAGE_ROLES not in caps
 
+    def test_only_owner_and_admin_may_export_the_audit_trail(self) -> None:
+        """``EXPORT_AUDIT`` is not implied by ``VIEW_AUDIT``.
+
+        Reading the trail on screen and walking off with a bulk CSV are
+        different levels of trust. An auditor and a security admin can view but
+        must not export; only an owner or admin can. This is the split the spec
+        draws between ``audit.read`` and ``audit.export``.
+        """
+        exporters = {
+            role
+            for role in OrganizationRole
+            if OrgPermission.EXPORT_AUDIT in capabilities_for(role)
+        }
+        assert exporters == {OrganizationRole.ORG_OWNER, OrganizationRole.ORG_ADMIN}
+        for role in (OrganizationRole.ORG_AUDITOR, OrganizationRole.ORG_SECURITY_ADMIN):
+            caps = capabilities_for(role)
+            assert OrgPermission.VIEW_AUDIT in caps
+            assert OrgPermission.EXPORT_AUDIT not in caps
+
     def test_admin_cannot_manage_roles_of_owner_tier(self) -> None:
         """Role rank ordering must place owner strictly above admin."""
         assert OrganizationRole.ORG_OWNER.at_least(OrganizationRole.ORG_ADMIN)

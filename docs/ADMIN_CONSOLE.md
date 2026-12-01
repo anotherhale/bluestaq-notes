@@ -77,6 +77,11 @@ above their own).
   (`GET /api/v1/organizations/{id}/audit-events`, NEX-124, ADR-019); the console
   does not yet render it. (Earlier notes pointed at `/api/v1/ops`; the org-scoped
   trail lives under the organization resource, not the operator surface.)
+- Audit **export** (`export_audit`). The CSV download endpoint exists
+  (`GET /api/v1/organizations/{id}/audit-events/export`, NEX-127); the console
+  does not yet offer a download button. Note that `export_audit` is intentionally
+  not implied by `view_audit` — an auditor can read the trail but not extract it —
+  so a console button must be hidden for roles that only hold `view_audit`.
 
 ## Verification
 
