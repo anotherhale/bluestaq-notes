@@ -1125,5 +1125,94 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "admin console export button not yet rendered (backend-only slice)"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "metadata filter branches beyond action unexercised (guarded, cosmetic)"
+      }
+    ],
+    "notes": [
+      "docs-only commit on top of already-reviewed 0404da3; no product path changed",
+      "M12 and M13 mutations confirm the two remediation tests bite"
+    ],
+    "pr": 42,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "delta since reviewed 0404da3 is docs-only (git diff --name-only | grep -v ^docs/ = empty)"
+      },
+      {
+        "satisfied": true,
+        "text": "export_audit capability distinct from view_audit"
+      },
+      {
+        "satisfied": true,
+        "text": "404 non-member / 403 member-without-capability"
+      },
+      {
+        "satisfied": true,
+        "text": "RFC4180 quoting of commas/quotes/newlines"
+      },
+      {
+        "satisfied": true,
+        "text": "formula injection neutralisation for symbolic and control prefixes"
+      },
+      {
+        "satisfied": true,
+        "text": "bounded export with explicit truncation reporting"
+      },
+      {
+        "satisfied": true,
+        "text": "self-audit event excluded from own body"
+      },
+      {
+        "satisfied": true,
+        "text": "since and until filter passthrough"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "59cea57bf1300a930abdb475fd5a7e0e1e54521f",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest tests/architecture",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
