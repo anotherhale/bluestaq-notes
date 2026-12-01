@@ -7,6 +7,7 @@ import { BoardView } from "./board/BoardView";
 import { useBoards } from "./board/useBoards";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { AdminConsole } from "./admin/AdminConsole";
+import { AdminAgents } from "./admin/AdminAgents";
 
 interface AppProps {
   /** Injectable for tests; defaults to the real HTTP client. */
@@ -14,7 +15,7 @@ interface AppProps {
 }
 
 /** The top-level presentations: the notes list, the board, and the admin console. */
-export type AppView = "list" | "board" | "admin";
+export type AppView = "list" | "board" | "admin" | "agents";
 
 /**
  * The application root.
@@ -72,6 +73,14 @@ export function App({ api }: AppProps) {
           <AdminConsole
             api={client}
             currentUserId={workspace.currentUser?.id ?? null}
+            userLabel={(userId) =>
+              workspace.shareCandidates.find((u) => u.id === userId)?.display_name ??
+              userId.slice(0, 8)
+            }
+          />
+        ) : view === "agents" ? (
+          <AdminAgents
+            api={client}
             userLabel={(userId) =>
               workspace.shareCandidates.find((u) => u.id === userId)?.display_name ??
               userId.slice(0, 8)

@@ -379,3 +379,104 @@ export interface AuditQuery {
   limit?: number;
   offset?: number;
 }
+
+// -- agents & approvals ----------------------------------------------------
+//
+// Agents are personal: every agent is owned by the authenticated caller, and the
+// server scopes every agent route that way (a non-owner gets 404, not 403, so an
+// agent or approval id cannot be used to probe for someone else's). This UI is an
+// *owner's* console, not org-scoped administration.
+
+/**
+ * A discrete thing an agent may do. Mirrors the server's `Capability` enum; the
+ * set is deliberately enumerated rather than a generic "CRUD" grant so
+ * authorization and audit can name the operation.
+ */
+export type AgentCapability =
+  | "search_notes"
+  | "read_note"
+  | "create_note"
+  | "update_note"
+  | "append_to_note"
+  | "list_shared_notes"
+  | "list_teams"
+  | "share_note"
+  | "revoke_share"
+  | "delete_note"
+  | "org_search";
+
+/**
+ * Capabilities that require an explicit human approval before use (mirrors the
+ * server's `SENSITIVE_CAPABILITIES`). Duplicated here only so the UI can label a
+ * request; the server remains the enforcement point and refuses an approval
+ * request for a non-sensitive capability.
+ */
+export const SENSITIVE_AGENT_CAPABILITIES: readonly AgentCapability[] = [
+  "share_note",
+  "revoke_share",
+  "delete_note",
+  "org_search",
+];
+
+export type AgentStatus = "active" | "revoked";
+
+/** An agent as its owner sees it. The capability set is a ceiling, not a grant. */
+export interface Agent {
+  id: string;
+  display_name: string;
+  runtime_identity: string;
+  capabilities: AgentCapability[];
+  status: AgentStatus;
+  max_token_ttl_seconds: number;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  revoked_at: string | null;
+}
+
+export interface AgentList {
+  items: Agent[];
+  meta: PageMeta;
+}
+
+export type ApprovalStatus = "pending" | "approved" | "denied" | "revoked" | "expired";
+
+/**
+ * One human approval request for a sensitive agent action.
+ *
+ * The response does not expose `required_approvals`. A two-person request the
+ * owner has already signed still reads `status: "pending"` with
+ * `decided_by_user_id` set and no `second_approver_user_id`, so the UI derives
+ * "awaiting a second signature" from those fields rather than guessing.
+ */
+export interface ApprovalRequest {
+  id: string;
+  agent_id: string;
+  capability: AgentCapability;
+  resource_ref: string;
+  status: ApprovalStatus;
+  requested_at: string;
+  decided_at: string | null;
+  decided_by_user_id: string | null;
+  reason: string | null;
+  expires_at: string | null;
+  consumed_at: string | null;
+  revoked_at: string | null;
+  revoked_by_user_id: string | null;
+  revoke_reason: string | null;
+}
+
+export interface ApprovalRequestList {
+  items: ApprovalRequest[];
+  meta: PageMeta;
+}
+
+export interface ApprovalDecisionInput {
+  approve: boolean;
+  reason?: string;
+}
+
+export interface ApprovalRequestOpenInput {
+  capability: AgentCapability;
+  resource_ref: string;
+}
