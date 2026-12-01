@@ -411,7 +411,7 @@ function OpenRequestForm({
   // The value the select shows. `resolveOpenCapability` is the single source of
   // truth the submit handler also uses, so the two cannot disagree. The early
   // return above guarantees at least one option here.
-  const value = resolveOpenCapability(agent, capability) ?? options[0] ?? capability;
+  const value = resolveOpenCapability(agent, capability) ?? options[0];
 
   return (
     <form
