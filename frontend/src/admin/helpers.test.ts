@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { ApiError } from "../api/errors";
 import type { Agent, ApprovalRequest } from "../api/types";
 import {
   AGENT_CAPABILITY_LABELS,
@@ -413,5 +414,63 @@ describe("collectInviteCandidates", () => {
     expect(windows).toEqual([0, 3, 6, 9]);
     expect(result.items.map((user) => user.id)).toEqual(users(0, 9).map((user) => user.id));
     expect(result.complete).toBe(true);
+  });
+
+  it("adopts the window the server actually serves when it clamps the request", async () => {
+    // Both page bounds are configuration, so a deployment may lower the maximum
+    // below the 100 this walk asks for. The next request must use the window the
+    // server reported, or every page would keep asking for a size it refused.
+    const windows: number[] = [];
+    const fetchPage = async (query: { limit?: number; offset?: number }) => {
+      const offset = query.offset ?? 0;
+      windows.push(query.limit ?? 20);
+      const limit = Math.min(query.limit ?? 20, 25);
+      return {
+        items: users(offset, Math.min(limit, 60 - offset)),
+        meta: { total: 60, limit, offset },
+      };
+    };
+
+    const result = await collectInviteCandidates(fetchPage);
+
+    expect(windows).toEqual([INVITE_CANDIDATE_PAGE_SIZE, 25, 25]);
+    expect(result.items).toHaveLength(60);
+    expect(result.complete).toBe(true);
+  });
+
+  it("falls back to the server's default window when the requested one is refused", async () => {
+    // A deployment whose maximum is the default 20 refuses `limit=100` outright
+    // (422). Failing here would leave an administrator with "could not load
+    // users" on a server that works; one retry without a window does not.
+    const windows: { limit?: number; offset?: number }[] = [];
+    const fetchPage = async (query: { limit?: number; offset?: number }) => {
+      windows.push(query);
+      if (query.limit !== undefined) {
+        throw new ApiError({ message: "limit: must be at most 20", status: 422 });
+      }
+      const offset = query.offset ?? 0;
+      const limit = 20;
+      return {
+        items: users(offset, Math.min(limit, 45 - offset)),
+        meta: { total: 45, limit, offset },
+      };
+    };
+
+    const result = await collectInviteCandidates(fetchPage);
+
+    expect(windows[0]).toEqual({ limit: INVITE_CANDIDATE_PAGE_SIZE, offset: 0 });
+    expect(result.items).toHaveLength(45);
+    expect(result.complete).toBe(true);
+  });
+
+  it("does not retry a refusal that is not about the window", async () => {
+    let calls = 0;
+    const fetchPage = async () => {
+      calls += 1;
+      throw new ApiError({ message: "forbidden", status: 403 });
+    };
+
+    await expect(collectInviteCandidates(fetchPage)).rejects.toThrow("forbidden");
+    expect(calls).toBe(1);
   });
 });

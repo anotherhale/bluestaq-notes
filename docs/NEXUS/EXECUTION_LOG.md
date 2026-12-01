@@ -14454,11 +14454,11 @@ Run bare, as CI does, at the reviewed SHA:
 ### Mutation proofs (the new tests are not vacuous)
 
 `/tmp/mutate_paging.py` applies one mutation at a time, runs the targeted tests,
-then restores the file (md5-verified). Eight mutations, eight kills:
+then restores the file (md5-verified). Eleven mutations, eleven kills:
 
 | Mutation | Killed by |
 | --- | --- |
-| walk makes a single page and claims completeness | 7 tests |
+| walk makes a single page and claims completeness | 9 tests |
 | page-cap result reports `complete: true` | 3 tests |
 | "everyone is already a member" no longer guarded by `!truncated` | 1 test |
 | `HttpNotesApi.listUsers` stops sending `offset` | 1 test |
@@ -14466,22 +14466,34 @@ then restores the file (md5-verified). Eight mutations, eight kills:
 | fake `listUsers` defaults to every account | 1 test |
 | the de-duplication of a repeated account is removed | 2 tests |
 | the offset advances by rows *kept* instead of rows *consumed* | 1 test |
+| the window the server reports is ignored (a clamp is not adopted) | 1 test |
+| a refused window is not retried at the server default | 1 test |
+| any error is retried, not just a refused window | 1 test |
 
 The fourth mutation survived the first harness run — nothing asserted the real
 client's query string, because every UI test goes through the fake. Adding the
 `HttpNotesApi` query-string test (`src/api/client.test.ts`) killed it, which is
 why the fake and the HTTP client are now pinned separately.
 
-The last two rows were added during self-review of the diff. `GET /users` orders
-by `(display_name, id)`, which is total, so a still roster pages cleanly — but an
-account registered *between* two requests shifts the window and the same account
-arrives on both pages, which renders a duplicate `<option>` and a duplicate React
-key. The walk now keeps an account once. The delete case cannot be handled by an
-offset walk at all (a row removed ahead of the window skips its successor); that
-is a documented limit, not something the client can repair without a cursor.
-Kept and consumed counts are tracked separately, because advancing by rows kept
-would rewind the walk past a de-duplicated row and end it early while still
-reporting `complete` — the second new mutation is exactly that.
+The de-duplication and consumed-offset rows were added during self-review of the
+diff. `GET /users` orders by `(display_name, id)`, which is total, so a still
+roster pages cleanly — but an account registered *between* two requests shifts the
+window and the same account arrives on both pages, which renders a duplicate
+`<option>` and a duplicate React key. The walk now keeps an account once. The
+delete case cannot be handled by an offset walk at all (a row removed ahead of
+the window skips its successor); that is a documented limit, not something the
+client can repair without a cursor. Kept and consumed counts are tracked
+separately, because advancing by rows kept would rewind the walk past a
+de-duplicated row and end it early while still reporting `complete`.
+
+The last three rows came from the *second* review pass, on the paging bounds. The
+100-account window is only the default deployment's `MAX_PAGE_SIZE`; a tenant
+that lowered it refuses the request outright. The walk now adopts the
+`meta.limit` the server reports and, if the first page is refused as too large,
+retries once without a window. Two of those mutants are deliberate half-fixes —
+ignoring the clamp, and retrying any error rather than only a 400/422 — because a
+guard that only handles the happy configuration is the defect this family of
+tickets keeps finding.
 
 ### Live smoke against a real backend (17/17)
 
@@ -14505,6 +14517,30 @@ the fake's opinion of it:
 The demo seed creates users and notes, not organizations, so the smoke creates
 one as Alice (owner) and appoints Bob `org_admin` to exercise the rank ceiling —
 the ceiling cannot be observed from an owner, who may grant ownership.
+
+### Paging against a deployment that lowered its page size (7/7)
+
+`/tmp/smoke_smallwindow.py` runs a **second** real backend on `:8012` with
+`MAX_PAGE_SIZE=5 DEFAULT_PAGE_SIZE=5`, because the 100-account window the console
+asks for is only the *default* deployment's maximum — both bounds are
+configuration (`bootstrap/config.py`). A picker that only worked at 100 would
+fail closed on any tenant that lowered it.
+
+| Check | Result |
+| --- | --- |
+| a window above the configured maximum is refused | `?limit=20` → 422 |
+| the configured maximum is served | `?limit=5` → 5 rows, `meta.limit` 5 |
+| the configured default is reported | no window → `meta.limit` 5 |
+| the roster is larger than one window | 13 accounts |
+| the walk reaches the exact `total` | 13 of 13 in 3 pages |
+| no duplicate account arrives | 0 duplicates |
+| the walk stops at the page cap, not by failing | 3 ≤ 10 pages |
+
+The walk in that script is the same loop as `collectInviteCandidates`: ask for a
+window, adopt the `meta.limit` the server reports, advance by rows consumed.
+Both smokes re-run green on a freshly seeded database (`init-db --seed`), so the
+17/17 result above is not an artefact of a database an earlier run had already
+mutated.
 
 ### Known limits
 

@@ -23,6 +23,7 @@ import type {
   UserListQuery,
 } from "../api/types";
 import { SENSITIVE_AGENT_CAPABILITIES } from "../api/types";
+import { ApiError } from "../api/errors";
 
 /** Administrative rank, mirroring `OrganizationRole.rank` on the server. */
 const ROLE_RANK: Record<OrganizationRole, number> = {
@@ -368,6 +369,12 @@ export interface InviteCandidates {
  * same account can arrive on two pages; it is kept once (a repeated id is a
  * duplicate `<option>` and a duplicate React key). The offset advances by rows
  * *consumed*, never by rows kept, or a de-duplicated row would rewind the walk.
+ *
+ * The 100-account page size is the *default* deployment's maximum; both page
+ * bounds come from configuration, so the walk adopts whatever window the server
+ * actually serves and falls back to its default window if a request is refused
+ * as too large. A picker that only worked at one configured maximum would fail
+ * closed on any deployment that lowered it.
  */
 export async function collectInviteCandidates(
   fetchPage: (query: UserListQuery) => Promise<UserList>,
@@ -375,11 +382,24 @@ export async function collectInviteCandidates(
   const items: User[] = [];
   const seen = new Set<string>();
   let consumed = 0;
+  /** The window to ask for; `undefined` means "let the server choose". */
+  let windowSize: number | undefined = INVITE_CANDIDATE_PAGE_SIZE;
+
   for (let page = 0; page < INVITE_CANDIDATE_MAX_PAGES; page += 1) {
-    const result = await fetchPage({
-      limit: INVITE_CANDIDATE_PAGE_SIZE,
-      offset: consumed,
-    });
+    let result: UserList;
+    try {
+      result = await fetchPage(
+        windowSize === undefined ? { offset: consumed } : { limit: windowSize, offset: consumed },
+      );
+    } catch (cause) {
+      // A window above the server's configured maximum is refused; ask again
+      // without one, and stop asking for one for the rest of the walk.
+      if (page > 0 || windowSize === undefined || !isRefusedWindow(cause)) throw cause;
+      windowSize = undefined;
+      result = await fetchPage({ offset: consumed });
+    }
+    // Trust the window the server reports, not the one requested: it may clamp.
+    if (windowSize !== undefined && result.meta.limit > 0) windowSize = result.meta.limit;
     consumed += result.items.length;
     for (const user of result.items) {
       if (seen.has(user.id)) continue;
@@ -391,4 +411,9 @@ export async function collectInviteCandidates(
     }
   }
   return { items, complete: false };
+}
+
+/** True when the server rejected the requested window as out of range. */
+function isRefusedWindow(cause: unknown): boolean {
+  return cause instanceof ApiError && (cause.status === 400 || cause.status === 422);
 }
