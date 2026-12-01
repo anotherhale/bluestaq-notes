@@ -105,6 +105,7 @@ export interface Workspace {
   selectNote: (noteId: string) => void;
   clearSelection: () => void;
   updateDraft: (patch: Partial<NoteDraft>) => void;
+  adoptCanonicalContent: (content: string) => void;
   createNote: (input: NoteDraft, folderId?: string | null) => Promise<boolean>;
   saveNote: () => Promise<boolean>;
   deleteNote: (noteId?: string) => Promise<boolean>;
@@ -146,6 +147,22 @@ export function useWorkspace(api: NotesApi): Workspace {
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [draft, setDraft] = useState<NoteDraft>({ title: "", content: "" });
 
+  /**
+   * The document as it was loaded (or last saved), which is what "dirty" is
+   * measured against.
+   *
+   * It cannot be `selectedNote.content`: the editor re-serialises what it parses
+   * (`&middot;` becomes `·`, bare text gains a `<p>`), so comparing the draft
+   * against the stored bytes reports that normalisation as a user edit. The
+   * editor therefore reports its canonical form back once per load and this
+   * baseline follows it — see `adoptCanonicalContent`.
+   *
+   * Invariant: set in the same batch as every `setSelectedNote` that makes a
+   * note readable (`loadNote`, `saveNote`). It is not reset when the selection
+   * clears, because `isDirty` only reads it while a note is selected.
+   */
+  const [draftBaseline, setDraftBaseline] = useState<NoteDraft>({ title: "", content: "" });
+
   // Fully-loaded notes (with content), so the board can show previews without
   // issuing its own requests. Never persisted; cleared on identity change.
   const [noteCache, setNoteCache] = useState<Record<string, Note>>({});
@@ -171,8 +188,8 @@ export function useWorkspace(api: NotesApi): Workspace {
 
   const isDirty = useMemo(() => {
     if (!selectedNote) return draft.title.trim().length > 0 || draft.content.length > 0;
-    return draft.title !== selectedNote.title || draft.content !== selectedNote.content;
-  }, [selectedNote, draft]);
+    return draft.title !== draftBaseline.title || draft.content !== draftBaseline.content;
+  }, [selectedNote, draftBaseline, draft]);
 
   // -- bootstrap ----------------------------------------------------------
 
@@ -302,6 +319,7 @@ export function useWorkspace(api: NotesApi): Workspace {
         setSelectedNote(note);
         setSelectedNoteId(note.id);
         setDraft({ title: note.title, content: note.content });
+        setDraftBaseline({ title: note.title, content: note.content });
         setNoteCache((prev) => ({ ...prev, [note.id]: note }));
         setConflict(null);
         // Only the owner may list permissions; others would receive 403/404.
@@ -450,6 +468,22 @@ export function useWorkspace(api: NotesApi): Workspace {
     setDraft((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  /**
+   * Adopt the editor's serialisation of the document it just loaded.
+   *
+   * ProseMirror rewrites what it parses, so the loaded HTML and the editor's
+   * HTML differ for a note nobody has touched. Moving both the draft and the
+   * baseline onto that canonical form keeps "dirty" meaning "the user changed
+   * something": it stops a freshly opened note from claiming unsaved changes
+   * and from offering a Save that would rewrite the note for no reason.
+   *
+   * The title is untouched — a plain input has no normalisation.
+   */
+  const adoptCanonicalContent = useCallback((content: string) => {
+    setDraft((prev) => (prev.content === content ? prev : { ...prev, content }));
+    setDraftBaseline((prev) => (prev.content === content ? prev : { ...prev, content }));
+  }, []);
+
   // -- mutations ----------------------------------------------------------
 
   const createNote = useCallback(
@@ -495,6 +529,7 @@ export function useWorkspace(api: NotesApi): Workspace {
       });
       setSelectedNote(updated);
       setDraft({ title: updated.title, content: updated.content });
+      setDraftBaseline({ title: updated.title, content: updated.content });
       setNotice("Changes saved.");
       await loadNotes();
       return true;
@@ -783,6 +818,7 @@ export function useWorkspace(api: NotesApi): Workspace {
     selectNote,
     clearSelection,
     updateDraft,
+    adoptCanonicalContent,
     createNote,
     saveNote,
     deleteNote,

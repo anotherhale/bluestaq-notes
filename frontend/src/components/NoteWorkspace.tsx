@@ -72,6 +72,7 @@ export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
     selectNote,
     clearSelection,
     updateDraft,
+    adoptCanonicalContent,
     createNote,
     saveNote,
     deleteNote,
@@ -230,6 +231,7 @@ export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
             conflict={conflict}
             folderName={selectedNoteFolderName}
             onDraftChange={updateDraft}
+            onContentCanonicalised={adoptCanonicalContent}
             onSave={saveNote}
             onDelete={() => deleteNote()}
             onReload={reloadSelectedNote}

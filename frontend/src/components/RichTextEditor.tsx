@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
@@ -12,6 +12,17 @@ interface RichTextEditorProps {
   value: string;
   /** Called with the new HTML whenever the document changes. */
   onChange: (html: string) => void;
+  /**
+   * Called when a *programmatic* content load produces HTML that differs from
+   * the requested value, i.e. when the editor canonicalised the document.
+   *
+   * ProseMirror re-serialises what it parses (`&middot;` becomes `·`, bare text
+   * gains a `<p>`), so `editor.getHTML()` is not the string that was loaded.
+   * That difference is not an edit: without this signal the workspace compares
+   * the canonical HTML against the stored HTML, reports "Unsaved changes" on a
+   * note nobody has touched, and enables a Save that would rewrite the note.
+   */
+  onCanonicalise?: (html: string) => void;
   /** Read-only mode: renders content with no toolbar and no editing. */
   readOnly?: boolean;
   placeholder?: string;
@@ -33,6 +44,7 @@ interface RichTextEditorProps {
 export function RichTextEditor({
   value,
   onChange,
+  onCanonicalise,
   readOnly = false,
   placeholder = "Write your note…",
   ariaLabel = "Note content",
@@ -62,10 +74,19 @@ export function RichTextEditor({
   // Keep the editor in sync when the draft is replaced from outside (loading a
   // note, resolving a conflict, switching notes) without clobbering an edit in
   // progress: only setContent when the incoming HTML differs from the document.
+  //
+  // The callback is held in a ref so a parent that passes a fresh arrow on every
+  // render cannot re-run this effect and re-apply the document.
+  const canonicaliseRef = useRef(onCanonicalise);
+  canonicaliseRef.current = onCanonicalise;
+
   useEffect(() => {
     if (!editor) return;
-    if (value !== editor.getHTML()) {
-      editor.commands.setContent(value, false);
+    if (value === editor.getHTML()) return;
+    editor.commands.setContent(value, false);
+    const canonical = editor.getHTML();
+    if (canonical !== value) {
+      canonicaliseRef.current?.(canonical);
     }
   }, [editor, value]);
 
