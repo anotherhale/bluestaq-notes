@@ -587,6 +587,34 @@ describe("AdminConsole", () => {
     expect(screen.queryByRole("button", { name: "Rename Platform" })).not.toBeInTheDocument();
   });
 
+  it("keeps a rejected rename's draft open with the error shown", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await user.click(await screen.findByRole("button", { name: "Rename Engineering" }));
+
+    // 121 characters: the form allows the keystrokes (it only refuses a blank
+    // or unchanged name), so the refusal has to come from the server.
+    const tooLong = "E".repeat(121);
+    const field = screen.getByLabelText("New name for Engineering");
+    await user.clear(field);
+    await user.type(field, tooLong);
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    // The draft survives the rejection: closing the form would throw away what
+    // the operator typed, which is the defect NEX-123 had to fix for creation.
+    expect(screen.getByLabelText("New name for Engineering")).toHaveValue(tooLong);
+    const units = await client.listOrgUnits(
+      (await client.listMyOrganizations()).items[0]!.id,
+    );
+    expect(units.items.map((u) => u.name)).toEqual(["Engineering"]);
+  });
+
   it("shows the Audit log tab to a caller holding view_audit", async () => {
     const client = new FakeApiClient();
     client.selectIdentity(FAKE_ALICE);
