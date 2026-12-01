@@ -5,8 +5,8 @@
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
-  "ci_status": "CI 4/4 green on PR #42 head 59cea57 (runs 46555588408 + 46555596014, all jobs pass)",
-  "commit": "ac39aa61da69bfdf1907d6e4f4cba3f2e1d4f3bb",
+  "ci_status": "CI 2/2 green on PR #44 head 40837fd (run 46558962867, both jobs pass)",
+  "commit": "7c0c26f540848fc2bc37e5fa6b9f5eb4a6582f23",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -197,6 +197,14 @@
       "reviewed_sha": "59cea57bf1300a930abdb475fd5a7e0e1e54521f",
       "verdict": "APPROVE_WITH_NOTES",
       "date": "2026-11-30"
+    },
+    {
+      "id": "NEX-128",
+      "pr": 44,
+      "merge_commit": "7c0c26f540848fc2bc37e5fa6b9f5eb4a6582f23",
+      "reviewed_sha": "40837fdea0bec3fb3f18f7ffc541411f3fd26999",
+      "verdict": "APPROVE_WITH_NOTES",
+      "date": "2026-12-01"
     }
   ],
   "decisions_this_run": [
@@ -204,23 +212,26 @@
     "Export reads cap+1 to prove truncation rather than inferring it from len==cap; the response reports X-Audit-Export-Truncated / X-Audit-Export-Rows.",
     "CSV serialiser is a pure domain function delegating quoting to stdlib csv; formula injection neutralised for = + - @ tab CR.",
     "Export writes its own audit.exported event, excluded from the body it attests to (the read precedes the write).",
-    "row_count records rows WRITTEN (capped), not rows READ (cap+1) \u2014 an event must not misdescribe the artefact it attests."
+    "row_count records rows WRITTEN (capped), not rows READ (cap+1) — an event must not misdescribe the artefact it attests.",
+    "export_audit is a separate capability the server does not imply from view_audit; the Export button gates on export_audit, so an auditor who may read the trail is not offered a bulk extract the server would 403.",
+    "CORS must expose Content-Disposition / X-Audit-Export-Rows / X-Audit-Export-Truncated; without expose_headers a cross-origin browser hides them and a truncated export reads as complete. Adding a custom response header a browser must read means adding it to expose_headers too.",
+    "The object URL for a blob download is revoked on a later tick, not the same tick as the click: same-tick revoke can abort a download whose blob the browser has not consumed."
   ],
-  "last_completed": "NEX-127 audit CSV export delivered: domain serializer, use case, route, EXPORT_AUDIT capability, self-audit event, tests, docs, THEMIS review (1 remediation cycle), merged to ai-dev as ac39aa6.",
-  "next_action": "Re-evaluate backlog: remaining #2 audit work is the frontend capability-aware Export CSV button (hidden for view_audit-only roles). Backend now in place.",
-  "next_recommended": "NEX-128 \u2014 Admin console audit-tab 'Export CSV' button (capability-aware; hide when caller lacks export_audit).",
+  "last_completed": "NEX-128 audit-trail CSV export button delivered: export_audit added to the OrgCapability union (frontend had been blind to a capability the backend already grants), fake ROLE_CAPABILITIES corrected to match the server matrix, NotesApi.exportAuditEvents + rawRequest split, downloadBlob helper, capability-gated toolbar with truncation/403 messaging; CORS expose_headers fix; deferred blob revoke.",
+  "next_action": "Re-evaluate the backlog. Both remaining open issues are blocked on owner/vendor input (#7 needs a real Jev/System One vendor contract; #2's audit line is now fully delivered end-to-end, frontend and backend). Survey for dependency-ready slices; do not invent busywork.",
+  "next_recommended": "Backlog survey. #2 admin platform: audit read + export now delivered end-to-end. Weigh any remaining #2 slice against value; the agent-action approval capability APPROVE_AGENT_ACTION exists with no frontend, but only pursue it if a backend approval endpoint actually exists to call.",
   "next_task": null,
-  "pr_state": "PR #42 MERGED (squash) into ai-dev; PR #10 open targeting main (owner decision); issues #2, #7 open",
-  "product_commit": "ac39aa61da69bfdf1907d6e4f4cba3f2e1d4f3bb",
-  "product_commit_note": "Squash merge of PR #42 (NEX-127 audit CSV export). Reviewed head 59cea57 is an ancestor of this merge commit. Use git ls-remote for the live head; never rev-parse a stale ref.",
-  "project_phase": "NEX-127 \u2014 organization audit-trail CSV export merged (PR #42) into ai-dev",
-  "push_status": "pushed",
+  "pr_state": "PR #44 MERGED (squash, 7c0c26f) into ai-dev. PR #9 open targeting main (owner decision). Issues #2 and #7 remain open.",
+  "product_commit": "7c0c26f540848fc2bc37e5fa6b9f5eb4a6582f23",
+  "product_commit_note": "Squash merge of PR #44 (NEX-128). Reviewed head 40837fd is collapsed into this squash, so it is not an ancestor by design; verified the reviewed content (CORS expose_headers, deferred blob revoke, export tests) is present at 7c0c26f.",
+  "project_phase": "NEX-128 — Admin console audit-trail CSV export button merged (PR #44) into ai-dev. Capability-aware Export control on the Audit log tab, gated on the caller's real export_audit capability (not view_audit), carrying the viewer's filters; THEMIS review additionally caught (1) a CORS expose_headers gap that hid the row-count/truncation headers from a cross-origin frontend and (2) a same-tick object-URL revoke that could abort the download. Both fixed and mutation-proven.",
+  "push_status": "merged",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "risks": [
     "Export capped at 10,000 rows per request (reported, never silent); streaming a larger tenant's trail is a follow-up.",
     "Admin console export button not yet rendered (backend-only slice); must hide for view_audit-only roles when added."
   ],
-  "run_id": "NEX-2026-11-30-127",
+  "run_id": "NEX-2026-11-30-128",
   "run_summary": "Delivered NEX-124, the organization audit trail backend slice: every admin mutation now records exactly one OrganizationAuditEvent inside the mutation's own UoW before commit, so the event and the mutation share one transaction. Added GET /organizations/{id}/audit-events gated on OrgCapability.VIEW_AUDIT with 403 (member, no capability) / 404 (non-member) split per ADR-008, server-side filters (action, actor_user_id, resource_type, result, since/until), and bounded paging whose meta.total counts the filtered set rather than the page. THEMIS found a HIGH model/migration CHECK-constraint name divergence (fixed + parity test) and a MEDIUM atomicity coverage gap (fixed + TestTransactionAtomicity + a new mutant). Merged to ai-dev at d656572; main untouched.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
@@ -229,15 +240,13 @@
     "NEX-101": "VERIFIED at product ff8b6e63. CI PASSED at the product commit itself ff8b6e63 -- runs 46163954848 (push) and 46163960436 (pull_request), both completed/success. Read per job and per step via `gh run view <id> --json jobs`: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped, zero in any other state. This is the strongest anchor available: the verdict is on the product commit, not a later docs-only head. Local gates on the same tree: ruff format 330, ruff check clean, mypy 144 clean, pytest 1901 passed / 0 failed / 0 errors / 4 skipped.",
     "NEX-107": "VERIFIED and MERGED to ai-dev at squash 551e62a. CI success on both runs at head cd5b49b (push 46348148577, pull_request 46348153445), read per job and per step: Backend success, Frontend success, zero failed. Local gates on the same tree: ruff format 341 unchanged, ruff check clean, mypy 145 clean, pytest 2082 passed / 0 failed / 0 errors / 4 skipped."
   },
-  "timestamp": "2026-11-30T18:52:00-07:00",
+  "timestamp": "2026-12-01T02:16:00+00:00",
   "tracking_issue": "#2 open (admin platform; console frontend slice delivered, structure editing / lifecycle / audit remain). #7 open (JEV MCP transport slice delivered; real live Jev/System One integration blocked - no authoritative vendor contract exists).",
-  "uncommitted_work": "None \u2014 all NEX-127 work merged into ai-dev as ac39aa6.",
+  "uncommitted_work": null,
   "validation": {
-    "backend": "2657 passed / 4 skipped (PYTHONPATH=src:tools pytest)",
-    "gates": "ruff format 403 unchanged; ruff check clean; mypy 172 clean",
-    "frontend": "typecheck (tsc -b --force) clean; eslint clean; 188 tests pass; build ok",
-    "mutation_battery": "NEX-126: dismiss-retry mutant killed (revert to setError(null) -> 'expected 1 to be 2'); newest-first order mutant killed (drop fake reverse() -> toEqual fails).",
-    "ci_pr40": "4/4 checks pass (backend, frontend x2 runs) at 548a5a8"
+    "backend": "2691 passed / 4 skipped (PYTHONPATH=src pytest, bare)",
+    "frontend": "204 passed (vitest)",
+    "gates": "ruff format 407 files, ruff check clean, mypy 173 files, tsc -b --force clean, eslint clean, vite build OK"
   },
-  "validation_status": "GREEN \u2014 ruff format/check clean, mypy 173 files, pytest 2694 passed / 4 skipped; mutation battery M1-M13 all killed"
+  "validation_status": "GREEN — backend 2691 passed / 4 skipped; frontend 204 passed; all gates clean; CI 2/2 green on reviewed head 40837fd (run 46558962867, backend 2m42s + frontend 1m02s)."
 }

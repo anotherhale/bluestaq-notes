@@ -14044,3 +14044,82 @@ battery **M1–M13 all killed**, restore byte-identical, baseline 73/73.
 Squash-merged into `ai-dev`. THEMIS verdict `APPROVE_WITH_NOTES` recorded against
 `0404da340fd36e5294379f3bdb22c5156ecced90` via `nexus_review`; `nexus_review check`
 reported `APPROVED` (1 remediation cycle, CI GREEN) at that head before merge.
+
+## NEX-128 (run 2026-11-30) — Admin console audit-trail **Export** button (#2 / M4.4, frontend)
+
+The backend export endpoint shipped in NEX-127, but nothing in the UI could reach
+it. This slice delivers the button and, in doing so, closes a capability the
+frontend had been structurally blind to.
+
+### What shipped
+
+- `OrgCapability` gains `export_audit`. It was **already** granted by the backend
+  (`ROLE_CAPABILITIES`: owner, admin) and **deliberately not** implied by
+  `view_audit` (security_admin and auditor may read the trail but not extract it
+  in bulk). The frontend's union had simply omitted it, so no UI could gate on it.
+- `NotesApi.exportAuditEvents(orgId, query)` returns an `AuditExportFile`
+  (`blob`, `rowCount`, `truncated`, `filename`). The response is `text/csv`, not
+  JSON, so the shared request helper is split and each entry point decides how to
+  read the body.
+- `downloadBlob(blob, filename)` — a detached anchor plus object URL, isolated so
+  the DOM side effect is unit-testable and the audit log stays about the API
+  contract.
+- `AdminAuditLog` renders a toolbar Export button gated on a required `canExport`
+  prop (no permissive default), which `AdminConsole` derives from the caller's own
+  `caller_capabilities` — **not** from `canViewAudit`. On success the button
+  reports the row count and, when the server marks the file truncated, that the
+  export is the **newest slice**, not the whole trail. A `403` (a view-only
+  auditor who calls the endpoint anyway) gets an accurate message.
+- `exportAuditEvents` carries the viewer's current filters and drops paging, so
+  "export" means "export what I am looking at", not "export page 1".
+
+### The defects independent review caught
+
+Two, both invisible in the diff and only findable by reasoning about the browser:
+
+1. **CORS hid the export's metadata.** `CORSMiddleware` had no `expose_headers`.
+   In the documented cross-origin dev setup (`:5173` to `:8000`) a browser hides
+   every response header from JS unless the server names it. The download still
+   worked, but `X-Audit-Export-Rows` / `X-Audit-Export-Truncated` /
+   `Content-Disposition` were unreadable: every export would report "0 events",
+   and a truncated file would be presented as if it were complete — the exact
+   confusion the truncation notice exists to prevent. Fixed by exposing those
+   three headers; pinned by
+   `TestCors::test_export_metadata_headers_are_exposed_to_a_cross_origin_caller`
+   (mutation: removing `expose_headers` fails it).
+2. **The object URL was revoked too early.** `download.ts` revoked on the same
+   tick as the click, on a stated-but-false premise ("browsers copy the blob
+   synchronously"). The download is not guaranteed to have consumed the blob by
+   then, and some browsers abort it. Now the click stays synchronous (so download
+   permissions apply) and the revoke is deferred one tick; a throwing click still
+   revokes at once, because nothing can leak if no download started. The test now
+   asserts the deferral (mutation: same-tick revoke fails it).
+
+### Validation (bare, as CI runs them)
+
+- Backend: `ruff format --check` 407 files, `ruff check` clean, `mypy` 173 files,
+  `pytest` **2691 passed / 4 skipped**.
+- Frontend: `typecheck` (`tsc -b --force`) clean, `lint` clean, `test`
+  **204 passed**, `build` OK.
+- CI 2/2 green on reviewed head `40837fd` (run 46558962867).
+- Mutation proofs: reverting the `export_audit` gate fails the owner-sees-Export
+  test; breaking `canExport={canExportAudit}` fails the auditor-gating test;
+  removing `expose_headers` fails the CORS test; same-tick revoke fails the
+  download test. All restored.
+
+### Honest limits
+
+- The fake's `ROLE_CAPABILITIES` was corrected to the *current* server matrix. It
+  is a mirror kept honest by review, not generated from the server; drift is
+  possible and is a known risk class for the whole fake client.
+- `downloadBlob` trusts the server-issued filename (slash-free today). Worth
+  sanitising before the helper is generalised.
+- Row-count/truncation come from response headers; a proxy that strips custom
+  response headers would degrade the notice back to "0 events". CORS exposure is
+  fixed; header-stripping proxies are out of scope.
+
+### Merge
+
+PR #44 to `ai-dev`, squash `7c0c26f540848fc2bc37e5fa6b9f5eb4a6582f23`. THEMIS
+reported `APPROVE_WITH_NOTES` (0 remediation cycles; both findings were caught
+and fixed before the reviewed SHA, CI GREEN) at `40837fd`.
