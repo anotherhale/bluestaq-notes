@@ -1214,5 +1214,97 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "downloadBlob trusts the Content-Disposition filename; server-issued and slash-free today, sanitise before generalising"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "MEDIUM",
+        "title": "blob.size asserted >0 rather than a threshold above the 2-byte UTF-8 BOM that would satisfy every browser"
+      }
+    ],
+    "notes": [
+      "Cross-origin export metadata (row count, truncation, filename) was unreadable before this PR: CORSMiddleware had no expose_headers. Fixed and mutation-proven.",
+      "download.ts claimed browsers copy the blob synchronously; same-tick revoke can abort the download. Fixed to defer revoke, with a test."
+    ],
+    "pr": 44,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "button gated on export_audit not view_audit"
+      },
+      {
+        "satisfied": true,
+        "text": "auditor holding only view_audit never sees Export"
+      },
+      {
+        "satisfied": true,
+        "text": "export carries current filters and drops paging"
+      },
+      {
+        "satisfied": true,
+        "text": "truncated export reported as newest slice"
+      },
+      {
+        "satisfied": true,
+        "text": "403 surfaced with an accurate message"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "40837fdea0bec3fb3f18f7ffc541411f3fd26999",
+    "validation": [
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm test",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run build",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
