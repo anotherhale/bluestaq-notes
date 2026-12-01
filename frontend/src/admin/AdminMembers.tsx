@@ -95,7 +95,10 @@ export function AdminMembers({
         members={members}
         callerRole={callerRole}
         userLabel={userLabel}
-        loadCandidates={() => loadInviteCandidates()}
+        // The caller's identity, not a wrapper: the form re-walks the roster
+        // whenever this function's identity changes, so a fresh arrow on every
+        // parent render would re-issue the whole paged walk.
+        loadCandidates={loadInviteCandidates}
         invite={(input) => onInviteMember(input)}
         onInvited={() => setInviteOpen(false)}
         onCancel={() => setInviteOpen(false)}

@@ -244,4 +244,22 @@ describe("member invitation", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/is capped/)).not.toBeInTheDocument();
   });
+
+  it("walks the roster once while the form is open, not on every console re-render", async () => {
+    // The form re-loads whenever its `loadCandidates` prop changes identity, so
+    // the console must hand it the stable callback rather than a fresh arrow.
+    // A wrapper made every console state change re-issue the whole paged walk.
+    const { client } = seed("org_owner");
+    const listUsers = vi.spyOn(client, "listUsers");
+    const { user, rerender } = await renderConsole(client);
+
+    await user.click(await screen.findByRole("button", { name: "Add member" }));
+    await screen.findByLabelText("User to invite");
+    const afterOpen = listUsers.mock.calls.length;
+    expect(afterOpen).toBeGreaterThan(0);
+
+    rerender(<AdminConsole api={client} currentUserId={FAKE_ALICE} userLabel={labels} />);
+
+    expect(listUsers).toHaveBeenCalledTimes(afterOpen);
+  });
 });

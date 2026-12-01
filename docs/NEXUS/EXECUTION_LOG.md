@@ -14454,7 +14454,7 @@ Run bare, as CI does, at the reviewed SHA:
 ### Mutation proofs (the new tests are not vacuous)
 
 `/tmp/mutate_paging.py` applies one mutation at a time, runs the targeted tests,
-then restores the file (md5-verified). Eleven mutations, eleven kills:
+then restores the file (md5-verified). Twelve mutations, twelve kills:
 
 | Mutation | Killed by |
 | --- | --- |
@@ -14469,6 +14469,7 @@ then restores the file (md5-verified). Eleven mutations, eleven kills:
 | the window the server reports is ignored (a clamp is not adopted) | 1 test |
 | a refused window is not retried at the server default | 1 test |
 | any error is retried, not just a refused window | 1 test |
+| the candidate loader is passed as a fresh arrow (new identity each render) | 1 test |
 
 The fourth mutation survived the first harness run — nothing asserted the real
 client's query string, because every UI test goes through the fake. Adding the
@@ -14494,6 +14495,13 @@ retries once without a window. Two of those mutants are deliberate half-fixes �
 ignoring the clamp, and retrying any error rather than only a 400/422 — because a
 guard that only handles the happy configuration is the defect this family of
 tickets keeps finding.
+
+The twelfth row is the review's own finding, not a paging bug: `AdminMembers`
+handed the form `() => loadInviteCandidates()`, a new function on every parent
+render, and the form re-walks the roster whenever that prop's identity changes.
+A console-level state change therefore re-issued the whole paged walk. The stable
+`useCallback` is passed directly now, and `InviteMember.test.tsx` re-renders the
+console with equal props and asserts the walk does not repeat.
 
 ### Live smoke against a real backend (17/17)
 
