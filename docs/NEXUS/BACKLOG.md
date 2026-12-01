@@ -4890,7 +4890,17 @@ organization; the created membership appended from the server response.
 single request would have silently hidden every account past the route's default
 window of 20 and then rendered "Every user on the platform is already a member" —
 a claim about accounts the console never fetched. When the page cap is hit the
-form says the list is a capped prefix instead.
+form says the list is a capped prefix instead. The walk keeps an account once
+(a registration between two requests shifts the offset window and delivers the
+same account twice) and advances by rows *consumed* rather than rows *kept*, so a
+de-duplicated row cannot rewind the walk into ending early while reporting
+`complete`. A *deletion* ahead of the window still skips a successor; that is a
+limit of offset paging, recorded rather than papered over.
+
+**Live evidence:** the picker's server assumptions are proved against a seeded
+sqlite backend (17/17 checks): `/users` defaults to a 20-account window,
+`limit=100` is served, `limit=500` is refused, invite 201, duplicate 422, unknown
+id 404, an `org_admin` cannot mint an owner (403) but may grant `org_member`.
 
 **Not delivered (deliberately):** no account creation and no invitation email —
 the endpoint adds an existing user, and the copy says exactly that.

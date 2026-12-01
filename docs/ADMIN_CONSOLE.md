@@ -79,7 +79,13 @@ above their own).
   every account past the 20th and then said "every user on the platform is
   already a member". The walk is capped at
   `INVITE_CANDIDATE_MAX_PAGES` (10 pages, 1000 accounts); when the cap is hit the
-  form says the list is a capped prefix instead of claiming completeness.
+  form says the list is a capped prefix instead of claiming completeness. Because
+  `GET /users` is ordered by `(display_name, id)`, an account registered between
+  two pages shifts the window and arrives twice: the walk keeps one entry per
+  account and advances the offset by rows *consumed*, so a repeat cannot rewind it
+  into stopping early while reporting the list as complete. A *deletion* ahead of
+  the window still skips a successor — a limit of offset paging, not something the
+  console can repair without a cursor.
 - Structure view: units with their nested teams (read-only).
 - Loading, empty (no organizations / no members / no structure), and error
   states, including a translated permission error.
