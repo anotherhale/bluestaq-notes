@@ -47,6 +47,7 @@ import type {
   OrgUnitCreateInput,
   OrgUnitList,
   OrgUnitMoveInput,
+  OrgUnitRenameInput,
   Permission,
   PermissionGrantInput,
   PermissionList,
@@ -56,6 +57,7 @@ import type {
   TeamMemberAddInput,
   TeamMembership,
   TeamMembershipList,
+  TeamRenameInput,
   UnlinkExternalIdentityResult,
   UserList,
   UserListQuery,
@@ -104,8 +106,16 @@ export interface NotesApi {
   createOrgUnit(organizationId: string, input: OrgUnitCreateInput): Promise<OrgUnit>;
   /** Re-parent a unit (null promotes to root). `manage_units`. */
   moveOrgUnit(organizationId: string, unitId: string, input: OrgUnitMoveInput): Promise<OrgUnit>;
+  /** Rename a unit; its slug is unchanged. `manage_units`. */
+  renameOrgUnit(
+    organizationId: string,
+    unitId: string,
+    input: OrgUnitRenameInput,
+  ): Promise<OrgUnit>;
   /** Create a team inside a unit. `manage_teams`. */
   createTeam(organizationId: string, input: TeamCreateInput): Promise<Team>;
+  /** Rename a team; its slug is unchanged. `manage_teams`. */
+  renameTeam(organizationId: string, teamId: string, input: TeamRenameInput): Promise<Team>;
   /**
    * The active members of one team. Requires `view_organization` (every member
    * holds it). Removed memberships are excluded: removal is a soft delete.
@@ -521,6 +531,26 @@ export class HttpNotesApi implements NotesApi {
     return this.request<OrgUnit>(
       "PATCH",
       `/api/v1/organizations/${encodeURIComponent(organizationId)}/units/${encodeURIComponent(unitId)}/parent`,
+      { body: input },
+    );
+  }
+
+  renameOrgUnit(
+    organizationId: string,
+    unitId: string,
+    input: OrgUnitRenameInput,
+  ): Promise<OrgUnit> {
+    return this.request<OrgUnit>(
+      "PATCH",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/units/${encodeURIComponent(unitId)}`,
+      { body: input },
+    );
+  }
+
+  renameTeam(organizationId: string, teamId: string, input: TeamRenameInput): Promise<Team> {
+    return this.request<Team>(
+      "PATCH",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/teams/${encodeURIComponent(teamId)}`,
       { body: input },
     );
   }

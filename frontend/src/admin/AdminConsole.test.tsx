@@ -506,6 +506,87 @@ describe("AdminConsole", () => {
     expect(await screen.findByText("Growth")).toBeInTheDocument();
   });
 
+  it("renames a unit from the structure view, keeping its slug", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({
+      members: [{ userId: FAKE_ALICE, role: "org_owner" }],
+    });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await user.click(await screen.findByRole("button", { name: "Rename Engineering" }));
+
+    const field = screen.getByLabelText("New name for Engineering");
+    await user.clear(field);
+    await user.type(field, "Product Engineering");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+
+    expect(
+      await screen.findByRole("heading", { name: /Product Engineering/ }),
+    ).toBeInTheDocument();
+    // The rename is persisted, not only echoed into local component state.
+    const units = await client.listOrgUnits(org.id);
+    expect(units.items.map((u) => [u.name, u.slug])).toEqual([["Product Engineering", "engineering"]]);
+  });
+
+  it("renames a team from the structure view", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({
+      members: [{ userId: FAKE_ALICE, role: "org_owner" }],
+    });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await user.click(await screen.findByRole("button", { name: "Rename Platform" }));
+
+    const field = screen.getByLabelText("New name for Platform");
+    await user.clear(field);
+    await user.type(field, "Platform Core");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+
+    expect(await screen.findByText("Platform Core")).toBeInTheDocument();
+    const teams = await client.listTeams(org.id);
+    expect(teams.items.map((t) => [t.name, t.slug])).toEqual([["Platform Core", "platform"]]);
+  });
+
+  it("will not submit a blank or unchanged name", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await user.click(await screen.findByRole("button", { name: "Rename Engineering" }));
+
+    const save = screen.getByRole("button", { name: "Save name" });
+    // Unchanged: nothing to save, so the control cannot burn a version bump.
+    expect(save).toBeDisabled();
+
+    const field = screen.getByLabelText("New name for Engineering");
+    await user.clear(field);
+    await user.type(field, "   ");
+    expect(save).toBeDisabled();
+  });
+
+  it("hides the rename controls from a caller without the matching capability", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_member" }] });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    await screen.findByText("Engineering");
+
+    expect(screen.queryByRole("button", { name: "Rename Engineering" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rename Platform" })).not.toBeInTheDocument();
+  });
+
   it("shows the Audit log tab to a caller holding view_audit", async () => {
     const client = new FakeApiClient();
     client.selectIdentity(FAKE_ALICE);

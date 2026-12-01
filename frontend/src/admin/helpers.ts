@@ -170,7 +170,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "organization.updated": "Organization updated",
   "unit.created": "Unit created",
   "unit.moved": "Unit moved",
+  "unit.renamed": "Unit renamed",
   "team.created": "Team created",
+  "team.renamed": "Team renamed",
   "team_member.added": "Team member added",
   "team_member.removed": "Team member removed",
   "member.invited": "Member invited",
@@ -179,6 +181,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "member.suspended": "Member suspended",
   "member.reactivated": "Member reactivated",
   "member.deprovisioned": "Member deprovisioned",
+  "audit.exported": "Audit trail exported",
 };
 
 /**

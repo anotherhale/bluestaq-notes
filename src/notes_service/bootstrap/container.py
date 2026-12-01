@@ -129,6 +129,8 @@ from notes_service.application.use_cases.organization import (
     OrganizationUseCase,
     ReactivateMember,
     RemoveTeamMember,
+    RenameOrganizationUnit,
+    RenameTeam,
     SetMemberManager,
     SuspendMember,
     UpdateOrganization,
@@ -250,7 +252,9 @@ class Container:
     create_organization_unit: Callable[[], CreateOrganizationUnit]
     list_organization_units: Callable[[], ListOrganizationUnits]
     move_organization_unit: Callable[[], MoveOrganizationUnit]
+    rename_organization_unit: Callable[[], RenameOrganizationUnit]
     create_team: Callable[[], CreateTeam]
+    rename_team: Callable[[], RenameTeam]
     list_teams: Callable[[], ListTeams]
     invite_organization_member: Callable[[], InviteOrganizationMember]
     list_organization_members: Callable[[], ListOrganizationMembers]
@@ -831,7 +835,9 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         create_organization_unit=make_organization(CreateOrganizationUnit),
         list_organization_units=make_organization(ListOrganizationUnits),
         move_organization_unit=make_organization(MoveOrganizationUnit),
+        rename_organization_unit=make_organization(RenameOrganizationUnit),
         create_team=make_organization(CreateTeam),
+        rename_team=make_organization(RenameTeam),
         list_teams=make_organization(ListTeams),
         invite_organization_member=make_organization(InviteOrganizationMember),
         list_organization_members=make_organization(ListOrganizationMembers),
