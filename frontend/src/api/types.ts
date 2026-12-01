@@ -326,6 +326,40 @@ export interface TeamMemberAddInput {
 }
 
 /**
+ * An external IdP login linked to a member (`ExternalIdentityResponse`).
+ *
+ * The local account is implied by the URL it was read from, so the wire omits
+ * `user_id`. A link *is* login authority: whoever controls this subject at this
+ * provider becomes that user, which is why only `manage_memberships` holders
+ * may read or change them.
+ */
+export interface ExternalIdentity {
+  id: string;
+  provider: string;
+  subject: string;
+  created_at: string;
+}
+
+/** `GET /organizations/{org}/members/{user}/identities` (no paging on this route). */
+export interface ExternalIdentityList {
+  items: ExternalIdentity[];
+}
+
+/** Request body for linking an IdP identity (`ExternalIdentityLinkRequest`). */
+export interface ExternalIdentityLinkInput {
+  provider: string;
+  subject: string;
+}
+
+/**
+ * Result of unlinking. `sessions_revoked` is reported rather than assumed, so an
+ * operator can see that a live login actually stopped.
+ */
+export interface UnlinkExternalIdentityResult {
+  sessions_revoked: number;
+}
+
+/**
  * A discrete administrative mutation recorded in the audit trail.
  *
  * Mirrors `domain/organization/audit.py::AuditAction`. Dotted

@@ -311,6 +311,61 @@
   font-weight: 400;
 }
 
+/* -- member external identities (expanded member row) -------------------- */
+
+.admin__row-detail > td {
+  background: var(--surface-muted, rgba(0, 0, 0, 0.02));
+  padding: 10px 16px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin__identities-title {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.admin__identity-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin__identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin__identity-provider {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.admin__identity-subject {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 0.8rem;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface, #fff);
+}
+
+.admin__identity-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.admin__identity-form .admin__input {
+  min-width: 180px;
+}
+
 .admin__actions {
   display: flex;
   flex-wrap: wrap;

@@ -25,6 +25,9 @@ import type {
   AuditQuery,
   CurrentUser,
   DemoIdentityList,
+  ExternalIdentity,
+  ExternalIdentityLinkInput,
+  ExternalIdentityList,
   Folder,
   FolderInput,
   FolderList,
@@ -52,6 +55,7 @@ import type {
   TeamMemberAddInput,
   TeamMembership,
   TeamMembershipList,
+  UnlinkExternalIdentityResult,
   UserList,
 } from "./types";
 
@@ -117,6 +121,33 @@ export interface NotesApi {
   ): Promise<TeamMembership>;
   /** Remove a person from a team (soft revoke). `manage_teams`. */
   removeTeamMember(organizationId: string, teamId: string, userId: string): Promise<void>;
+  /**
+   * The external IdP logins linked to one member. `manage_memberships`.
+   *
+   * A link is login authority, so this is administrative, not self-service: an
+   * administrator reads it to see which idP subject can become that user.
+   */
+  listMemberIdentities(organizationId: string, userId: string): Promise<ExternalIdentityList>;
+  /**
+   * Link an IdP `(provider, subject)` to a member, enabling OIDC login for that
+   * account. `manage_memberships`, and the target must not outrank the caller
+   * (403). Re-linking the same pair is idempotent; a subject already linked to a
+   * *different* account is refused (422).
+   */
+  linkMemberIdentity(
+    organizationId: string,
+    userId: string,
+    input: ExternalIdentityLinkInput,
+  ): Promise<ExternalIdentity>;
+  /**
+   * Unlink an identity, revoking the sessions established through it.
+   * `manage_memberships`. Returns how many live sessions were terminated.
+   */
+  unlinkMemberIdentity(
+    organizationId: string,
+    userId: string,
+    identityId: string,
+  ): Promise<UnlinkExternalIdentityResult>;
   /** Members of one organization (with role and lifecycle status). */
   listMembers(organizationId: string): Promise<MembershipList>;
   /** Change a member's organization role. Requires `manage_roles`. */
@@ -518,6 +549,42 @@ export class HttpNotesApi implements NotesApi {
       `/api/v1/organizations/${encodeURIComponent(organizationId)}/teams/${encodeURIComponent(
         teamId,
       )}/members/${encodeURIComponent(userId)}`,
+    );
+  }
+
+  listMemberIdentities(organizationId: string, userId: string): Promise<ExternalIdentityList> {
+    return this.request<ExternalIdentityList>(
+      "GET",
+      `/api/v1/organizations/${encodeURIComponent(
+        organizationId,
+      )}/members/${encodeURIComponent(userId)}/identities`,
+    );
+  }
+
+  linkMemberIdentity(
+    organizationId: string,
+    userId: string,
+    input: ExternalIdentityLinkInput,
+  ): Promise<ExternalIdentity> {
+    return this.request<ExternalIdentity>(
+      "POST",
+      `/api/v1/organizations/${encodeURIComponent(
+        organizationId,
+      )}/members/${encodeURIComponent(userId)}/identities`,
+      { body: input },
+    );
+  }
+
+  unlinkMemberIdentity(
+    organizationId: string,
+    userId: string,
+    identityId: string,
+  ): Promise<UnlinkExternalIdentityResult> {
+    return this.request<UnlinkExternalIdentityResult>(
+      "DELETE",
+      `/api/v1/organizations/${encodeURIComponent(
+        organizationId,
+      )}/members/${encodeURIComponent(userId)}/identities/${encodeURIComponent(identityId)}`,
     );
   }
 
