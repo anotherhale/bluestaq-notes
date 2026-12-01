@@ -70,6 +70,11 @@ services:
       LOG_JSON: ${LOG_JSON:-true}
 
       SEED_DEMO_USERS: "true"
+      # Set to "true" to seed the hand-authored showcase dataset (seven
+      # personas, thirty-six written notes) instead of the generated demo set.
+      # It is additive and idempotent; wipe first with
+      # `docker compose exec api notes-service showcase --reset`.
+      SEED_SHOWCASE_DATA: ${SEED_SHOWCASE_DATA:-false}
       # Port uvicorn binds inside the container. Published to the host on
       # API_PORT; the two may differ so you can dodge a host-port collision
       # without touching anything else.

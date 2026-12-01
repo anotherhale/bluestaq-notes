@@ -7,6 +7,9 @@ Subcommands:
                   users. Production should use Alembic migrations instead.
 * ``seed``      — seed the demo dataset (users + folders/notes/shares/stars)
                   into an existing schema. Idempotent.
+* ``showcase``  — seed the hand-authored showcase dataset (seven personas, a
+                  fixed folder structure, thirty-six written notes). ``--reset``
+                  clears all application data first. Development only.
 
 ``--users-only`` on ``init-db``/``seed`` restricts seeding to the demo users,
 skipping the generated content (useful for a minimal environment or tests).
@@ -16,12 +19,14 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import datetime
 
-from notes_service.bootstrap.config import load_settings
+from notes_service.bootstrap.config import Environment, load_settings
 from notes_service.infrastructure.db.base import Base
 from notes_service.infrastructure.db.engine import create_db_engine, create_session_factory
 from notes_service.infrastructure.db.models import UserRow  # noqa: F401  (register tables)
 from notes_service.infrastructure.db.seed import seed_demo_data, seed_demo_users
+from notes_service.infrastructure.db.showcase_seed import reset_demo_data, seed_showcase_data
 
 
 def _cmd_init_db(args: argparse.Namespace) -> int:
@@ -58,6 +63,37 @@ def _seed(session: object, *, users_only: bool) -> None:
         f"{len(dataset.folders)} folders, {len(dataset.permissions)} shares, "
         f"{len(dataset.stars)} stars"
     )
+
+
+def _cmd_showcase(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    if settings.environment is not Environment.DEVELOPMENT:
+        # Refused rather than confirmed: a production database must never be
+        # wiped by a flag, and no interactive prompt makes that safe.
+        print(
+            f"refusing to seed showcase data with ENVIRONMENT={settings.environment.value}; "
+            "this command is development-only",
+            file=sys.stderr,
+        )
+        return 2
+
+    engine = create_db_engine(settings)
+    factory = create_session_factory(engine)
+    now = datetime.fromisoformat(args.now) if args.now else None
+    with factory() as session:
+        if args.reset:
+            deleted = reset_demo_data(session)
+            removed = {name: count for name, count in deleted.items() if count}
+            print(f"cleared {sum(removed.values())} rows: {removed}")
+        dataset = seed_showcase_data(session, now=now)
+        session.commit()
+
+    print(
+        f"seeded showcase dataset: {len(dataset.users)} users, "
+        f"{len(dataset.folders)} folders, {len(dataset.notes)} notes, "
+        f"{len(dataset.permissions)} shares, {len(dataset.stars)} stars"
+    )
+    return 0
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
@@ -100,6 +136,22 @@ def main(argv: list[str] | None = None) -> int:
         help="seed only the demo users, not the generated demo content",
     )
     seed.set_defaults(func=_cmd_seed)
+
+    showcase = sub.add_parser(
+        "showcase",
+        help="seed the hand-authored showcase dataset (development only)",
+    )
+    showcase.add_argument(
+        "--reset",
+        action="store_true",
+        help="delete every application row first (schema and migrations are preserved)",
+    )
+    showcase.add_argument(
+        "--now",
+        default=None,
+        help="ISO-8601 reference time for the dataset's relative timestamps",
+    )
+    showcase.set_defaults(func=_cmd_showcase)
 
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
