@@ -7,6 +7,7 @@
  */
 
 import type {
+  Agent,
   AgentCapability,
   ApprovalRequest,
   ApprovalStatus,
@@ -18,6 +19,7 @@ import type {
   OrgCapability,
   OrgUnitType,
 } from "../api/types";
+import { SENSITIVE_AGENT_CAPABILITIES } from "../api/types";
 
 /** Administrative rank, mirroring `OrganizationRole.rank` on the server. */
 const ROLE_RANK: Record<OrganizationRole, number> = {
@@ -289,4 +291,35 @@ export function canDecide(approval: ApprovalRequest): boolean {
  */
 export function canRevoke(approval: ApprovalRequest): boolean {
   return approval.status === "approved" && approval.consumed_at === null;
+}
+
+/**
+ * The sensitive capabilities an agent holds and may therefore request approval
+ * for. Opening a request for anything else is refused by the server (the agent
+ * does not hold the capability, or the capability is not sensitive), so the form
+ * offers exactly this intersection.
+ */
+export function openableCapabilities(agent: Agent): AgentCapability[] {
+  return SENSITIVE_AGENT_CAPABILITIES.filter((cap) => agent.capabilities.includes(cap));
+}
+
+/**
+ * Resolve which capability the open-request form is actually on, given the
+ * caller's current selection and the agent's openable set.
+ *
+ * This exists so the `<select>` and the submit handler cannot disagree. The
+ * select shows `options[0]` when the current selection is not openable, so the
+ * submit path must resolve the *same* value — otherwise a form displaying "Share
+ * a note" submits `delete_note` and the server refuses it with a 422 the reviewer
+ * cannot reconcile with what they saw. Returns `null` when the agent has no
+ * sensitive capability to request.
+ */
+export function resolveOpenCapability(
+  agent: Agent,
+  selected: AgentCapability,
+): AgentCapability | null {
+  const options = openableCapabilities(agent);
+  const first = options[0];
+  if (first === undefined) return null;
+  return options.includes(selected) ? selected : first;
 }

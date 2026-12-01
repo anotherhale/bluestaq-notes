@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ApprovalRequest } from "../api/types";
+import type { Agent, ApprovalRequest } from "../api/types";
 import {
   AGENT_CAPABILITY_LABELS,
   approvalProgressLabel,
@@ -20,6 +20,8 @@ import {
   lifecycleActions,
   membershipStatusLabel,
   organizationStatusLabel,
+  openableCapabilities,
+  resolveOpenCapability,
   UNIT_TYPE_LABELS,
   UNIT_TYPE_ORDER,
 } from "./helpers";
@@ -224,5 +226,45 @@ describe("approval label maps", () => {
     for (const label of Object.values(AGENT_CAPABILITY_LABELS)) {
       expect(label).toBeTruthy();
     }
+  });
+});
+
+describe("openableCapabilities / resolveOpenCapability", () => {
+  function agent(capabilities: Agent["capabilities"]): Agent {
+    return {
+      id: "agent-1",
+      display_name: "A",
+      runtime_identity: "svc-a",
+      capabilities,
+      status: "active",
+      max_token_ttl_seconds: 900,
+      version: 1,
+      created_at: "2026-11-14T12:00:00Z",
+      updated_at: "2026-11-14T12:00:00Z",
+      revoked_at: null,
+    };
+  }
+
+  it("lists only the sensitive capabilities the agent actually holds", () => {
+    expect(openableCapabilities(agent(["read_note", "share_note", "delete_note"]))).toEqual([
+      "share_note",
+      "delete_note",
+    ]);
+    expect(openableCapabilities(agent(["read_note", "create_note"]))).toEqual([]);
+  });
+
+  it("keeps a selection the agent can actually open", () => {
+    expect(resolveOpenCapability(agent(["share_note", "delete_note"]), "delete_note")).toBe(
+      "delete_note",
+    );
+  });
+
+  it("falls back to the first openable capability when the selection is not held", () => {
+    // This is the display/submit divergence the resolver exists to prevent.
+    expect(resolveOpenCapability(agent(["share_note"]), "delete_note")).toBe("share_note");
+  });
+
+  it("returns null when the agent holds no sensitive capability", () => {
+    expect(resolveOpenCapability(agent(["read_note"]), "delete_note")).toBeNull();
   });
 });

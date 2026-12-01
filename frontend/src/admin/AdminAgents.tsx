@@ -8,7 +8,6 @@ import type {
   ApprovalRequest,
   ApprovalStatus,
 } from "../api/types";
-import { SENSITIVE_AGENT_CAPABILITIES } from "../api/types";
 import { Banner } from "../components/Banner";
 import { EmptyState } from "../components/EmptyState";
 import {
@@ -19,6 +18,8 @@ import {
   canDecide,
   canRevoke,
   isAwaitingSecondSignature,
+  openableCapabilities,
+  resolveOpenCapability,
 } from "./helpers";
 
 interface AdminAgentsProps {
@@ -134,12 +135,20 @@ export function AdminAgents({ api, userLabel }: AdminAgentsProps) {
       setActionError("A resource reference is required (e.g. note:1234).");
       return;
     }
+    // Submit the capability the form is *actually* showing, not the raw state.
+    // The select falls back to the agent's first openable capability when the
+    // selection is not held, so resolving here keeps display and submit in sync.
+    const capability = resolveOpenCapability(selectedAgent, openCapability);
+    if (!capability) {
+      setActionError("This agent holds no sensitive capabilities to request approval for.");
+      return;
+    }
     setOpening(true);
     setActionError(null);
     setActionNotice(null);
     try {
       await api.openApprovalRequest(selectedAgent.id, {
-        capability: openCapability,
+        capability,
         resource_ref: resourceRef,
       });
       setOpenResourceRef("");
@@ -388,9 +397,7 @@ function OpenRequestForm({
   onResourceRefChange,
   onSubmit,
 }: OpenRequestFormProps) {
-  const options = SENSITIVE_AGENT_CAPABILITIES.filter((cap) =>
-    agent.capabilities.includes(cap),
-  );
+  const options = openableCapabilities(agent);
 
   if (options.length === 0) {
     return (
@@ -401,10 +408,10 @@ function OpenRequestForm({
     );
   }
 
-  // Keep the selection valid if the agent's options do not include the current
-  // default (e.g. the default is delete_note but this agent only holds
-  // share_note).
-  const value = options.includes(capability) ? capability : options[0];
+  // The value the select shows. `resolveOpenCapability` is the single source of
+  // truth the submit handler also uses, so the two cannot disagree. The early
+  // return above guarantees at least one option here.
+  const value = resolveOpenCapability(agent, capability) ?? options[0] ?? capability;
 
   return (
     <form

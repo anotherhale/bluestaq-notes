@@ -34,6 +34,36 @@ describe("AdminAgents", () => {
     expect(screen.queryByText("Bob Secret Agent")).not.toBeInTheDocument();
   });
 
+  it("opens a request for the capability the form actually shows", async () => {
+    // Regression: the select falls back to the agent's first openable capability
+    // when the current selection (default delete_note) is not held. The submit
+    // path must resolve the same value, or the form displays "Share a note" while
+    // submitting delete_note, which the server refuses with a 422 the reviewer
+    // cannot reconcile with what they saw.
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedAgent(FAKE_ALICE, {
+      displayName: "Sharer",
+      capabilities: ["share_note"],
+    });
+    const user = userEvent.setup();
+    setup(client);
+
+    await screen.findByRole("heading", { name: "Sharer" });
+    // The select must offer exactly the held sensitive capability.
+    const select = screen.getByLabelText("Action") as HTMLSelectElement;
+    expect(select.value).toBe("share_note");
+
+    await user.type(screen.getByPlaceholderText("note:1234"), "note:7");
+    await user.click(screen.getByRole("button", { name: "Open request" }));
+
+    // The opened request carries the displayed capability, not the stale default.
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("note:7")).toBeInTheDocument();
+    expect(within(table).getByText("Share a note")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("shows the empty state when the caller owns no agents", async () => {
     const client = new FakeApiClient();
     client.selectIdentity(FAKE_ALICE);
