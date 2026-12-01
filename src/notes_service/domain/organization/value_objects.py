@@ -258,6 +258,12 @@ class OrgPermission(StrEnum):
     MANAGE_MEMBERSHIPS = "manage_memberships"
     MANAGE_ROLES = "manage_roles"
     VIEW_AUDIT = "view_audit"
+    #: Take a copy of the audit trail out of the system (CSV export). Separate
+    #: from ``VIEW_AUDIT`` on purpose: reading the trail on screen and walking
+    #: off with a bulk extract are different levels of trust, and the spec keeps
+    #: ``audit.read`` and ``audit.export`` distinct for exactly that reason. See
+    #: ``ROLE_CAPABILITIES`` for who holds it.
+    EXPORT_AUDIT = "export_audit"
     #: Supply the *second* signature on a two-person agent-action approval.
     #: Deliberately separate from the structure-management capabilities: a
     #: role can be trusted to co-sign a sensitive agent action without being
@@ -280,6 +286,7 @@ ROLE_CAPABILITIES: dict[OrganizationRole, frozenset[OrgPermission]] = {
             OrgPermission.MANAGE_MEMBERSHIPS,
             OrgPermission.MANAGE_ROLES,
             OrgPermission.VIEW_AUDIT,
+            OrgPermission.EXPORT_AUDIT,
             OrgPermission.APPROVE_AGENT_ACTION,
         }
     ),
