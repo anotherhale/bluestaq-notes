@@ -66,6 +66,19 @@ things that are easy to get wrong and expensive to rediscover.
   `infrastructure/db/demo_content.py`. Use `--users-only` to skip it. The
   generator is deterministic (uuid5 + SHA-256) and seeding is idempotent; do not
   assign demo UUIDs that collide with the test sentinels (`99999999-…`).
+- **There are two demo datasets, and they are different rosters.** The generated
+  set above is for volume and is what the tests use. The *showcase* set
+  (`infrastructure/db/showcase_content.py`: 7 named personas, 36 hand-written
+  notes, 26 folders, a deliberate READ/WRITE graph) is what a demo visitor
+  should see; seed it with `notes-service showcase [--reset]`, or set
+  `SEED_SHOWCASE_DATA=true` so the container seeds it *instead of* the generated
+  set. Seeding both would put twenty identities in a seven-person demo, because
+  the selector is built from `GET /api/v1/demo/identities`. `--reset` deletes
+  every application row (schema and `alembic_version` untouched) and refuses to
+  run outside `ENVIRONMENT=development`. Details: `docs/DEMO_DATA.md`.
+  `tests/persistence/test_showcase_seed.py` pins the data invariants and
+  `tests/api/test_showcase_permissions.py` pins the HTTP authorization story —
+  the same rules as any seeded graph, so a regression fails both.
 - `GET /api/v1/demo/identities` is an **unauthenticated** discovery endpoint: a
   client must learn which identities exist *before* it can authenticate, and it
   must not hardcode UUIDs. It returns `404` when demo mode is disabled
