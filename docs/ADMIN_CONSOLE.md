@@ -74,18 +74,22 @@ above their own).
   is deliberately not also raised as a console banner.
 - The candidate list is **walked to the end, not sampled**. `GET /users` is paged
   and defaults to 20 accounts, which is smaller than a tenant's roster, so the
-  form collects pages (`limit` = the server's 100-account maximum) until the
-  server's `total` is reached. A picker built from one request would have hidden
-  every account past the 20th and then said "every user on the platform is
-  already a member". The walk is capped at
-  `INVITE_CANDIDATE_MAX_PAGES` (10 pages, 1000 accounts); when the cap is hit the
-  form says the list is a capped prefix instead of claiming completeness. Because
-  `GET /users` is ordered by `(display_name, id)`, an account registered between
-  two pages shifts the window and arrives twice: the walk keeps one entry per
-  account and advances the offset by rows *consumed*, so a repeat cannot rewind it
-  into stopping early while reporting the list as complete. A *deletion* ahead of
-  the window still skips a successor — a limit of offset paging, not something the
-  console can repair without a cursor.
+  form collects pages until the server's `total` is reached. A picker built from
+  one request would have hidden every account past the 20th and then said "every
+  user on the platform is already a member". The walk is capped at
+  `INVITE_CANDIDATE_MAX_PAGES` (10 pages); when the cap is hit the form says the
+  list is a capped prefix instead of claiming completeness. Both page bounds are
+  deployment configuration (`DEFAULT_PAGE_SIZE` / `MAX_PAGE_SIZE`), so the walk
+  asks for the 100-account window that the *default* deployment allows and then
+  trusts the `meta.limit` the server reports; if the first page is refused as too
+  large (400/422) it retries once without a window and stops asking for one. A
+  picker that only worked at one configured maximum failed closed on any tenant
+  that lowered it. Because `GET /users` is ordered by `(display_name, id)`, an
+  account registered between two pages shifts the window and arrives twice: the
+  walk keeps one entry per account and advances the offset by rows *consumed*, so
+  a repeat cannot rewind it into stopping early while reporting the list as
+  complete. A *deletion* ahead of the window still skips a successor — a limit of
+  offset paging, not something the console can repair without a cursor.
 - Structure view: units with their nested teams (read-only).
 - Loading, empty (no organizations / no members / no structure), and error
   states, including a translated permission error.
