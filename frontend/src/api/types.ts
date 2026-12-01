@@ -294,6 +294,37 @@ export interface MemberManagerChangeInput {
   manager_user_id: string | null;
 }
 
+/** A person's role inside one team (`domain/organization/value_objects.py::TeamRole`). */
+export type TeamRole = "team_lead" | "team_member";
+
+/**
+ * A person's membership in one team (`TeamMembershipResponse`).
+ *
+ * `status` reuses the organization `MembershipStatus`: team membership removal
+ * is a soft delete, and only `active` rows appear on a team roster.
+ */
+export interface TeamMembership {
+  id: string;
+  team_id: string;
+  user_id: string;
+  role: TeamRole;
+  status: MembershipStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeamMembershipList {
+  items: TeamMembership[];
+  meta: PageMeta;
+}
+
+/** Request body for adding an existing organization member to a team. */
+export interface TeamMemberAddInput {
+  user_id: string;
+  /** Defaults to `team_member` server-side when omitted. */
+  role?: TeamRole;
+}
+
 /**
  * A discrete administrative mutation recorded in the audit trail.
  *

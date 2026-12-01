@@ -1,28 +1,51 @@
 import { useState } from "react";
 
-import type { OrgUnit, OrgUnitCreateInput, OrgUnitType, Team, TeamCreateInput } from "../api/types";
+import type {
+  Membership,
+  OrgUnit,
+  OrgUnitCreateInput,
+  OrgUnitType,
+  Team,
+  TeamCreateInput,
+  TeamMembership,
+  TeamRole,
+} from "../api/types";
 import { EmptyState } from "../components/EmptyState";
 import { UNIT_TYPE_LABELS, UNIT_TYPE_ORDER } from "./helpers";
 
 interface AdminOrgChartProps {
   units: OrgUnit[];
   teams: Team[];
-  /** Caller may create/move units (`manage_units`). */
+  /** Active rosters keyed by team id (only active team memberships). */
+  teamMembers: Record<string, TeamMembership[]>;
+  /** The organization's members, used to offer add-to-team candidates. */
+  members: Membership[];
+  /** Resolve a user id to a display name. */
+  userLabel: (userId: string) => string;
+  /**
+   * Caller may create/move units (`manage_units`).
+   */
   canManageUnits: boolean;
-  /** Caller may create teams (`manage_teams`). */
+  /**
+   * Caller may create teams and add/remove team members (`manage_teams`).
+   */
   canManageTeams: boolean;
   onCreateUnit: (input: OrgUnitCreateInput) => Promise<void>;
   onMoveUnit: (unitId: string, parentId: string | null) => Promise<void>;
   onCreateTeam: (input: TeamCreateInput) => Promise<void>;
+  onAddTeamMember: (teamId: string, userId: string, role: TeamRole) => Promise<void>;
+  onRemoveTeamMember: (teamId: string, userId: string) => Promise<void>;
 }
 
 /**
  * The organizational structure: units (divisions/departments/...) with their
- * teams nested underneath, plus structure editing.
+ * teams nested underneath, each team showing its roster, plus structure editing.
  *
  * Every write is gated by the caller's *server-computed* capability
- * (`manage_units` / `manage_teams`); the server remains the sole authority and
- * the console only avoids offering controls guaranteed to be rejected. The
+ * (`manage_units` for units, `manage_teams` for teams and team membership); the
+ * server remains the sole authority and the console only avoids offering
+ * controls guaranteed to be rejected. Reading a roster needs only
+ * `view_organization`, so a non-manager still sees who is on a team. The
  * re-parent control deliberately excludes the unit itself and its descendants,
  * mirroring the server's cycle refusal, so the UI never invites a move the
  * server would reject.
@@ -30,11 +53,16 @@ interface AdminOrgChartProps {
 export function AdminOrgChart({
   units,
   teams,
+  teamMembers,
+  members,
+  userLabel,
   canManageUnits,
   canManageTeams,
   onCreateUnit,
   onMoveUnit,
   onCreateTeam,
+  onAddTeamMember,
+  onRemoveTeamMember,
 }: AdminOrgChartProps) {
   const [creatingUnit, setCreatingUnit] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -135,14 +163,16 @@ export function AdminOrgChart({
             ) : (
               <ul className="admin__team-list">
                 {unitTeams.map((team) => (
-                  <li key={team.id} className="admin__team">
-                    {team.name}
-                    {team.status !== "active" ? (
-                      <span className={`admin__status admin__status--${team.status}`}>
-                        {team.status}
-                      </span>
-                    ) : null}
-                  </li>
+                  <TeamRow
+                    key={team.id}
+                    team={team}
+                    roster={teamMembers[team.id] ?? []}
+                    members={members}
+                    canManageTeams={canManageTeams}
+                    userLabel={userLabel}
+                    onAddTeamMember={onAddTeamMember}
+                    onRemoveTeamMember={onRemoveTeamMember}
+                  />
                 ))}
               </ul>
             )}
@@ -172,9 +202,16 @@ export function AdminOrgChart({
             {teams
               .filter((team) => !units.some((unit) => unit.id === team.unit_id))
               .map((team) => (
-                <li key={team.id} className="admin__team">
-                  {team.name}
-                </li>
+                <TeamRow
+                  key={team.id}
+                  team={team}
+                  roster={teamMembers[team.id] ?? []}
+                  members={members}
+                  canManageTeams={canManageTeams}
+                  userLabel={userLabel}
+                  onAddTeamMember={onAddTeamMember}
+                  onRemoveTeamMember={onRemoveTeamMember}
+                />
               ))}
           </ul>
         </section>
@@ -190,6 +227,139 @@ function slugify(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+interface TeamRowProps {
+  team: Team;
+  roster: TeamMembership[];
+  members: Membership[];
+  canManageTeams: boolean;
+  userLabel: (userId: string) => string;
+  onAddTeamMember: (teamId: string, userId: string, role: TeamRole) => Promise<void>;
+  onRemoveTeamMember: (teamId: string, userId: string) => Promise<void>;
+}
+
+/**
+ * One team with its roster. The roster is always shown (a member needs only
+ * `view_organization` to read it); the add/remove controls appear only when the
+ * caller holds `manage_teams`. Add candidates are the organization's *active*
+ * members not already on the team, so the UI never offers an addition the server
+ * would refuse (non-member or duplicate).
+ */
+function TeamRow({
+  team,
+  roster,
+  members,
+  canManageTeams,
+  userLabel,
+  onAddTeamMember,
+  onRemoveTeamMember,
+}: TeamRowProps) {
+  const [busy, setBusy] = useState(false);
+  const [candidate, setCandidate] = useState("");
+  const [role, setRole] = useState<TeamRole>("team_member");
+
+  const onTeam = new Set(roster.map((m) => m.user_id));
+  const candidates = members.filter(
+    (m) => m.status === "active" && !onTeam.has(m.user_id),
+  );
+
+  const add = () => {
+    if (!candidate) return;
+    setBusy(true);
+    void onAddTeamMember(team.id, candidate, role)
+      .then(() => {
+        setCandidate("");
+        setRole("team_member");
+      })
+      .catch(() => {
+        // Error surfaced by the console; keep the chosen candidate for retry.
+      })
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <li className="admin__team">
+      <div className="admin__team-head">
+        <span className="admin__team-name">{team.name}</span>
+        {team.status !== "active" ? (
+          <span className={`admin__status admin__status--${team.status}`}>{team.status}</span>
+        ) : null}
+      </div>
+
+      {roster.length === 0 ? (
+        <p className="admin__team-empty">No members on this team yet.</p>
+      ) : (
+        <ul className="admin__team-roster" aria-label={`Members of ${team.name}`}>
+          {roster.map((membership) => (
+            <li key={membership.id} className="admin__team-member">
+              <span className="admin__team-member-name">{userLabel(membership.user_id)}</span>
+              {membership.role === "team_lead" ? (
+                <span className="admin__team-role">Lead</span>
+              ) : null}
+              {canManageTeams ? (
+                <button
+                  type="button"
+                  className="admin__team-remove"
+                  aria-label={`Remove ${userLabel(membership.user_id)} from ${team.name}`}
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void onRemoveTeamMember(team.id, membership.user_id)
+                      .catch(() => {
+                        // Error surfaced by the console; the roster is unchanged.
+                      })
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Remove
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {canManageTeams && candidates.length > 0 ? (
+        <form
+          className="admin__team-form"
+          aria-label={`Add a member to ${team.name}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            add();
+          }}
+        >
+          <select
+            className="admin__select"
+            aria-label={`Member to add to ${team.name}`}
+            value={candidate}
+            disabled={busy}
+            onChange={(event) => setCandidate(event.target.value)}
+          >
+            <option value="">— Select a member —</option>
+            {candidates.map((member) => (
+              <option key={member.user_id} value={member.user_id}>
+                {userLabel(member.user_id)}
+              </option>
+            ))}
+          </select>
+          <select
+            className="admin__select"
+            aria-label={`Role for new member of ${team.name}`}
+            value={role}
+            disabled={busy}
+            onChange={(event) => setRole(event.target.value as TeamRole)}
+          >
+            <option value="team_member">Member</option>
+            <option value="team_lead">Lead</option>
+          </select>
+          <button type="submit" className="button" disabled={busy || !candidate}>
+            Add to team
+          </button>
+        </form>
+      ) : null}
+    </li>
+  );
 }
 
 interface CreateUnitFormProps {

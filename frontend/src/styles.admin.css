@@ -242,18 +242,73 @@
   margin: 0;
   padding: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 8px;
 }
 
 .admin__team {
   background: var(--surface-2);
   border-radius: var(--radius-sm);
-  padding: 5px 10px;
+  padding: 8px 12px;
   font-size: 0.9rem;
+}
+
+.admin__team-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.admin__team-name {
+  font-weight: 600;
+}
+
+.admin__team-roster {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin__team-member {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.admin__team-role {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.admin__team-remove {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--danger);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.admin__team-remove:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.admin__team-empty {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 400;
 }
 
 .admin__actions {

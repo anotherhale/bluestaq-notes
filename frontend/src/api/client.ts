@@ -49,6 +49,9 @@ import type {
   Team,
   TeamCreateInput,
   TeamList,
+  TeamMemberAddInput,
+  TeamMembership,
+  TeamMembershipList,
   UserList,
 } from "./types";
 
@@ -97,6 +100,23 @@ export interface NotesApi {
   moveOrgUnit(organizationId: string, unitId: string, input: OrgUnitMoveInput): Promise<OrgUnit>;
   /** Create a team inside a unit. `manage_teams`. */
   createTeam(organizationId: string, input: TeamCreateInput): Promise<Team>;
+  /**
+   * The active members of one team. Requires `view_organization` (every member
+   * holds it). Removed memberships are excluded: removal is a soft delete.
+   */
+  listTeamMembers(organizationId: string, teamId: string): Promise<TeamMembershipList>;
+  /**
+   * Add an existing *active* organization member to a team. `manage_teams`.
+   * A person who is not an active organization member is refused (422), and an
+   * existing active team membership is refused rather than duplicated.
+   */
+  addTeamMember(
+    organizationId: string,
+    teamId: string,
+    input: TeamMemberAddInput,
+  ): Promise<TeamMembership>;
+  /** Remove a person from a team (soft revoke). `manage_teams`. */
+  removeTeamMember(organizationId: string, teamId: string, userId: string): Promise<void>;
   /** Members of one organization (with role and lifecycle status). */
   listMembers(organizationId: string): Promise<MembershipList>;
   /** Change a member's organization role. Requires `manage_roles`. */
@@ -466,6 +486,38 @@ export class HttpNotesApi implements NotesApi {
       "POST",
       `/api/v1/organizations/${encodeURIComponent(organizationId)}/teams`,
       { body: input },
+    );
+  }
+
+  listTeamMembers(organizationId: string, teamId: string): Promise<TeamMembershipList> {
+    return this.request<TeamMembershipList>(
+      "GET",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/teams/${encodeURIComponent(
+        teamId,
+      )}/members`,
+    );
+  }
+
+  addTeamMember(
+    organizationId: string,
+    teamId: string,
+    input: TeamMemberAddInput,
+  ): Promise<TeamMembership> {
+    return this.request<TeamMembership>(
+      "POST",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/teams/${encodeURIComponent(
+        teamId,
+      )}/members`,
+      { body: input },
+    );
+  }
+
+  removeTeamMember(organizationId: string, teamId: string, userId: string): Promise<void> {
+    return this.request<void>(
+      "DELETE",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/teams/${encodeURIComponent(
+        teamId,
+      )}/members/${encodeURIComponent(userId)}`,
     );
   }
 

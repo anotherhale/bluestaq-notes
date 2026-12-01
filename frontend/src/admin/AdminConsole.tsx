@@ -12,6 +12,8 @@ import type {
   OrgUnitList,
   TeamCreateInput,
   TeamList,
+  TeamMembership,
+  TeamRole,
 } from "../api/types";
 import { Banner } from "../components/Banner";
 import { EmptyState } from "../components/EmptyState";
@@ -61,6 +63,8 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
   const [members, setMembers] = useState<Membership[]>([]);
   const [units, setUnits] = useState<OrgUnitList["items"]>([]);
   const [teams, setTeams] = useState<TeamList["items"]>([]);
+  /** Active team rosters, keyed by team id. */
+  const [teamMembers, setTeamMembers] = useState<Record<string, TeamMembership[]>>({});
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -105,6 +109,7 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
       setMembers([]);
       setUnits([]);
       setTeams([]);
+      setTeamMembers({});
       try {
         const [memberList, unitList, teamList]: [MembershipList, OrgUnitList, TeamList] =
           await Promise.all([
@@ -113,9 +118,19 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
             api.listTeams(organizationId),
           ]);
         if (latestRequestedOrg.current !== organizationId) return;
+        // Show the structure as soon as it arrives; roster reads follow, so a
+        // slow or failing roster fetch cannot hide the units and teams.
         setMembers(memberList.items);
         setUnits(unitList.items);
         setTeams(teamList.items);
+        const rosterEntries = await Promise.all(
+          teamList.items.map(async (team) => {
+            const roster = await api.listTeamMembers(organizationId, team.id);
+            return [team.id, roster.items] as const;
+          }),
+        );
+        if (latestRequestedOrg.current !== organizationId) return;
+        setTeamMembers(Object.fromEntries(rosterEntries));
       } catch (error) {
         if (latestRequestedOrg.current !== organizationId) return;
         setDetailError(describe(error, "Could not load this organization's details."));
@@ -240,8 +255,45 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
       try {
         const team = await api.createTeam(selected.id, input);
         setTeams((current) => [...current, team]);
+        setTeamMembers((current) => ({ ...current, [team.id]: [] }));
       } catch (error) {
         setActionError(describe(error, "Could not create that team."));
+        throw error;
+      }
+    },
+    [api, selected],
+  );
+
+  const onAddTeamMember = useCallback(
+    async (teamId: string, userId: string, role: TeamRole) => {
+      if (!selected) return;
+      setActionError(null);
+      try {
+        const membership = await api.addTeamMember(selected.id, teamId, { user_id: userId, role });
+        setTeamMembers((current) => ({
+          ...current,
+          [teamId]: [...(current[teamId] ?? []), membership],
+        }));
+      } catch (error) {
+        setActionError(describe(error, "Could not add that member to the team."));
+        throw error;
+      }
+    },
+    [api, selected],
+  );
+
+  const onRemoveTeamMember = useCallback(
+    async (teamId: string, userId: string) => {
+      if (!selected) return;
+      setActionError(null);
+      try {
+        await api.removeTeamMember(selected.id, teamId, userId);
+        setTeamMembers((current) => ({
+          ...current,
+          [teamId]: (current[teamId] ?? []).filter((m) => m.user_id !== userId),
+        }));
+      } catch (error) {
+        setActionError(describe(error, "Could not remove that member from the team."));
         throw error;
       }
     },
@@ -374,11 +426,16 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                 <AdminOrgChart
                   units={units}
                   teams={teams}
+                  teamMembers={teamMembers}
+                  members={members}
+                  userLabel={userLabel}
                   canManageUnits={canManageUnits}
                   canManageTeams={canManageTeams}
                   onCreateUnit={onCreateUnit}
                   onMoveUnit={onMoveUnit}
                   onCreateTeam={onCreateTeam}
+                  onAddTeamMember={onAddTeamMember}
+                  onRemoveTeamMember={onRemoveTeamMember}
                 />
               ) : (
                 <AdminAuditLog
