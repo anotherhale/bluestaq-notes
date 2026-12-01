@@ -314,6 +314,11 @@ describe("AdminAgents", () => {
     });
     await user.click(await within(inbox).findByRole("button", { name: "Approve" }));
 
+    // The co-signer owns no agents, so the "Your agents" pane shows its empty
+    // state — the success notice must still be visible (it lives at section
+    // level, not inside the owner-scoped pane), or the click would look inert.
+    expect(await screen.findByText("Approval granted.")).toBeInTheDocument();
+
     // The request is approved and drops out of the inbox.
     await waitFor(() =>
       expect(within(inbox).queryByText("note:complete-me")).not.toBeInTheDocument(),
@@ -372,5 +377,59 @@ describe("AdminAgents", () => {
     await expect(
       client.decideApprovalRequest(approval.id, { approve: true }),
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("does not co-sign across orgs when the approver role and the shared org differ", async () => {
+    // The authority must come from ONE org in which the owner is also a member.
+    // Bob is an admin of org B; Alice belongs only to org A; they share a third
+    // org C where Bob is a plain member. The server refuses (no single org gives
+    // Bob approve_agent_action over Alice), so discovery must refuse too — the
+    // "caller approves somewhere AND shares some org" reading would wrongly let
+    // him co-sign here.
+    const client = new FakeApiClient();
+    client.seedOrganization({ slug: "org-a", members: [{ userId: FAKE_ALICE, role: "org_member" }] });
+    client.seedOrganization({ slug: "org-b", members: [{ userId: FAKE_BOB, role: "org_admin" }] });
+    client.seedOrganization({
+      slug: "org-c",
+      members: [
+        { userId: FAKE_ALICE, role: "org_member" },
+        { userId: FAKE_BOB, role: "org_member" },
+      ],
+    });
+    const agent = client.seedAgent(FAKE_ALICE, { capabilities: ["delete_note"] });
+    const approval = client.seedApproval(agent, {
+      capability: "delete_note",
+      resourceRef: "note:cross-org",
+      requiredApprovals: 2,
+      firstApprover: FAKE_ALICE,
+    });
+
+    client.selectIdentity(FAKE_BOB);
+    expect((await client.listCoSignableApprovals()).items).toEqual([]);
+    await expect(
+      client.decideApprovalRequest(approval.id, { approve: true }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("grants no discovery when the shared org is suspended", async () => {
+    // A suspended (non-operational) tenant is not a basis for co-signing.
+    const client = new FakeApiClient();
+    client.seedOrganization({
+      status: "suspended",
+      members: [
+        { userId: FAKE_ALICE, role: "org_member" },
+        { userId: FAKE_BOB, role: "org_admin" },
+      ],
+    });
+    const agent = client.seedAgent(FAKE_ALICE, { capabilities: ["delete_note"] });
+    client.seedApproval(agent, {
+      capability: "delete_note",
+      resourceRef: "note:suspended",
+      requiredApprovals: 2,
+      firstApprover: FAKE_ALICE,
+    });
+
+    client.selectIdentity(FAKE_BOB);
+    expect((await client.listCoSignableApprovals()).items).toEqual([]);
   });
 });

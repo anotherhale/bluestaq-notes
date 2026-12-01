@@ -302,17 +302,6 @@ export function AdminAgents({ api, userLabel }: AdminAgentsProps) {
                 />
               )}
 
-              {actionError ? (
-                <Banner tone="error" onDismiss={() => setActionError(null)}>
-                  {actionError}
-                </Banner>
-              ) : null}
-              {actionNotice ? (
-                <Banner tone="notice" onDismiss={() => setActionNotice(null)}>
-                  {actionNotice}
-                </Banner>
-              ) : null}
-
               <div className="agents__filters">
                 <label className="audit__filter">
                   <span>Show</span>
@@ -404,6 +393,16 @@ export function AdminAgents({ api, userLabel }: AdminAgentsProps) {
         onReload={() => void loadCoSignable()}
         onDecision={(approval, approve) => void handleCoSign(approval, approve)}
       />
+      {actionError ? (
+        <Banner tone="error" onDismiss={() => setActionError(null)}>
+          {actionError}
+        </Banner>
+      ) : null}
+      {actionNotice ? (
+        <Banner tone="notice" onDismiss={() => setActionNotice(null)}>
+          {actionNotice}
+        </Banner>
+      ) : null}
       {ownedAgentsBody}
     </section>
   );

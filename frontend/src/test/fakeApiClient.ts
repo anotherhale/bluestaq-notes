@@ -1397,6 +1397,13 @@ export class FakeApiClient implements NotesApi {
    * Whether `caller` may supply the second signature of `approval` on behalf of
    * `owner`. The single source of truth shared by discovery and decision, so the
    * inbox can never offer a button the decision path would 404 on.
+   *
+   * Mirrors `_holds_agent_approval_in_shared_tenant`: there must exist ONE
+   * operational organization in which the caller holds `approve_agent_action`
+   * *and* the owner is an active member. Requiring the two facts of the same
+   * organization (not "caller approves somewhere" + "they share some org") is
+   * the point — otherwise an admin of org A could co-sign for an owner of org B
+   * merely because both also belong to a third org C with no approval authority.
    */
   private mayCoSign(
     caller: string,
@@ -1412,12 +1419,29 @@ export class FakeApiClient implements NotesApi {
     ) {
       return false;
     }
-    // The caller must hold the co-signing capability in a shared, active tenant.
-    return this.memberships.some((m) => {
-      if (m.user_id !== caller || m.status !== "active") return false;
-      if (!this.capabilitiesOf(m.role).includes("approve_agent_action")) return false;
-      return this.sharesTenantWith(caller, owner);
-    });
+    const operationalOrgs = new Set(
+      this.organizations
+        .filter((org) => org.status === "active")
+        .map((org) => org.id),
+    );
+    const callerApproverOrgs = new Set(
+      this.memberships
+        .filter(
+          (m) =>
+            m.user_id === caller &&
+            m.status === "active" &&
+            operationalOrgs.has(m.organization_id) &&
+            this.capabilitiesOf(m.role).includes("approve_agent_action"),
+        )
+        .map((m) => m.organization_id),
+    );
+    if (callerApproverOrgs.size === 0) return false;
+    return this.memberships.some(
+      (m) =>
+        m.user_id === owner &&
+        m.status === "active" &&
+        callerApproverOrgs.has(m.organization_id),
+    );
   }
 
   async openApprovalRequest(
@@ -1598,21 +1622,6 @@ export class FakeApiClient implements NotesApi {
       throw invalidInput("approval request is already decided");
     }
     return approval;
-  }
-
-  /** Whether two users are active members of at least one common organization. */
-  private sharesTenantWith(userA: string, userB: string): boolean {
-    const orgsA = new Set(
-      this.memberships
-        .filter((m) => m.user_id === userA && m.status === "active")
-        .map((m) => m.organization_id),
-    );
-    return this.memberships.some(
-      (m) =>
-        m.user_id === userB &&
-        m.status === "active" &&
-        orgsA.has(m.organization_id),
-    );
   }
 
   async listAuditEvents(organizationId: string, query: AuditQuery = {}): Promise<AuditEventList> {
