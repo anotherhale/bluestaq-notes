@@ -5,7 +5,7 @@
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
-  "ci_status": "CI 2/2 green on PR #44 head 40837fd (run 46558962867, both jobs pass)",
+  "ci_status": "CI 2/2 green on PR #46 head b193fd7 (both Backend and Frontend jobs pass, on push and pull_request events)",
   "commit": "7c0c26f540848fc2bc37e5fa6b9f5eb4a6582f23",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
@@ -205,34 +205,46 @@
       "reviewed_sha": "40837fdea0bec3fb3f18f7ffc541411f3fd26999",
       "verdict": "APPROVE_WITH_NOTES",
       "date": "2026-12-01"
+    },
+    {
+      "id": "NEX-129",
+      "issue": 2,
+      "ac": "Issue #2 admin platform: human approvals for sensitive agent actions (frontend slice)",
+      "branch": "feat/nex-129-agent-approvals-ui",
+      "pr": 46,
+      "merge_commit": "81b5340580e8af1761dd775bb893a4202c3ec351",
+      "merge_verified_by": "gh pr view 46 + git ls-remote origin refs/heads/ai-dev (both 81b5340)",
+      "reviewed_sha": "b193fd78cf49f0bc47d6a9ab413f82ac5a067a28",
+      "verdict": "APPROVE_WITH_NOTES",
+      "remediation_cycles": 1,
+      "completed": "2026-12-01",
+      "title": "Admin console agent approvals (owner console: list agents, open/approve/deny/revoke approvals)",
+      "note": "Owner-scoped approvals console. THEMIS review of the first SHA (2f7d1b1) found a HIGH display/submit divergence: the open-request <select> showed options[0] when the current selection was not held, but handleOpen submitted the raw state (delete_note default), so an agent holding only share_note displayed 'Share a note' while submitting delete_note and the server refused it with a 422. Fixed at bff11b5 with one pure resolver (resolveOpenCapability) shared by display and submit, plus a regression test verified to fail on the pre-fix path. LOW (unreachable fallback) fixed at b193fd7. Deliberate scope: this is an owner's console, not an approver's inbox \u2014 a tenant approver who must supply the second signature has no discovery endpoint today, so the co-signature workflow is shown correctly but not reachable here. Tracked as NEX-130 (tenant-approver discovery endpoint + inbox)."
     }
   ],
   "decisions_this_run": [
-    "export_audit is a distinct capability from view_audit: reading is oversight, a bulk extract is exfiltration (separation of duties).",
-    "Export reads cap+1 to prove truncation rather than inferring it from len==cap; the response reports X-Audit-Export-Truncated / X-Audit-Export-Rows.",
-    "CSV serialiser is a pure domain function delegating quoting to stdlib csv; formula injection neutralised for = + - @ tab CR.",
-    "Export writes its own audit.exported event, excluded from the body it attests to (the read precedes the write).",
-    "row_count records rows WRITTEN (capped), not rows READ (cap+1) — an event must not misdescribe the artefact it attests.",
-    "export_audit is a separate capability the server does not imply from view_audit; the Export button gates on export_audit, so an auditor who may read the trail is not offered a bulk extract the server would 403.",
-    "CORS must expose Content-Disposition / X-Audit-Export-Rows / X-Audit-Export-Truncated; without expose_headers a cross-origin browser hides them and a truncated export reads as complete. Adding a custom response header a browser must read means adding it to expose_headers too.",
-    "The object URL for a blob download is revoked on a later tick, not the same tick as the click: same-tick revoke can abort a download whose blob the browser has not consumed."
+    "The agent approvals console is owner-scoped, not organization-scoped: every agent route is owner-only and a non-owner gets 404, so the view lists only the caller's agents and never claims authority over another's.",
+    "Two-person state is derived from (status=pending AND decided_by_user_id set), because the wire omits required_approvals but the aggregate keeps a half-signed request pending with the first signer recorded.",
+    "The open-request form and its submit handler must resolve the capability through one pure function; a select that silently falls back to options[0] while submit sends the raw state produces a 422 the reviewer cannot reconcile with what they saw.",
+    "The client refuses to open an approval for a capability the agent does not hold or that is not sensitive, mirroring the server, rather than letting the user submit a request that can only 422."
   ],
-  "last_completed": "NEX-128 audit-trail CSV export button delivered: export_audit added to the OrgCapability union (frontend had been blind to a capability the backend already grants), fake ROLE_CAPABILITIES corrected to match the server matrix, NotesApi.exportAuditEvents + rawRequest split, downloadBlob helper, capability-gated toolbar with truncation/403 messaging; CORS expose_headers fix; deferred blob revoke.",
-  "next_action": "Re-evaluate the backlog. Both remaining open issues are blocked on owner/vendor input (#7 needs a real Jev/System One vendor contract; #2's audit line is now fully delivered end-to-end, frontend and backend). Survey for dependency-ready slices; do not invent busywork.",
-  "next_recommended": "Backlog survey. #2 admin platform: audit read + export now delivered end-to-end. Weigh any remaining #2 slice against value; the agent-action approval capability APPROVE_AGENT_ACTION exists with no frontend, but only pursue it if a backend approval endpoint actually exists to call.",
+  "last_completed": "NEX-129 agent approvals console delivered and merged (PR #46, squash 81b5340): owner-scoped agent listing, open/approve/deny/revoke approval requests, and correct display of a half-signed two-person request. THEMIS APPROVE_WITH_NOTES after one remediation cycle (HIGH display/submit divergence fixed + mutation-proven regression test).",
+  "next_action": "Re-evaluate the backlog. Both remaining open issues are blocked on owner/vendor input (#7 needs a real Jev/System One vendor contract; #2's audit line and agent-approvals line are delivered). The highest-value dependency-ready slice is NEX-130: a tenant-approver discovery endpoint (cross-agent pending approvals scoped to an approver's tenant, still 404 for non-approvers) plus an approver inbox UI, which makes the already-implemented two-person co-signature control reachable end-to-end. That is an authorization-sensitive contract change and deserves its own THEMIS review; confirm the exact approver-authority rule (who may co-sign) before implementing.",
+  "next_recommended": "NEX-130: tenant-approver discovery + inbox. Backend: a cross-agent approval listing scoped to the caller's approver authority (owner/admin in the owning tenant), preserving the 404-not-403 rule for non-approvers and the exact meta.total contract. Frontend: an approver inbox tab listing requests awaiting a second signature across the tenant, reusing the decision action.",
   "next_task": null,
-  "pr_state": "PR #44 MERGED (squash, 7c0c26f) into ai-dev. PR #9 open targeting main (owner decision). Issues #2 and #7 remain open.",
-  "product_commit": "7c0c26f540848fc2bc37e5fa6b9f5eb4a6582f23",
-  "product_commit_note": "Squash merge of PR #44 (NEX-128). Reviewed head 40837fd is collapsed into this squash, so it is not an ancestor by design; verified the reviewed content (CORS expose_headers, deferred blob revoke, export tests) is present at 7c0c26f.",
-  "project_phase": "NEX-128 — Admin console audit-trail CSV export button merged (PR #44) into ai-dev. Capability-aware Export control on the Audit log tab, gated on the caller's real export_audit capability (not view_audit), carrying the viewer's filters; THEMIS review additionally caught (1) a CORS expose_headers gap that hid the row-count/truncation headers from a cross-origin frontend and (2) a same-tick object-URL revoke that could abort the download. Both fixed and mutation-proven.",
+  "pr_state": "PR #46 MERGED (squash, 81b5340) into ai-dev. PR #10 open targeting main (owner decision). PR #9 open targeting main (owner decision). Issues #2 and #7 remain open.",
+  "product_commit": "81b5340580e8af1761dd775bb893a4202c3ec351",
+  "product_commit_note": "Squash merge of PR #46 (NEX-129). Reviewed head b193fd7 is collapsed into this squash by design; verified the reviewed content (resolveOpenCapability shared by display and submit, the share_note-only regression test) is present at 81b5340.",
+  "project_phase": "NEX-129 \u2014 Admin console agent approvals (PR #46) merged into ai-dev. Owner-facing console over the existing /agents approval routes: list the caller's own agents, open an approval for a sensitive capability the agent holds, list approvals by status with the exact meta.total, approve/deny pending requests, and revoke an approved-but-unspent one. THEMIS review caught a HIGH display/submit divergence in the open-request form (fixed + mutation-proven). Known gap carried forward as NEX-130: no tenant-approver discovery endpoint, so the co-signature action is not reachable through the UI. Prior: NEX-128 audit CSV export button (PR #44), NEX-127 export backend (PR #42), NEX-126 viewer (PR #40), NEX-124 audit backend (PR #38).",
   "push_status": "merged",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "risks": [
-    "Export capped at 10,000 rows per request (reported, never silent); streaming a larger tenant's trail is a follow-up.",
-    "Admin console export button not yet rendered (backend-only slice); must hide for view_audit-only roles when added."
+    "Co-signature is not reachable through the UI: no tenant-approver discovery endpoint exists, so an approver who must supply the second signature cannot find the request (tracked as NEX-130). The state is shown correctly; only the discovery path is missing.",
+    "userLabel resolves via shareCandidates (bounded by the org's users); acceptable at current scale, revisit if the user set grows large.",
+    "The fake client mirrors the server's authorization and two-person rules and is kept honest by review, not generated; drift is possible (a known risk class for the whole fake)."
   ],
-  "run_id": "NEX-2026-11-30-128",
-  "run_summary": "Delivered NEX-124, the organization audit trail backend slice: every admin mutation now records exactly one OrganizationAuditEvent inside the mutation's own UoW before commit, so the event and the mutation share one transaction. Added GET /organizations/{id}/audit-events gated on OrgCapability.VIEW_AUDIT with 403 (member, no capability) / 404 (non-member) split per ADR-008, server-side filters (action, actor_user_id, resource_type, result, since/until), and bounded paging whose meta.total counts the filtered set rather than the page. THEMIS found a HIGH model/migration CHECK-constraint name divergence (fixed + parity test) and a MEDIUM atomicity coverage gap (fixed + TestTransactionAtomicity + a new mutant). Merged to ai-dev at d656572; main untouched.",
+  "run_id": "NEX-2026-12-01-129",
+  "run_summary": "Delivered NEX-129, the agent-approvals frontend slice: an owner-scoped console over the existing /agents approval routes. Lists the caller's own agents, opens an approval for a sensitive capability the agent holds (the client refuses a capability the agent could never spend, mirroring the server), lists approvals by status with the exact filtered total, approves/denies pending requests, and revokes an approved-but-unspent one. Surfaces a half-signed two-person request as 'awaiting a second approver' via a pure, unit-tested derivation. THEMIS found a HIGH display/submit divergence in the open-request form (fixed + mutation-proven regression test) and a LOW redundant fallback (fixed). Merged to ai-dev at 81b5340; main untouched. Known gap carried forward as NEX-130 (tenant-approver discovery + inbox).",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
   "task_statuses": {
@@ -240,13 +252,13 @@
     "NEX-101": "VERIFIED at product ff8b6e63. CI PASSED at the product commit itself ff8b6e63 -- runs 46163954848 (push) and 46163960436 (pull_request), both completed/success. Read per job and per step via `gh run view <id> --json jobs`: Backend 12/12 steps, Frontend 11/11 steps, zero failed, zero skipped, zero in any other state. This is the strongest anchor available: the verdict is on the product commit, not a later docs-only head. Local gates on the same tree: ruff format 330, ruff check clean, mypy 144 clean, pytest 1901 passed / 0 failed / 0 errors / 4 skipped.",
     "NEX-107": "VERIFIED and MERGED to ai-dev at squash 551e62a. CI success on both runs at head cd5b49b (push 46348148577, pull_request 46348153445), read per job and per step: Backend success, Frontend success, zero failed. Local gates on the same tree: ruff format 341 unchanged, ruff check clean, mypy 145 clean, pytest 2082 passed / 0 failed / 0 errors / 4 skipped."
   },
-  "timestamp": "2026-12-01T02:16:00+00:00",
+  "timestamp": "2026-12-01T06:30:00+00:00",
   "tracking_issue": "#2 open (admin platform; console frontend slice delivered, structure editing / lifecycle / audit remain). #7 open (JEV MCP transport slice delivered; real live Jev/System One integration blocked - no authoritative vendor contract exists).",
   "uncommitted_work": null,
   "validation": {
-    "backend": "2691 passed / 4 skipped (PYTHONPATH=src pytest, bare)",
-    "frontend": "204 passed (vitest)",
-    "gates": "ruff format 407 files, ruff check clean, mypy 173 files, tsc -b --force clean, eslint clean, vite build OK"
+    "backend": "unchanged by this slice; CI Backend job green on b193fd7",
+    "frontend": "228 passed (vitest)",
+    "gates": "tsc -b --force clean, eslint clean, vitest 228 passed, vite build OK; CI 2/2 green"
   },
-  "validation_status": "GREEN — backend 2691 passed / 4 skipped; frontend 204 passed; all gates clean; CI 2/2 green on reviewed head 40837fd (run 46558962867, backend 2m42s + frontend 1m02s)."
+  "validation_status": "GREEN \u2014 frontend 228 passed; all frontend gates clean; CI 2/2 green on reviewed head b193fd7."
 }
