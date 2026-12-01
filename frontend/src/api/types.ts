@@ -108,6 +108,12 @@ export interface UserList {
   meta: PageMeta;
 }
 
+/** Paging for `GET /users`, whose default window is smaller than a tenant's roster. */
+export interface UserListQuery {
+  limit?: number;
+  offset?: number;
+}
+
 export interface PermissionList {
   items: Permission[];
   meta: PageMeta;
@@ -293,6 +299,24 @@ export interface MemberManagerChangeInput {
   /** The manager's user id, or `null` to remove the reporting line. */
   manager_user_id: string | null;
 }
+
+/**
+ * Request body for inviting an existing user into the organization
+ * (`MemberInviteRequest`).
+ *
+ * This adds a *user who already exists* on the platform; it does not create an
+ * account or send mail. The server refuses a role above the caller's own, a
+ * user who is already a member, and a manager who is not a member.
+ */
+export interface MemberInviteInput {
+  user_id: string;
+  role: OrganizationRole;
+  manager_user_id?: string | null;
+  title?: string | null;
+}
+
+/** The server's `MAX_TITLE_FIELD_LENGTH` for a membership title. */
+export const MEMBER_TITLE_MAX_LENGTH = 120;
 
 /** A person's role inside one team (`domain/organization/value_objects.py::TeamRole`). */
 export type TeamRole = "team_lead" | "team_member";

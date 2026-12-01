@@ -266,6 +266,35 @@ describe("HttpNotesApi", () => {
     );
   });
 
+  describe("listUsers", () => {
+    it("sends the requested window as query parameters", async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(200, { items: [], meta: { total: 0, limit: 100, offset: 200 } }),
+      );
+      const api = new HttpNotesApi("http://backend.test");
+      api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+      await api.listUsers({ limit: 100, offset: 200 });
+
+      const url = new URL(fetchMock.mock.calls[0]?.[0] as string);
+      expect(url.pathname).toBe("/api/v1/users");
+      expect(url.searchParams.get("limit")).toBe("100");
+      expect(url.searchParams.get("offset")).toBe("200");
+    });
+
+    it("sends no query string when asked for nothing", async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(200, { items: [], meta: { total: 0, limit: 20, offset: 0 } }),
+      );
+      const api = new HttpNotesApi("http://backend.test");
+      api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+      await api.listUsers();
+
+      expect(fetchMock.mock.calls[0]?.[0]).toBe("http://backend.test/api/v1/users");
+    });
+  });
+
   describe("exportAuditEvents", () => {
     /** A CSV response with the export's row-count/truncation headers. */
     function csvResponse(

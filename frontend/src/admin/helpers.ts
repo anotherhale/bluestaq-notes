@@ -18,8 +18,12 @@ import type {
   OrganizationStatus,
   OrgCapability,
   OrgUnitType,
+  User,
+  UserList,
+  UserListQuery,
 } from "../api/types";
 import { SENSITIVE_AGENT_CAPABILITIES } from "../api/types";
+import { ApiError } from "../api/errors";
 
 /** Administrative rank, mirroring `OrganizationRole.rank` on the server. */
 const ROLE_RANK: Record<OrganizationRole, number> = {
@@ -337,4 +341,79 @@ export function resolveOpenCapability(
   const first = options[0];
   if (first === undefined) return null;
   return options.includes(selected) ? selected : first;
+}
+
+/** The server's `MAX_PAGE_SIZE`, so one invite page is the largest window allowed. */
+export const INVITE_CANDIDATE_PAGE_SIZE = 100;
+
+/** Bound on pages walked while collecting invite candidates (1000 accounts). */
+export const INVITE_CANDIDATE_MAX_PAGES = 10;
+
+export interface InviteCandidates {
+  items: User[];
+  /** False when the walk stopped at the page cap, so `items` is only a prefix. */
+  complete: boolean;
+}
+
+/**
+ * Collect every account the caller may invite, page by page.
+ *
+ * `GET /users` is paged and its default window (20) is smaller than a tenant's
+ * roster, so one request would silently hide the 21st account — and a picker
+ * that then said "everyone is already a member" would be claiming something it
+ * cannot know. The walk stops when the server's `total` is reached, or at
+ * `INVITE_CANDIDATE_MAX_PAGES`; in the latter case `complete` is false and the
+ * form says the list is a prefix instead of implying it is whole.
+ *
+ * An account registered between two requests shifts the window forward, so the
+ * same account can arrive on two pages; it is kept once (a repeated id is a
+ * duplicate `<option>` and a duplicate React key). The offset advances by rows
+ * *consumed*, never by rows kept, or a de-duplicated row would rewind the walk.
+ *
+ * The 100-account page size is the *default* deployment's maximum; both page
+ * bounds come from configuration, so the walk adopts whatever window the server
+ * actually serves and falls back to its default window if a request is refused
+ * as too large. A picker that only worked at one configured maximum would fail
+ * closed on any deployment that lowered it.
+ */
+export async function collectInviteCandidates(
+  fetchPage: (query: UserListQuery) => Promise<UserList>,
+): Promise<InviteCandidates> {
+  const items: User[] = [];
+  const seen = new Set<string>();
+  let consumed = 0;
+  /** The window to ask for; `undefined` means "let the server choose". */
+  let windowSize: number | undefined = INVITE_CANDIDATE_PAGE_SIZE;
+
+  for (let page = 0; page < INVITE_CANDIDATE_MAX_PAGES; page += 1) {
+    let result: UserList;
+    try {
+      result = await fetchPage(
+        windowSize === undefined ? { offset: consumed } : { limit: windowSize, offset: consumed },
+      );
+    } catch (cause) {
+      // A window above the server's configured maximum is refused; ask again
+      // without one, and stop asking for one for the rest of the walk.
+      if (page > 0 || windowSize === undefined || !isRefusedWindow(cause)) throw cause;
+      windowSize = undefined;
+      result = await fetchPage({ offset: consumed });
+    }
+    // Trust the window the server reports, not the one requested: it may clamp.
+    if (windowSize !== undefined && result.meta.limit > 0) windowSize = result.meta.limit;
+    consumed += result.items.length;
+    for (const user of result.items) {
+      if (seen.has(user.id)) continue;
+      seen.add(user.id);
+      items.push(user);
+    }
+    if (result.items.length === 0 || consumed >= result.meta.total) {
+      return { items, complete: true };
+    }
+  }
+  return { items, complete: false };
+}
+
+/** True when the server rejected the requested window as out of range. */
+function isRefusedWindow(cause: unknown): boolean {
+  return cause instanceof ApiError && (cause.status === 400 || cause.status === 422);
 }

@@ -31,6 +31,7 @@ import type {
   Folder,
   FolderInput,
   FolderList,
+  MemberInviteInput,
   MemberManagerChangeInput,
   MemberRoleChangeInput,
   Membership,
@@ -57,6 +58,7 @@ import type {
   TeamMembershipList,
   UnlinkExternalIdentityResult,
   UserList,
+  UserListQuery,
 } from "./types";
 
 /**
@@ -72,7 +74,7 @@ export interface NotesApi {
   selectIdentity(userId: string | null): void;
   /** The currently selected demo identity id, if any. */
   selectedIdentity(): string | null;
-  listUsers(): Promise<UserList>;
+  listUsers(query?: UserListQuery): Promise<UserList>;
   listNotes(query?: NoteListQuery): Promise<NoteList>;
   createNote(input: NoteCreateInput): Promise<Note>;
   getNote(noteId: string): Promise<Note>;
@@ -150,6 +152,13 @@ export interface NotesApi {
   ): Promise<UnlinkExternalIdentityResult>;
   /** Members of one organization (with role and lifecycle status). */
   listMembers(organizationId: string): Promise<MembershipList>;
+
+  /**
+   * Add an existing user to the organization. Needs `manage_memberships`, and
+   * the caller may not grant a role above their own (403). An unknown user, a
+   * user who is already a member, or a manager who is not a member is a 422.
+   */
+  inviteMember(organizationId: string, input: MemberInviteInput): Promise<Membership>;
   /** Change a member's organization role. Requires `manage_roles`. */
   changeMemberRole(
     organizationId: string,
@@ -387,8 +396,12 @@ export class HttpNotesApi implements NotesApi {
     return this.request<CurrentUser>("GET", "/api/v1/me");
   }
 
-  listUsers(): Promise<UserList> {
-    return this.request<UserList>("GET", "/api/v1/users");
+  listUsers(query: UserListQuery = {}): Promise<UserList> {
+    const params = new URLSearchParams();
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.offset !== undefined) params.set("offset", String(query.offset));
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    return this.request<UserList>("GET", `/api/v1/users${suffix}`);
   }
 
   listNotes(query: NoteListQuery = {}): Promise<NoteList> {
@@ -592,6 +605,14 @@ export class HttpNotesApi implements NotesApi {
     return this.request<MembershipList>(
       "GET",
       `/api/v1/organizations/${encodeURIComponent(organizationId)}/members`,
+    );
+  }
+
+  inviteMember(organizationId: string, input: MemberInviteInput): Promise<Membership> {
+    return this.request<Membership>(
+      "POST",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/members`,
+      { body: input },
     );
   }
 

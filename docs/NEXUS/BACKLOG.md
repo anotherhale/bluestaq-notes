@@ -4858,3 +4858,55 @@ the caller's own row, where the server permits the operation but no test covers 
 
 **Evidence:** THEMIS `APPROVE_WITH_NOTES` at `fec35d5`, 0 remediation cycles; frontend 269 tests;
 live sqlite smoke 17/17; CI 2/2 green per step.
+
+## NEX-133 — Member invitation reachable from the console (run `NEX-2026-12-01-133`)
+
+| Field | Value |
+| --- | --- |
+| Phase | 4 |
+| Priority | P3 (admin platform, Issue #2) |
+| Status | **IN REVIEW** (branch `feat/nex-133-invite-member`) |
+| Dependencies | NEX-001 (org hierarchy), NEX-131 (roster), NEX-132 (identity links) |
+
+**Gap found by survey, not invented.** `POST /organizations/{id}/members`
+(`InviteOrganizationMember`) existed, was gated on `manage_memberships`, enforced
+the rank ceiling and wrote `member.invited`, but the frontend `NotesApi` had no
+method for it and the console had no way to add a member: an operator could
+change a member's role and offboard them, but could not add one.
+
+**Delivered:** `MemberInviteInput` wire type (`user_id`, `role`, optional
+`manager_user_id`, optional `title`, all mirroring `MemberInviteRequest` and its
+120-character title cap); `inviteMember` on `NotesApi`; `InviteMemberForm` in the
+member directory behind an **Add member** toggle gated on `manage_memberships`;
+candidate list from `listUsers` minus the current roster (three-valued: loading /
+failed / loaded, so a failed read never renders as "nobody to invite"); role list
+bounded by the caller's rank; manager list limited to active members of this
+organization; the created membership appended from the server response.
+
+**Candidate list paging (second pass, same ticket):** `listUsers` now takes a
+`UserListQuery` (`limit`/`offset`) and sends it; `collectInviteCandidates`
+(`admin/helpers.ts`) walks `GET /users` at the server's 100-account maximum until
+`meta.total` is reached, bounded by `INVITE_CANDIDATE_MAX_PAGES` (10 pages). A
+single request would have silently hidden every account past the route's default
+window of 20 and then rendered "Every user on the platform is already a member" —
+a claim about accounts the console never fetched. When the page cap is hit the
+form says the list is a capped prefix instead. The walk keeps an account once
+(a registration between two requests shifts the offset window and delivers the
+same account twice) and advances by rows *consumed* rather than rows *kept*, so a
+de-duplicated row cannot rewind the walk into ending early while reporting
+`complete`. A *deletion* ahead of the window still skips a successor; that is a
+limit of offset paging, recorded rather than papered over.
+
+**Live evidence:** the picker's server assumptions are proved against a seeded
+sqlite backend (17/17 checks): `/users` defaults to a 20-account window,
+`limit=100` is served, `limit=500` is refused, invite 201, duplicate 422, unknown
+id 404, an `org_admin` cannot mint an owner (403) but may grant `org_member`.
+
+**Not delivered (deliberately):** no account creation and no invitation email —
+the endpoint adds an existing user, and the copy says exactly that.
+
+**Known limits:** the console shows a success notice but does not re-read the
+roster, so another operator's concurrent change appears on the next load.
+
+**Evidence:** see `docs/NEXUS/EXECUTION_LOG.md` run 133 for the validation
+matrix and the mutation proofs.
