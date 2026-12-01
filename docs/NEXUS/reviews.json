@@ -1752,5 +1752,105 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the invite form leaves the chosen role selected after a successful invite (userId/title/manager are reset)"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "isRefusedWindow treats 400 as a refused window, so one harmless retry follows an unrelated 400"
+      }
+    ],
+    "notes": [],
+    "pr": 53,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "POST /organizations/{id}/members reachable from the console"
+      },
+      {
+        "satisfied": true,
+        "text": "candidate walk reaches the server total, one entry per account"
+      },
+      {
+        "satisfied": true,
+        "text": "capped walk reported as a prefix, never as complete"
+      },
+      {
+        "satisfied": true,
+        "text": "walk survives a lowered MAX_PAGE_SIZE"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "faeb48743fef73a2d0a34070f12bbf86191ef97e",
+    "validation": [
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npx vitest run",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run build",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mutation harness 12/12 killed",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "live smoke default config 17/17",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "live smoke MAX_PAGE_SIZE=5 7/7",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
