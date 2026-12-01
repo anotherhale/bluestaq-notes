@@ -2,6 +2,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { ApiError } from "../api/errors";
+import type { TeamMembershipList } from "../api/types";
 import { FAKE_ALICE, FAKE_BOB, FAKE_CAROL, FakeApiClient } from "../test/fakeApiClient";
 import { AdminConsole } from "./AdminConsole";
 
@@ -131,5 +133,26 @@ describe("team roster (structure tab)", () => {
     expect(within(roster).getByText("Bob")).toBeInTheDocument();
     expect(screen.queryByLabelText("Member to add to Platform")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+  });
+
+  it("reports a failed roster read instead of rendering the team as empty", async () => {
+    class FailingRosterClient extends FakeApiClient {
+      override async listTeamMembers(): Promise<TeamMembershipList> {
+        throw new ApiError({ message: "roster read failed", status: 500 });
+      }
+    }
+    const client = new FailingRosterClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+
+    await renderStructure(client);
+
+    expect(await screen.findByText("roster read failed")).toBeInTheDocument();
+    // The structure still renders; the unknown roster is not presented as empty.
+    expect(screen.getByText("Platform")).toBeInTheDocument();
+    expect(screen.getByText("Roster unavailable.")).toBeInTheDocument();
+    expect(screen.queryByText("No members on this team yet.")).not.toBeInTheDocument();
+    // Without a known roster the add form cannot exclude existing members.
+    expect(screen.queryByLabelText("Member to add to Platform")).not.toBeInTheDocument();
   });
 });

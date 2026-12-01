@@ -65,6 +65,8 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
   const [teams, setTeams] = useState<TeamList["items"]>([]);
   /** Active team rosters, keyed by team id. */
   const [teamMembers, setTeamMembers] = useState<Record<string, TeamMembership[]>>({});
+  /** False when the roster read failed: an unknown roster is not an empty one. */
+  const [rostersLoaded, setRostersLoaded] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -110,6 +112,7 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
       setUnits([]);
       setTeams([]);
       setTeamMembers({});
+      setRostersLoaded(false);
       try {
         const [memberList, unitList, teamList]: [MembershipList, OrgUnitList, TeamList] =
           await Promise.all([
@@ -123,14 +126,24 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
         setMembers(memberList.items);
         setUnits(unitList.items);
         setTeams(teamList.items);
-        const rosterEntries = await Promise.all(
-          teamList.items.map(async (team) => {
-            const roster = await api.listTeamMembers(organizationId, team.id);
-            return [team.id, roster.items] as const;
-          }),
-        );
+        // A failed roster read must not be rendered as an empty team: keep the
+        // structure visible but say the rosters are unavailable.
+        let rosterEntries: Array<readonly [string, TeamMembership[]]>;
+        try {
+          rosterEntries = await Promise.all(
+            teamList.items.map(async (team) => {
+              const roster = await api.listTeamMembers(organizationId, team.id);
+              return [team.id, roster.items] as const;
+            }),
+          );
+        } catch (error) {
+          if (latestRequestedOrg.current !== organizationId) return;
+          setDetailError(describe(error, "Could not load team rosters."));
+          return;
+        }
         if (latestRequestedOrg.current !== organizationId) return;
         setTeamMembers(Object.fromEntries(rosterEntries));
+        setRostersLoaded(true);
       } catch (error) {
         if (latestRequestedOrg.current !== organizationId) return;
         setDetailError(describe(error, "Could not load this organization's details."));
@@ -427,6 +440,7 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   units={units}
                   teams={teams}
                   teamMembers={teamMembers}
+                  rostersLoaded={rostersLoaded}
                   members={members}
                   userLabel={userLabel}
                   canManageUnits={canManageUnits}

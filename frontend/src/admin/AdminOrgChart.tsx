@@ -18,6 +18,11 @@ interface AdminOrgChartProps {
   teams: Team[];
   /** Active rosters keyed by team id (only active team memberships). */
   teamMembers: Record<string, TeamMembership[]>;
+  /**
+   * Whether the rosters could be read. When `false` a team's roster is
+   * *unknown*, which is not the same claim as "this team has no members".
+   */
+  rostersLoaded: boolean;
   /** The organization's members, used to offer add-to-team candidates. */
   members: Membership[];
   /** Resolve a user id to a display name. */
@@ -54,6 +59,7 @@ export function AdminOrgChart({
   units,
   teams,
   teamMembers,
+  rostersLoaded,
   members,
   userLabel,
   canManageUnits,
@@ -166,7 +172,7 @@ export function AdminOrgChart({
                   <TeamRow
                     key={team.id}
                     team={team}
-                    roster={teamMembers[team.id] ?? []}
+                    roster={rostersLoaded ? (teamMembers[team.id] ?? []) : null}
                     members={members}
                     canManageTeams={canManageTeams}
                     userLabel={userLabel}
@@ -205,7 +211,7 @@ export function AdminOrgChart({
                 <TeamRow
                   key={team.id}
                   team={team}
-                  roster={teamMembers[team.id] ?? []}
+                  roster={rostersLoaded ? (teamMembers[team.id] ?? []) : null}
                   members={members}
                   canManageTeams={canManageTeams}
                   userLabel={userLabel}
@@ -231,7 +237,8 @@ function slugify(name: string): string {
 
 interface TeamRowProps {
   team: Team;
-  roster: TeamMembership[];
+  /** `null` means the roster could not be read (unknown, not empty). */
+  roster: TeamMembership[] | null;
   members: Membership[];
   canManageTeams: boolean;
   userLabel: (userId: string) => string;
@@ -259,7 +266,7 @@ function TeamRow({
   const [candidate, setCandidate] = useState("");
   const [role, setRole] = useState<TeamRole>("team_member");
 
-  const onTeam = new Set(roster.map((m) => m.user_id));
+  const onTeam = new Set((roster ?? []).map((m) => m.user_id));
   const candidates = members.filter(
     (m) => m.status === "active" && !onTeam.has(m.user_id),
   );
@@ -287,7 +294,9 @@ function TeamRow({
         ) : null}
       </div>
 
-      {roster.length === 0 ? (
+      {roster === null ? (
+        <p className="admin__team-empty">Roster unavailable.</p>
+      ) : roster.length === 0 ? (
         <p className="admin__team-empty">No members on this team yet.</p>
       ) : (
         <ul className="admin__team-roster" aria-label={`Members of ${team.name}`}>
@@ -320,7 +329,7 @@ function TeamRow({
         </ul>
       )}
 
-      {canManageTeams && candidates.length > 0 ? (
+      {canManageTeams && roster !== null && candidates.length > 0 ? (
         <form
           className="admin__team-form"
           aria-label={`Add a member to ${team.name}`}
