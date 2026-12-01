@@ -1367,6 +1367,83 @@ export class FakeApiClient implements NotesApi {
     return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
   }
 
+  async listCoSignableApprovals(
+    limit = 50,
+    offset = 0,
+  ): Promise<ApprovalRequestList> {
+    this.guard();
+    const caller = this.currentUserId();
+    // The co-signature inbox mirrors the server's discovery rule: a request is
+    // co-signable by this caller iff the *decision* path would admit them — a
+    // half-signed two-person request whose owner the caller may approve for,
+    // i.e. the caller holds `approve_agent_action` in a tenant the owner shares.
+    // No authority at all is an empty page, never a 403 (discovery must not leak
+    // whether a tenant has pending work to someone who cannot act on it).
+    const candidates = this.approvals
+      .filter((approval) => {
+        const agent = this.agents.find((a) => a.id === approval.agent_id);
+        if (!agent) return false;
+        return this.mayCoSign(caller, agent.owner_user_id, approval);
+      })
+      .sort((a, b) => (a.requested_at < b.requested_at ? -1 : 1));
+    const total = candidates.length;
+    const items = candidates
+      .slice(offset, offset + limit)
+      .map((a) => this.approvalView(a));
+    return { items, meta: { total, limit, offset } };
+  }
+
+  /**
+   * Whether `caller` may supply the second signature of `approval` on behalf of
+   * `owner`. The single source of truth shared by discovery and decision, so the
+   * inbox can never offer a button the decision path would 404 on.
+   *
+   * Mirrors `_holds_agent_approval_in_shared_tenant`: there must exist ONE
+   * operational organization in which the caller holds `approve_agent_action`
+   * *and* the owner is an active member. Requiring the two facts of the same
+   * organization (not "caller approves somewhere" + "they share some org") is
+   * the point — otherwise an admin of org A could co-sign for an owner of org B
+   * merely because both also belong to a third org C with no approval authority.
+   */
+  private mayCoSign(
+    caller: string,
+    owner: string,
+    approval: FakeApproval,
+  ): boolean {
+    if (
+      approval.required_approvals !== 2 ||
+      approval.decided_by_user_id === null ||
+      approval.status !== "pending" ||
+      approval.second_approver_user_id !== null ||
+      caller === owner
+    ) {
+      return false;
+    }
+    const operationalOrgs = new Set(
+      this.organizations
+        .filter((org) => org.status === "active")
+        .map((org) => org.id),
+    );
+    const callerApproverOrgs = new Set(
+      this.memberships
+        .filter(
+          (m) =>
+            m.user_id === caller &&
+            m.status === "active" &&
+            operationalOrgs.has(m.organization_id) &&
+            this.capabilitiesOf(m.role).includes("approve_agent_action"),
+        )
+        .map((m) => m.organization_id),
+    );
+    if (callerApproverOrgs.size === 0) return false;
+    return this.memberships.some(
+      (m) =>
+        m.user_id === owner &&
+        m.status === "active" &&
+        callerApproverOrgs.has(m.organization_id),
+    );
+  }
+
   async openApprovalRequest(
     agentId: string,
     input: ApprovalRequestOpenInput,
@@ -1535,35 +1612,16 @@ export class FakeApiClient implements NotesApi {
     if (!agent) throw notFound();
     const caller = this.currentUserId();
     const isOwner = agent.owner_user_id === caller;
-    // A second signatory may act only on a half-signed two-person request. This
-    // mirrors `DecideApprovalRequest._may_second_sign`. Anything else is 404.
-    const maySecondSign =
-      approval.required_approvals === 2 &&
-      approval.decided_by_user_id !== null &&
-      approval.status === "pending" &&
-      approval.second_approver_user_id === null &&
-      caller !== agent.owner_user_id &&
-      this.sharesTenantWith(caller, agent.owner_user_id);
-    if (!isOwner && !maySecondSign) throw notFound();
+    // A second signatory may act only on a half-signed two-person request, under
+    // exactly the rule discovery uses — one predicate, so the inbox can never
+    // offer a button the decision path would refuse (and vice versa).
+    if (!isOwner && !this.mayCoSign(caller, agent.owner_user_id, approval)) {
+      throw notFound();
+    }
     if (approval.status !== "pending") {
       throw invalidInput("approval request is already decided");
     }
     return approval;
-  }
-
-  /** Whether two users are active members of at least one common organization. */
-  private sharesTenantWith(userA: string, userB: string): boolean {
-    const orgsA = new Set(
-      this.memberships
-        .filter((m) => m.user_id === userA && m.status === "active")
-        .map((m) => m.organization_id),
-    );
-    return this.memberships.some(
-      (m) =>
-        m.user_id === userB &&
-        m.status === "active" &&
-        orgsA.has(m.organization_id),
-    );
   }
 
   async listAuditEvents(organizationId: string, query: AuditQuery = {}): Promise<AuditEventList> {

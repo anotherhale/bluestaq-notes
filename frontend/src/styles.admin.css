@@ -409,6 +409,34 @@
   display: block;
 }
 
+/* The co-signature inbox sits above the owner-scoped agent pane; it is a
+   cross-owner surface, so it must be visually distinct from "Your agents". */
+.agents__inbox {
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 10px);
+  background: var(--surface);
+  padding: 16px;
+  margin-bottom: 20px;
+}
+
+.agents__inbox-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agents__inbox-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.agents__inbox-sub {
+  margin: 4px 0 12px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
 .agents__layout {
   display: grid;
   grid-template-columns: minmax(200px, 260px) 1fr;

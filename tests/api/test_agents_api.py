@@ -23,8 +23,10 @@ from __future__ import annotations
 import json
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
 
-from tests.conftest import ALICE, BOB, auth_headers
+from notes_service.infrastructure.db.uow import SqlAlchemyUnitOfWork
+from tests.conftest import ALICE, BOB, CAROL, auth_headers
 
 READ = "read_note"
 SEARCH = "search_notes"
@@ -1269,3 +1271,118 @@ class TestApprovalListingIsPaged:
         )
 
         assert response.status_code == 404, response.text
+
+
+class TestCoSignableApprovalsHttp:
+    """The co-signature inbox route must exist, be ordered, and stay bounded (NEX-130).
+
+    Two things can only be checked at the HTTP layer:
+
+    * **Route ordering.** ``/agents/approvals/co-signable`` is a literal path that
+      must be matched before ``/agents/approvals/{approval_id}``. If registration
+      order were wrong, Starlette would capture ``co-signable`` as an
+      ``approval_id`` and 422 on the UUID parse — a silent, easy-to-reintroduce
+      bug, so it is pinned here rather than trusted.
+    * **The real tenant authority.** A tenant approver reaching another owner's
+      half-signed request end-to-end, through the demo identity and the real
+      authorization stack, not a use-case harness.
+    """
+
+    @staticmethod
+    def _tenant_with(client: TestClient, *, approver_role: str) -> str:
+        """An organization CAROL creates (and thus owns) where BOB has ``approver_role``.
+
+        CAROL is the creator, so she is already the org owner — the agent owner and
+        the approver therefore share this tenant, which is the precondition for a
+        co-signature. Only BOB has to be added.
+        """
+        org = client.post(
+            "/api/v1/organizations",
+            headers=auth_headers(CAROL),
+            json={"name": "Acme", "slug": "acme-cosign"},
+        )
+        assert org.status_code == 201, org.text
+        org_id = org.json()["id"]
+
+        added = client.post(
+            f"/api/v1/organizations/{org_id}/members",
+            headers=auth_headers(CAROL),
+            json={"user_id": BOB, "role": approver_role},
+        )
+        assert added.status_code == 201, added.text
+        return org_id
+
+    @staticmethod
+    def _half_signed(
+        client: TestClient, session_factory: sessionmaker[Session], *, owner: str = CAROL
+    ) -> str:
+        """Open a request for ``owner``, make it two-person, and have ``owner`` sign once."""
+        agent = register_agent(client, owner, capabilities=[DELETE])
+        opened = client.post(
+            f"/api/v1/agents/{agent['id']}/approvals",
+            headers=auth_headers(owner),
+            json={"capability": DELETE, "resource_ref": "note:all"},
+        )
+        assert opened.status_code == 201, opened.text
+        approval_id = opened.json()["id"]
+
+        with SqlAlchemyUnitOfWork(session_factory) as uow:
+            stored = uow.approvals.get(opened.json()["id"])
+            assert stored is not None
+            stored.required_approvals = 2
+            uow.approvals.save(stored)
+            uow.commit()
+
+        signed = client.post(
+            f"/api/v1/agents/approvals/{approval_id}/decision",
+            headers=auth_headers(owner),
+            json={"approve": True, "reason": "first"},
+        )
+        assert signed.status_code == 200, signed.text
+        assert signed.json()["status"] == "pending"
+        return approval_id
+
+    def test_the_literal_path_is_not_captured_as_an_approval_id(self, client: TestClient) -> None:
+        """A wrong route order would 422 here, not 200."""
+        response = client.get("/api/v1/agents/approvals/co-signable", headers=auth_headers(BOB))
+        assert response.status_code == 200, response.text
+
+    def test_a_tenant_approver_sees_and_can_complete_a_half_signed_request(
+        self, client: TestClient, session_factory: sessionmaker[Session]
+    ) -> None:
+        self._tenant_with(client, approver_role="org_admin")
+        approval_id = self._half_signed(client, session_factory)
+
+        inbox = client.get("/api/v1/agents/approvals/co-signable", headers=auth_headers(BOB))
+        assert inbox.status_code == 200, inbox.text
+        body = inbox.json()
+        assert [item["id"] for item in body["items"]] == [approval_id]
+        assert body["meta"]["total"] == 1
+
+        completed = client.post(
+            f"/api/v1/agents/approvals/{approval_id}/decision",
+            headers=auth_headers(BOB),
+            json={"approve": True, "reason": "second"},
+        )
+        assert completed.status_code == 200, completed.text
+        assert completed.json()["status"] == "approved"
+
+    def test_a_caller_without_authority_gets_an_empty_page_not_403(
+        self, client: TestClient, session_factory: sessionmaker[Session]
+    ) -> None:
+        """Discovery must not reveal work to someone who cannot act on it."""
+        self._tenant_with(client, approver_role="org_member")
+        self._half_signed(client, session_factory)
+
+        response = client.get("/api/v1/agents/approvals/co-signable", headers=auth_headers(BOB))
+        assert response.status_code == 200, response.text
+        assert response.json()["items"] == []
+        assert response.json()["meta"]["total"] == 0
+
+    def test_the_window_cannot_be_disabled(self, client: TestClient) -> None:
+        zero = client.get("/api/v1/agents/approvals/co-signable?limit=0", headers=auth_headers(BOB))
+        huge = client.get(
+            "/api/v1/agents/approvals/co-signable?limit=201", headers=auth_headers(BOB)
+        )
+        assert zero.status_code == 422, zero.text
+        assert huge.status_code == 422, huge.text

@@ -49,6 +49,7 @@ from notes_service.application.use_cases.agents import (
     IssueAgentToken,
     ListAgents,
     ListApprovalRequests,
+    ListCoSignableApprovals,
     ListDelegations,
     ListToolInvocations,
     OpenApprovalRequest,
@@ -291,6 +292,7 @@ class Container:
     decide_approval_request: Callable[[], DecideApprovalRequest]
     revoke_approval_request: Callable[[], RevokeApprovalRequest]
     list_approval_requests: Callable[[], ListApprovalRequests]
+    list_co_signable_approvals: Callable[[], ListCoSignableApprovals]
     get_approval_request: Callable[[], GetApprovalRequest]
     # Reading the audit trail is the owning human's authority, matching approvals:
     # the trail names which tools an agent reached for, which is private to its
@@ -859,6 +861,7 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         decide_approval_request=make(DecideApprovalRequest),
         revoke_approval_request=make(RevokeApprovalRequest),
         list_approval_requests=make(ListApprovalRequests),
+        list_co_signable_approvals=make(ListCoSignableApprovals),
         get_approval_request=make(GetApprovalRequest),
         list_tool_invocations=make(ListToolInvocations),
         verify_tool_invocation_chain=make(VerifyToolInvocationChain),

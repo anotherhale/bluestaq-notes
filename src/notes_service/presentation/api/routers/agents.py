@@ -376,6 +376,42 @@ def verify_tool_invocation_chain(
 
 
 @router.get(
+    "/approvals/co-signable",
+    response_model=ApprovalRequestListResponse,
+    summary="Approvals awaiting the caller's second signature, across owners",
+    dependencies=[RateLimitDep],
+)
+def list_co_signable_approvals(
+    principal: PrincipalDep,
+    container: ContainerDep,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> ApprovalRequestListResponse:
+    """The co-signature inbox: half-signed two-person requests the caller may second-sign.
+
+    The decision route already lets a tenant approver supply the second signature
+    of a two-person request (NEX-071), but nothing let them *find* one — the only
+    listing was per-agent and owner-only, so the control was enforced yet
+    unreachable. This route closes that gap.
+
+    Declared **before** ``/approvals/{approval_id}`` on purpose: Starlette matches
+    routes in registration order, so a later literal path would be captured as an
+    ``approval_id`` and 422 on the UUID parse. The eligible-owner set comes from
+    the same helper the decision path uses, so every row listed here can actually
+    be co-signed.
+
+    A caller with no co-signing authority gets an empty page, not 403: discovery
+    must not reveal whether a tenant has pending work to someone who cannot act on
+    it, and the route never names an agent, so there is nothing to probe.
+    """
+    page = container.list_co_signable_approvals().run(principal, limit=limit, offset=offset)
+    items = [ApprovalRequestResponse.from_domain(request) for request in page.items]
+    return ApprovalRequestListResponse(
+        items=items, meta=PageMeta(total=page.total, limit=limit, offset=offset)
+    )
+
+
+@router.get(
     "/approvals/{approval_id}",
     response_model=ApprovalRequestResponse,
     summary="Read one approval request belonging to one of the caller's agents",
