@@ -68,9 +68,9 @@ interruption without duplicating side effects.
 
 | Milestone | Status | Depends on |
 | --- | --- | --- |
-| M4.1 Org, identity, team management UI | NOT STARTED | M1.6 |
-| M4.2 Access & integrations UI | NOT STARTED | M2.3 |
-| M4.3 Policy & audit UI | NOT STARTED | M3.2 |
+| M4.1 Org, identity, team management UI | **PARTIAL** — delivered: organization list/selection, member roster with role change, reporting line, and lifecycle actions (NEX-121…NEX-123), structure editing (unit create/move, team create, NEX-123 / PR #34), and per-team rosters with add (member + role) and remove (NEX-131 / PR #49). Not yet in the UI: member invitation, unit/team rename or delete, and in-place team-role change (the last has no backend endpoint). | M1.6 |
+| M4.2 Access & integrations UI | **PARTIAL** — the owner-facing agent-approvals console (NEX-129 / PR #46) and the cross-owner co-signature inbox (NEX-130 / PR #48) are delivered; other access and integration surfaces are not started. | M2.3 |
+| M4.3 Policy & audit UI | **PARTIAL** — the audit trail is delivered end-to-end: viewer tab with server-side filters/paging (NEX-126 / PR #40), CSV export backend (NEX-127 / PR #42) and the capability-gated Export button (NEX-128 / PR #44). Policy UI is not started. | M3.2 |
 
 ## Cross-cutting non-negotiables (apply to every phase)
 

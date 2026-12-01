@@ -1496,5 +1496,119 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "roster reads fan out one request per team in parallel; grows with team count on a rate-limited route"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "no team-role change control (the API exposes no such endpoint, so remove+re-add is the only path; parity is correct)"
+      }
+    ],
+    "notes": [],
+    "pr": 49,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "roster visible to any org member (view_organization)"
+      },
+      {
+        "satisfied": true,
+        "text": "add/remove gated by manage_teams"
+      },
+      {
+        "satisfied": true,
+        "text": "add requires active org member (422)"
+      },
+      {
+        "satisfied": true,
+        "text": "duplicate active membership refused (422)"
+      },
+      {
+        "satisfied": true,
+        "text": "re-add revives a soft-deleted membership"
+      },
+      {
+        "satisfied": true,
+        "text": "removed members excluded from roster"
+      },
+      {
+        "satisfied": true,
+        "text": "team from another org answers 404"
+      },
+      {
+        "satisfied": true,
+        "text": "team_member.added/removed audit events recorded"
+      },
+      {
+        "satisfied": true,
+        "text": "unread roster is not rendered as an empty team"
+      },
+      {
+        "satisfied": true,
+        "text": "wire types and paths mirror the backend schemas"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "5e456204f12b611ebf3a47b469ba3a76f2014f6d",
+    "validation": [
+      {
+        "command": "cd frontend && npx tsc -b --force",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "cd frontend && npx eslint .",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "cd frontend && npx vitest run (252 passed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "cd frontend && npx vite build",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/python -m pytest (2708 passed/4 skipped)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "gh pr checks 49 (CI 2/2 green at 5e45620)",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

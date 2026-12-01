@@ -451,3 +451,47 @@ run reading only the family names would otherwise treat it as a duplicate.
 `authorize` and then read data belonging to a different operation; the ordering test catches the
 realistic shape of that defect (a read before the gate), not every possible one. The use-case tests
 remain the behavioural evidence.
+
+## D-100 — An unread roster is "unknown", not "empty" (NEX-131, `5e45620`)
+
+**Context.** The structure tab loads every team's roster after the structure itself arrives, so a slow
+or failing roster read cannot hide the units and teams. The first cut kept a `Record<teamId,
+membership[]>` and defaulted a missing entry to `[]`. When the roster read failed, every team therefore
+rendered "No members on this team yet." while a banner named the whole organization view.
+
+**Decision.** Roster knowledge is three-valued: *loaded*, *known-empty*, or *unknown*. The console
+tracks a `rostersLoaded` flag and hands each row `TeamMembership[] | null`; a `null` roster renders
+"Roster unavailable." and hides the add form, because the candidate list cannot exclude existing
+members without the roster.
+
+**Alternatives rejected.** (a) Leave the empty-state text and rely on the banner — the banner describes
+the organization, not the row, and "no members" is a factual claim about people that can be wrong;
+this is exactly how an operator concludes a team was emptied. (b) Hide the team entirely — the
+structure is still useful and the user needs to see which team failed. (c) Keep the add form with a
+partial candidate list — it would offer existing members and turn a read failure into a guaranteed 422.
+
+**Why it generalises.** Every list-backed panel can fail its read; the defect is not specific to
+rosters. Render an unknown collection as unknown. The regression test makes the roster read throw and
+fails on the pre-fix code (observed), so the guard is load-bearing rather than decorative.
+
+## D-101 — The console offers only controls the server can grant (NEX-131, `5e45620`)
+
+**Context.** Team writes are gated on `manage_teams`, reads on `view_organization`. A team-role change
+has no endpoint at all.
+
+**Decision.** Every team control is derived from the server-computed capability
+(`caller_capabilities`), never from the caller's role name, and no control is offered for a capability
+the API does not expose. Reading a roster therefore shows up for a plain `org_member`, while the add
+form and Remove buttons do not; changing a team member's role is remove-then-re-add, which is what the
+API supports.
+
+**Alternatives rejected.** (a) Infer capability from the role client-side — the backend's matrix is
+the authority and a client-side copy drifts (NEX-128 already had to correct exactly such a copy).
+(b) Add a disabled role selector with a tooltip — it advertises a capability that does not exist and
+invites a call the server would 404. (c) Add the endpoint — that is a backend slice with its own
+authorization and audit requirements, out of scope for a UI gap-closing change and not something to
+smuggle in.
+
+**Ordering matters too.** The fake mirrors the server's check *order*: a team in another organization
+is 404 before the target's organization membership is examined (422). Inverting that order would teach
+the UI to render the wrong error for a foreign team and would hide a real server change if one landed.
