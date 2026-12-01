@@ -156,6 +156,10 @@ export function useWorkspace(api: NotesApi): Workspace {
    * against the stored bytes reports that normalisation as a user edit. The
    * editor therefore reports its canonical form back once per load and this
    * baseline follows it — see `adoptCanonicalContent`.
+   *
+   * Invariant: set in the same batch as every `setSelectedNote` that makes a
+   * note readable (`loadNote`, `saveNote`). It is not reset when the selection
+   * clears, because `isDirty` only reads it while a note is selected.
    */
   const [draftBaseline, setDraftBaseline] = useState<NoteDraft>({ title: "", content: "" });
 
@@ -396,7 +400,6 @@ export function useWorkspace(api: NotesApi): Workspace {
       setSelectedNote(null);
       setSelectedNoteId(null);
       setDraft({ title: "", content: "" });
-      setDraftBaseline({ title: "", content: "" });
       setPermissions([]);
       setConflict(null);
       setError(null);
@@ -457,7 +460,6 @@ export function useWorkspace(api: NotesApi): Workspace {
     setSelectedNote(null);
     setSelectedNoteId(null);
     setDraft({ title: "", content: "" });
-    setDraftBaseline({ title: "", content: "" });
     setPermissions([]);
     setConflict(null);
   }, []);

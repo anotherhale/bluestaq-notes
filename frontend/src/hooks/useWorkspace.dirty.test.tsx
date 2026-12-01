@@ -28,16 +28,16 @@ describe("useWorkspace — dirty state", () => {
       result.current.selectNote(note.id);
     });
     await waitFor(() => expect(result.current.selectedNote?.id).toBe(note.id));
-    return result;
+    return { result, api, note };
   }
 
   it("is clean as loaded, even before the editor canonicalises the HTML", async () => {
-    const result = await openNote();
+    const { result } = await openNote();
     expect(result.current.isDirty).toBe(false);
   });
 
   it("adopting the editor's canonical form keeps it clean", async () => {
-    const result = await openNote();
+    const { result } = await openNote();
 
     act(() => result.current.adoptCanonicalContent("<p>Owner: Alex Morgan · agreed</p>"));
 
@@ -48,7 +48,7 @@ describe("useWorkspace — dirty state", () => {
   });
 
   it("a different document is dirty, and restoring the loaded one is clean again", async () => {
-    const result = await openNote();
+    const { result } = await openNote();
     act(() => result.current.adoptCanonicalContent("<p>Owner: Alex Morgan · agreed</p>"));
     const loaded = result.current.draft.content;
 
@@ -59,13 +59,21 @@ describe("useWorkspace — dirty state", () => {
     expect(result.current.isDirty).toBe(false);
   });
 
-  it("clearing the selection resets the baseline", async () => {
-    const result = await openNote();
-    act(() => result.current.updateDraft({ content: "<p>edited</p>" }));
+  it("a reload replaces the baseline, so the reloaded document is clean", async () => {
+    const { result, api, note } = await openNote();
+    act(() => result.current.updateDraft({ content: "<p>my edit</p>" }));
     expect(result.current.isDirty).toBe(true);
 
+    // Someone else saved while this draft was open, so the reload is the way
+    // back to a clean state — and it is only clean if the baseline moved with
+    // the draft. Left behind, the old baseline reports the new document dirty.
+    api.mutateNoteExternally(note.id, "<p>v2 elsewhere</p>");
     act(() => result.current.clearSelection());
+    await act(async () => {
+      result.current.selectNote(note.id);
+    });
+
+    await waitFor(() => expect(result.current.draft.content).toBe("<p>v2 elsewhere</p>"));
     expect(result.current.isDirty).toBe(false);
-    expect(result.current.draft).toEqual({ title: "", content: "" });
   });
 });
