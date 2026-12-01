@@ -14528,6 +14528,7 @@ the ceiling cannot be observed from an owner, who may grant ownership.
 
 ### Paging against a deployment that lowered its page size (7/7)
 
+
 `/tmp/smoke_smallwindow.py` runs a **second** real backend on `:8012` with
 `MAX_PAGE_SIZE=5 DEFAULT_PAGE_SIZE=5`, because the 100-account window the console
 asks for is only the *default* deployment's maximum — both bounds are
@@ -14564,3 +14565,52 @@ mutated.
 - The invite form requires the user id, not a name search: `GET /users` has no
   server-side filter, and filtering client-side over a capped window would
   silently hide matches past the cap.
+
+### NEX-133 — integration (run `NEX-2026-12-01-133`, close-out)
+
+**Merged:** PR #53 → `ai-dev`, squash `77b489aca849876c66223c2dfe72e750e7fd78f1`.
+`main` untouched (still `48ef6fc`).
+
+**Reviewed SHA:** `faeb48743fef73a2d0a34070f12bbf86191ef97e` — the review was
+re-run after two post-implementation commits, so the verdict binds the head that
+was merged:
+
+| SHA | change | why |
+| --- | --- | --- |
+| `1950603` | paging rework (consumed-offset, adopted window, refusal retry) | the original walk stopped at one page and claimed completeness |
+| `0dedb89` | `AdminMembers` passes the stable `useCallback` | review finding: a fresh arrow re-issued the whole walk on every console re-render |
+| `faeb487` | `ADMIN_CONSOLE.md` corrected | review finding: the doc called 100 "the server's maximum" |
+
+**THEMIS verdict:** `APPROVE_WITH_NOTES`, 0 remediation cycles, recorded in
+`docs/NEXUS/reviews.json` (bound to `faeb487`; `nexus_review check` returns
+`APPROVED` with `ci: GREEN`). Two LOW notes, both accepted as-is:
+the form leaves the previously chosen role selected after a successful invite, and
+`isRefusedWindow` retries once on an unrelated 400 (a second failure propagates).
+
+**Validation at the reviewed SHA (all run, none inferred):**
+
+| Command | Result |
+| --- | --- |
+| `npm run typecheck` | 0 |
+| `npm run lint` | 0 |
+| `npx vitest run` | 0 — **306 passed / 20 files** |
+| `npm run build` | 0 |
+| `.venv/bin/ruff format --check` | 0 (411 files) |
+| `.venv/bin/ruff check` | 0 |
+| `.venv/bin/mypy` | 0 |
+| `.venv/bin/python -m pytest` | 0 — **2708 passed, 4 skipped** |
+| mutation harness (`/tmp/mutate_paging.py`) | **12 mutants, 12 killed** |
+| live smoke, default config (fresh seed) | **17/17** |
+| live smoke, `MAX_PAGE_SIZE=5` | **7/7** |
+| CI on `faeb487` (push + PR runs) | Frontend pass, Backend pass |
+
+The first smoke re-run on a *previously used* database reported 13/14 with
+"alice can appoint an org_admin" failing; that is the fixture, not the code — the
+seed had already made Alice a member. Re-run on a freshly seeded database it is
+17/17, and the run recorded above is the fresh one.
+
+**Recovery note (Issue #18 context):** this cycle began from a checkpoint whose
+"next step" was a THEMIS review of `1950603`. GitHub showed no review recorded for
+that SHA and the head had not moved, so the review was performed against the live
+head and immediately surfaced the re-render defect — a concrete instance of why
+the verdict is bound to a SHA rather than to a branch.
