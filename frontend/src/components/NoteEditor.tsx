@@ -22,6 +22,8 @@ interface NoteEditorProps {
   /** The title of the folder this note lives in, for the location label. */
   folderName: string | null;
   onDraftChange: (patch: Partial<NoteDraft>) => void;
+  /** Report the editor's canonical form of a loaded document (not an edit). */
+  onContentCanonicalised: (html: string) => void;
   onSave: () => Promise<boolean>;
   onDelete: () => Promise<boolean>;
   onReload: () => Promise<void>;
@@ -51,6 +53,7 @@ export function NoteEditor({
   conflict,
   folderName,
   onDraftChange,
+  onContentCanonicalised,
   onSave,
   onDelete,
   onReload,
@@ -165,6 +168,7 @@ export function NoteEditor({
         value={draft.content}
         readOnly={!canEdit}
         onChange={(html) => onDraftChange({ content: html })}
+        onCanonicalise={onContentCanonicalised}
       />
 
       <div className="editor__footer">
