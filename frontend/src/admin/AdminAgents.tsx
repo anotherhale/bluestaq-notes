@@ -57,6 +57,15 @@ export function AdminAgents({ api, userLabel }: AdminAgentsProps) {
   const [loadingApprovals, setLoadingApprovals] = useState(false);
   const [approvalsError, setApprovalsError] = useState<string | null>(null);
 
+  // -- co-signature inbox (cross-owner) ---------------------------------
+  // Independent of the owner-scoped agent list: a tenant approver may co-sign a
+  // request for an agent they do not own, so this must load even when the caller
+  // owns no agents at all.
+  const [coSignable, setCoSignable] = useState<ApprovalRequest[]>([]);
+  const [coSignableTotal, setCoSignableTotal] = useState(0);
+  const [loadingCoSignable, setLoadingCoSignable] = useState(true);
+  const [coSignableError, setCoSignableError] = useState<string | null>(null);
+
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -128,6 +137,24 @@ export function AdminAgents({ api, userLabel }: AdminAgentsProps) {
     if (selectedAgent) await loadApprovals(selectedAgent.id, statusFilter);
   }, [selectedAgent, statusFilter, loadApprovals]);
 
+  const loadCoSignable = useCallback(async () => {
+    setLoadingCoSignable(true);
+    setCoSignableError(null);
+    try {
+      const page = await api.listCoSignableApprovals();
+      setCoSignable(page.items);
+      setCoSignableTotal(page.meta.total);
+    } catch (error) {
+      setCoSignableError(describeCoSignableError(error));
+    } finally {
+      setLoadingCoSignable(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void loadCoSignable();
+  }, [loadCoSignable]);
+
   const handleOpen = useCallback(async () => {
     if (!selectedAgent) return;
     const resourceRef = openResourceRef.trim();
@@ -162,14 +189,14 @@ export function AdminAgents({ api, userLabel }: AdminAgentsProps) {
   }, [api, selectedAgent, openCapability, openResourceRef, refreshQueue]);
 
   const handleDecision = useCallback(
-    async (approval: ApprovalRequest, approve: boolean) => {
+    async (approval: ApprovalRequest, approve: boolean, refresh = refreshQueue) => {
       setBusyId(approval.id);
       setActionError(null);
       setActionNotice(null);
       try {
         const updated = await api.decideApprovalRequest(approval.id, { approve });
         setActionNotice(describeDecisionResult(updated, approve));
-        await refreshQueue();
+        await refresh();
       } catch (error) {
         setActionError(describeActionError(error, approve ? "approve" : "deny"));
       } finally {
@@ -197,31 +224,26 @@ export function AdminAgents({ api, userLabel }: AdminAgentsProps) {
     [api, refreshQueue],
   );
 
-  if (loadingAgents) {
-    return <p className="admin__loading">Loading your agents…</p>;
-  }
+  const handleCoSign = useCallback(
+    (approval: ApprovalRequest, approve: boolean) =>
+      handleDecision(approval, approve, loadCoSignable),
+    [handleDecision, loadCoSignable],
+  );
 
-  if (agentsError) {
-    return (
-      <Banner tone="error" onDismiss={() => void loadAgents()}>
-        {agentsError}
-      </Banner>
-    );
-  }
-
-  if (agents.length === 0) {
-    return (
-      <EmptyState title="No agents yet">
-        You have not registered any agents. An agent acts on your behalf within a
-        fixed capability ceiling; once one exists, its sensitive actions queue
-        here for your approval.
-      </EmptyState>
-    );
-  }
-
-  return (
-    <section className="agents">
-      <div className="agents__layout">
+  const ownedAgentsBody = loadingAgents ? (
+    <p className="admin__loading">Loading your agents…</p>
+  ) : agentsError ? (
+    <Banner tone="error" onDismiss={() => void loadAgents()}>
+      {agentsError}
+    </Banner>
+  ) : agents.length === 0 ? (
+    <EmptyState title="No agents yet">
+      You have not registered any agents. An agent acts on your behalf within a
+      fixed capability ceiling; once one exists, its sensitive actions queue here
+      for your approval.
+    </EmptyState>
+  ) : (
+    <div className="agents__layout">
         <aside className="agents__list" aria-label="Your agents">
           <h3 className="agents__list-title">Your agents</h3>
           <ul className="agents__items">
@@ -368,6 +390,123 @@ export function AdminAgents({ api, userLabel }: AdminAgentsProps) {
           ) : null}
         </div>
       </div>
+  );
+
+  return (
+    <section className="agents">
+      <CoSignatureInbox
+        approvals={coSignable}
+        total={coSignableTotal}
+        loading={loadingCoSignable}
+        error={coSignableError}
+        busyId={busyId}
+        userLabel={userLabel}
+        onReload={() => void loadCoSignable()}
+        onDecision={(approval, approve) => void handleCoSign(approval, approve)}
+      />
+      {ownedAgentsBody}
+    </section>
+  );
+}
+
+interface CoSignatureInboxProps {
+  approvals: ApprovalRequest[];
+  total: number;
+  loading: boolean;
+  error: string | null;
+  busyId: string | null;
+  userLabel: (userId: string) => string;
+  onReload: () => void;
+  onDecision: (approval: ApprovalRequest, approve: boolean) => void;
+}
+
+/**
+ * Half-signed two-person requests awaiting the caller's second signature,
+ * across every owner the caller may approve for (NEX-130).
+ *
+ * Rendered independently of the owner-scoped agent list on purpose: the whole
+ * point of a co-signature inbox is that the request belongs to *someone else's*
+ * agent. A caller who owns no agents can still be the required second approver,
+ * so this section must appear even when the "Your agents" pane is empty.
+ *
+ * The server returns an empty page (not an error) to a caller with no
+ * co-signing authority, so "nothing to sign" is the honest, non-leaking default.
+ */
+function CoSignatureInbox({
+  approvals,
+  total,
+  loading,
+  error,
+  busyId,
+  userLabel,
+  onReload,
+  onDecision,
+}: CoSignatureInboxProps) {
+  return (
+    <section className="agents__inbox" aria-label="Awaiting your co-signature">
+      <header className="agents__inbox-header">
+        <h2 className="agents__inbox-title">Awaiting your co-signature</h2>
+        <span className="agents__count" aria-live="polite">
+          {total} {total === 1 ? "request" : "requests"}
+        </span>
+      </header>
+      <p className="agents__inbox-sub">
+        Two-person approvals another owner has signed once, where you are the
+        required second, different approver.
+      </p>
+
+      {error ? (
+        // Dismiss re-queries rather than merely hiding the banner, so a failed
+        // read is never shown as an empty inbox.
+        <Banner tone="error" onDismiss={onReload}>
+          {error}
+        </Banner>
+      ) : loading ? (
+        <p className="admin__loading">Loading requests awaiting your signature…</p>
+      ) : approvals.length === 0 ? (
+        <EmptyState title="Nothing to co-sign">
+          No two-person approvals are waiting on your second signature right now.
+        </EmptyState>
+      ) : (
+        <table className="admin__table">
+          <thead>
+            <tr>
+              <th scope="col">Requested</th>
+              <th scope="col">Action</th>
+              <th scope="col">Resource</th>
+              <th scope="col">State</th>
+              <th scope="col">Controls</th>
+            </tr>
+          </thead>
+          <tbody>
+            {approvals.map((approval) => (
+              <tr key={approval.id} className="admin__row">
+                <td>
+                  <time dateTime={approval.requested_at}>
+                    {formatInstant(approval.requested_at)}
+                  </time>
+                </td>
+                <td>{AGENT_CAPABILITY_LABELS[approval.capability]}</td>
+                <td>
+                  <span className="admin__member-title">{approval.resource_ref}</span>
+                </td>
+                <td>
+                  <ApprovalState approval={approval} userLabel={userLabel} />
+                </td>
+                <td>
+                  <ApprovalControls
+                    approval={approval}
+                    busy={busyId === approval.id}
+                    onApprove={() => onDecision(approval, true)}
+                    onDeny={() => onDecision(approval, false)}
+                    onRevoke={() => undefined}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 }
@@ -553,6 +692,14 @@ function describeApprovalsError(error: unknown): string {
     return error.message;
   }
   return "Could not load this agent's approvals.";
+}
+
+function describeCoSignableError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "Select a demo identity to view your co-signature inbox.";
+    return error.message;
+  }
+  return "Could not load requests awaiting your co-signature.";
 }
 
 function describeActionError(error: unknown, verb: string): string {

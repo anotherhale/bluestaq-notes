@@ -504,20 +504,77 @@ class DecideApprovalRequest(UseCase):
         )
 
 
+def _approver_tenants(uow: UnitOfWork, *, user_id: UserId) -> set[OrganizationId]:
+    """Organizations in which ``user_id`` holds the co-signing capability.
+
+    An *active* membership carrying ``APPROVE_AGENT_ACTION``. Read-only roles are
+    excluded by the capability matrix itself rather than by a role check here, so
+    ``ORG_SECURITY_ADMIN`` and ``ORG_AUDITOR`` — whose separation from
+    administration is a deliberate invariant — are never approvers.
+    """
+    tenants: set[OrganizationId] = set()
+    for membership in uow.organization_memberships.list_for_user(user_id):
+        if not membership.grants_access:
+            continue
+        if OrgPermission.APPROVE_AGENT_ACTION in capabilities_for(membership.role):
+            tenants.add(membership.organization_id)
+    return tenants
+
+
+def _co_signable_owner_ids(uow: UnitOfWork, *, approver_user_id: UserId) -> set[UserId]:
+    """Owners whose agents ``approver_user_id`` may co-sign, from shared tenants.
+
+    The discovery half of the co-signature rule (NEX-130), used by
+    :class:`ListCoSignableApprovals`. It enumerates the *active* members of every
+    operational organization the caller may co-sign in, excluding the caller
+    (separation of duties). This is logically the same rule
+    :func:`_holds_agent_approval_in_shared_tenant` applies per owner on the
+    decision path — an owner is co-signable iff they are an active member of an
+    operational organization the approver holds ``APPROVE_AGENT_ACTION`` in — but
+    it is written as a roster scan because discovery needs the *set*, while the
+    decision path only ever asks about one owner and must not load a whole tenant
+    roster to answer. Both call :func:`_approver_tenants`, and a test asserts the
+    two agree for every candidate, so the inbox cannot list an owner the decision
+    path would then refuse (the NEX-129 display/submit divergence, one layer
+    down).
+    """
+    approver_tenants = _approver_tenants(uow, user_id=approver_user_id)
+    if not approver_tenants:
+        return set()
+
+    owners: set[UserId] = set()
+    for organization_id in approver_tenants:
+        organization = uow.organizations.get(organization_id)
+        if organization is None or not organization.is_operational:
+            continue
+        for membership in uow.organization_memberships.list_for_organization(organization_id):
+            if not membership.grants_access:
+                continue
+            owner = UserId.parse(membership.user_id)
+            if owner == approver_user_id:
+                continue
+            owners.add(owner)
+    return owners
+
+
 def _holds_agent_approval_in_shared_tenant(
     uow: UnitOfWork, *, user_id: UserId, owner_user_id: UserId
 ) -> bool:
     """Whether ``user_id`` may co-sign agent actions in a tenant the owner shares.
 
     Requires an *active* membership carrying ``APPROVE_AGENT_ACTION`` in an
-    organization where the agent's owner is also an active member. The shared
-    tenant is what keeps the authority bounded: an org admin cannot co-sign for
-    an agent whose owner is outside their tenant, because the two never share an
-    organization to be responsible within.
+    operational organization where the agent's owner is also an active member.
+    The shared tenant is what keeps the authority bounded: an org admin cannot
+    co-sign for an agent whose owner is outside their tenant, because the two
+    never share an organization to be jointly responsible within.
 
-    Read-only roles are excluded by the capability matrix itself rather than by
-    a role check here, so ``ORG_SECURITY_ADMIN`` and ``ORG_AUDITOR`` — whose
+    Read-only roles are excluded by the capability matrix itself rather than by a
+    role check here, so ``ORG_SECURITY_ADMIN`` and ``ORG_AUDITOR`` — whose
     separation from administration is a deliberate invariant — cannot approve.
+
+    Kept as a per-owner check rather than ``owner in _co_signable_owner_ids(...)``
+    so the human decision path never loads a whole tenant roster; the two are
+    asserted equivalent by test.
     """
     approver = user_id
     owner = owner_user_id
@@ -527,13 +584,7 @@ def _holds_agent_approval_in_shared_tenant(
         # for a caller who is only the owner.
         return False
 
-    # Organizations where the approver holds the co-signing capability.
-    approver_tenants: set[OrganizationId] = set()
-    for membership in uow.organization_memberships.list_for_user(approver):
-        if not membership.grants_access:
-            continue
-        if OrgPermission.APPROVE_AGENT_ACTION in capabilities_for(membership.role):
-            approver_tenants.add(membership.organization_id)
+    approver_tenants = _approver_tenants(uow, user_id=approver)
     if not approver_tenants:
         return False
 
@@ -692,6 +743,49 @@ class ListApprovalRequests(UseCase):
                 agent.id, status=wanted, limit=limit, offset=offset
             )
             total = uow.approvals.count_for_agent(agent.id, status=wanted)
+            return ApprovalRequestPage(items=items, total=total)
+
+
+class ListCoSignableApprovals(UseCase):
+    """Half-signed two-person requests the caller may co-sign, across owners.
+
+    The discovery path for the second signature (NEX-130). Until now the only
+    approval listing was per-agent and owner-only, so a tenant approver who had
+    to supply the *second* signature could not find the request without being
+    handed its id out of band — the co-signature control was enforced but not
+    reachable. This returns the requests awaiting the caller's signature across
+    every owner they share a tenant with.
+
+    Authorization is the same rule the decision path applies, not a parallel one:
+    :func:`_co_signable_owner_ids` computes the eligible owner set (active members
+    of an operational organization the caller holds ``APPROVE_AGENT_ACTION`` in,
+    excluding the caller), and the store filters to half-signed two-person
+    requests owned by them. A test asserts the two agree, so a listed row can
+    always be co-signed — no dead button.
+
+    A caller with no co-signing authority gets an **empty** page, not 403. That
+    is deliberate: discovery must not disclose whether any tenant has pending
+    co-signature work to someone who could not act on it, and an empty inbox is
+    the honest answer for "you have nothing to sign". The per-agent routes keep
+    their 404-not-403 rule; this route never names an agent, so there is nothing
+    to leak.
+    """
+
+    def run(
+        self,
+        principal: Principal,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ApprovalRequestPage:
+        with self._uow_factory() as uow:
+            owner_ids = _co_signable_owner_ids(uow, approver_user_id=principal.user_id)
+            if not owner_ids:
+                return ApprovalRequestPage(items=[], total=0)
+            items = uow.approvals.list_awaiting_second_signature(
+                owner_user_ids=owner_ids, limit=limit, offset=offset
+            )
+            total = uow.approvals.count_awaiting_second_signature(owner_user_ids=owner_ids)
             return ApprovalRequestPage(items=items, total=total)
 
 

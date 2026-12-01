@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any, cast
 
@@ -628,6 +629,60 @@ class SqlAlchemyApprovalRequestRepository:
         )
         if status is not None:
             statement = statement.where(ApprovalRequestRow.status == status.value)
+        return int(self._session.execute(statement).scalar_one())
+
+    def list_awaiting_second_signature(
+        self,
+        *,
+        owner_user_ids: Collection[UserId],
+        limit: int,
+        offset: int = 0,
+    ) -> list[ApprovalRequest]:
+        """Half-signed two-person requests owned by any of ``owner_user_ids``.
+
+        Joins ``agent_approval_requests`` to ``agents`` so the owner filter is
+        pushed into SQL: the co-signature inbox (NEX-130) is a cross-agent read,
+        and the eligible owner set is the caller's, computed by the use case. The
+        predicate matches ``DecideApprovalRequest._may_second_sign`` exactly, so
+        the inbox can never list a request the decision path would then refuse.
+        """
+        ids = [_as_uuid(uid) for uid in owner_user_ids]
+        if not ids:
+            return []
+        statement = (
+            select(ApprovalRequestRow)
+            .join(AgentRow, AgentRow.id == ApprovalRequestRow.agent_id)
+            .where(
+                AgentRow.owner_user_id.in_(ids),
+                ApprovalRequestRow.status == ApprovalStatus.PENDING.value,
+                ApprovalRequestRow.required_approvals == 2,
+                ApprovalRequestRow.decided_by_user_id.is_not(None),
+                ApprovalRequestRow.second_approver_user_id.is_(None),
+            )
+            .order_by(ApprovalRequestRow.requested_at, ApprovalRequestRow.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        rows = self._session.execute(statement).scalars().all()
+        return [_approval_to_domain(row) for row in rows]
+
+    def count_awaiting_second_signature(self, *, owner_user_ids: Collection[UserId]) -> int:
+        """Count the co-signature set with a ``COUNT``, under the listing's predicate."""
+        ids = [_as_uuid(uid) for uid in owner_user_ids]
+        if not ids:
+            return 0
+        statement = (
+            select(func.count())
+            .select_from(ApprovalRequestRow)
+            .join(AgentRow, AgentRow.id == ApprovalRequestRow.agent_id)
+            .where(
+                AgentRow.owner_user_id.in_(ids),
+                ApprovalRequestRow.status == ApprovalStatus.PENDING.value,
+                ApprovalRequestRow.required_approvals == 2,
+                ApprovalRequestRow.decided_by_user_id.is_not(None),
+                ApprovalRequestRow.second_approver_user_id.is_(None),
+            )
+        )
         return int(self._session.execute(statement).scalar_one())
 
     def save(self, request: ApprovalRequest) -> None:

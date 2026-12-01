@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { FAKE_ALICE, FAKE_BOB, FakeApiClient } from "../test/fakeApiClient";
+import { FAKE_ALICE, FAKE_BOB, FAKE_CAROL, FakeApiClient } from "../test/fakeApiClient";
 import { AdminAgents } from "./AdminAgents";
 
 function labels() {
@@ -252,6 +252,125 @@ describe("AdminAgents", () => {
 
     setup(client);
 
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    // Both the co-signature inbox and the owned-agents pane fail to load, so two
+    // banners appear; the owned-agents one is what this test is about.
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts.some((alert) => /Could not reach the backend/.test(alert.textContent ?? ""))).toBe(
+      true,
+    );
+  });
+
+  it("shows another owner's half-signed request in the co-signature inbox", async () => {
+    // Alice owns the agent; Bob is an admin in the same tenant and so may co-sign.
+    const client = new FakeApiClient();
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_member" },
+        { userId: FAKE_BOB, role: "org_admin" },
+      ],
+    });
+    const agent = client.seedAgent(FAKE_ALICE, { capabilities: ["delete_note"] });
+    client.seedApproval(agent, {
+      capability: "delete_note",
+      resourceRef: "note:co-sign-me",
+      requiredApprovals: 2,
+      firstApprover: FAKE_ALICE,
+    });
+
+    client.selectIdentity(FAKE_BOB);
+    setup(client);
+
+    const inbox = await screen.findByRole("region", {
+      name: /awaiting your co-signature/i,
+    });
+    // Bob owns no agents, yet the inbox still shows Alice's request: discovery
+    // is independent of the owner-scoped "Your agents" pane.
+    expect(await within(inbox).findByText("note:co-sign-me")).toBeInTheDocument();
+    expect(within(inbox).getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  });
+
+  it("lets the co-signer complete the request from the inbox", async () => {
+    const client = new FakeApiClient();
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_member" },
+        { userId: FAKE_BOB, role: "org_admin" },
+      ],
+    });
+    const agent = client.seedAgent(FAKE_ALICE, { capabilities: ["delete_note"] });
+    const approval = client.seedApproval(agent, {
+      capability: "delete_note",
+      resourceRef: "note:complete-me",
+      requiredApprovals: 2,
+      firstApprover: FAKE_ALICE,
+    });
+
+    client.selectIdentity(FAKE_BOB);
+    const user = userEvent.setup();
+    setup(client);
+
+    const inbox = await screen.findByRole("region", {
+      name: /awaiting your co-signature/i,
+    });
+    await user.click(await within(inbox).findByRole("button", { name: "Approve" }));
+
+    // The request is approved and drops out of the inbox.
+    await waitFor(() =>
+      expect(within(inbox).queryByText("note:complete-me")).not.toBeInTheDocument(),
+    );
+    await expect(client.listCoSignableApprovals()).resolves.toMatchObject({
+      items: [],
+    });
+    // Sanity: the approval really is approved, not merely hidden.
+    client.selectIdentity(FAKE_ALICE);
+    const decided = await client.listApprovalRequests(agent.id, "approved");
+    expect(decided.items.map((item) => item.id)).toContain(approval.id);
+  });
+
+  it("shows an empty inbox, not an error, when nothing awaits the caller", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    client.seedAgent(FAKE_ALICE, { capabilities: ["delete_note"] });
+
+    setup(client);
+
+    const inbox = await screen.findByRole("region", {
+      name: /awaiting your co-signature/i,
+    });
+    expect(await within(inbox).findByText("Nothing to co-sign")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps discovery and decision in lockstep: every listed row is co-signable", async () => {
+    // The inbox must never offer a button the decision path would 404 on. Alice
+    // owns a half-signed request; Bob (admin) may co-sign; Carol (auditor, no
+    // `approve_agent_action`) must neither see it nor be able to decide it.
+    const client = new FakeApiClient();
+    client.seedOrganization({
+      members: [
+        { userId: FAKE_ALICE, role: "org_member" },
+        { userId: FAKE_BOB, role: "org_admin" },
+        { userId: FAKE_CAROL, role: "org_auditor" },
+      ],
+    });
+    const agent = client.seedAgent(FAKE_ALICE, { capabilities: ["delete_note"] });
+    const approval = client.seedApproval(agent, {
+      capability: "delete_note",
+      resourceRef: "note:lockstep",
+      requiredApprovals: 2,
+      firstApprover: FAKE_ALICE,
+    });
+
+    client.selectIdentity(FAKE_BOB);
+    const bobInbox = await client.listCoSignableApprovals();
+    expect(bobInbox.items.map((item) => item.id)).toEqual([approval.id]);
+
+    // Carol cannot even discover it...
+    client.selectIdentity(FAKE_CAROL);
+    expect((await client.listCoSignableApprovals()).items).toEqual([]);
+    // ...and the decision path refuses it too, so the two agree.
+    await expect(
+      client.decideApprovalRequest(approval.id, { approve: true }),
+    ).rejects.toMatchObject({ status: 404 });
   });
 });

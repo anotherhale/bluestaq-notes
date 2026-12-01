@@ -7,6 +7,7 @@ boundaries, exactly as for every other repository port.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
@@ -243,6 +244,47 @@ class ApprovalRequestRepository(Protocol):
         ``status`` must match the filter the page used, or the total bounds a
         different set than the page and ``offset + len(page) < total`` decides
         "there is another page" from two inconsistent numbers.
+        """
+        ...
+
+    def list_awaiting_second_signature(
+        self,
+        *,
+        owner_user_ids: Collection[UserId],
+        limit: int,
+        offset: int = 0,
+    ) -> list[ApprovalRequest]:
+        """Half-signed two-person requests owned by any of ``owner_user_ids``.
+
+        The co-signature inbox (NEX-130) needs to *discover* the requests a tenant
+        approver may second-sign. Until now the only listing was per-agent and
+        owner-only, so an approver who had to supply the second signature could
+        not find the request without being handed its id out of band.
+
+        The predicate is exactly the shape
+        :meth:`DecideApprovalRequest._may_second_sign` admits a non-owner for —
+        ``status == pending``, ``required_approvals == 2``, a first signature
+        recorded (``decided_by_user_id`` set), and no second signature yet
+        (``second_approver_user_id`` null) — restricted to agents whose owner is
+        in ``owner_user_ids``. The caller computes that owner set from the
+        caller's own tenants, so the store is never asked for a request the
+        caller could not act on; the two rules must stay in lockstep or the inbox
+        would show a row the decision path then refuses (the NEX-129 failure
+        mode, one layer down).
+
+        ``limit`` is required: the set grows with the tenant and the caller faces
+        a client, so an unbounded read here would be the NEX-086 mistake. Ordered
+        ``(requested_at, id)`` so an ``OFFSET`` window is stable across ties.
+        """
+        ...
+
+    def count_awaiting_second_signature(self, *, owner_user_ids: Collection[UserId]) -> int:
+        """The exact size of the co-signature set, under the listing's predicate.
+
+        Separate from the listing so ``meta.total`` states the size of the set,
+        not of the page — the same distinction :meth:`count_for_agent` keeps. An
+        approver must be able to tell "1 request needs your signature" from "the
+        first 1 of many".
         """
         ...
 

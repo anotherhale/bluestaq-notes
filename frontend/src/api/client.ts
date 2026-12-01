@@ -142,6 +142,16 @@ export interface NotesApi {
    * (pending by default). `meta.total` counts the whole status set, not the page.
    */
   listApprovalRequests(agentId: string, status?: ApprovalStatus): Promise<ApprovalRequestList>;
+  /**
+   * Half-signed two-person requests awaiting the caller's *second* signature,
+   * across every owner the caller shares a co-signing tenant with.
+   *
+   * This is the co-signature inbox: the server has always let a tenant approver
+   * supply the second signature, but nothing let them find the request. A caller
+   * with no co-signing authority gets an empty page (not an error), so the UI can
+   * render "nothing to sign" without special-casing authorization.
+   */
+  listCoSignableApprovals(limit?: number, offset?: number): Promise<ApprovalRequestList>;
   /** Open a human approval request for one sensitive action the agent will take. */
   openApprovalRequest(
     agentId: string,
@@ -558,6 +568,19 @@ export class HttpNotesApi implements NotesApi {
     return this.request<ApprovalRequestList>(
       "GET",
       `/api/v1/agents/${encodeURIComponent(agentId)}/approvals?${search.toString()}`,
+    );
+  }
+
+  listCoSignableApprovals(
+    limit = 50,
+    offset = 0,
+  ): Promise<ApprovalRequestList> {
+    // The route is a literal path registered before `/approvals/{id}`; the query
+    // only carries the window. `meta.total` is the size of the whole set.
+    const search = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    return this.request<ApprovalRequestList>(
+      "GET",
+      `/api/v1/agents/approvals/co-signable?${search.toString()}`,
     );
   }
 
