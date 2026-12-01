@@ -73,6 +73,17 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
             allow_credentials=True,
             allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "X-Demo-User-ID", "X-Request-ID"],
+            # Expose the export's metadata headers to a cross-origin browser. CORS
+            # hides every response header a script may read unless the server names
+            # it here, so without this the audit CSV's row count and truncation
+            # flag are silently invisible to the frontend: a truncated export
+            # reads as complete. Getting a file at all does not need this, but
+            # telling the user *how much* of the trail the file holds does.
+            expose_headers=[
+                "Content-Disposition",
+                "X-Audit-Export-Rows",
+                "X-Audit-Export-Truncated",
+            ],
             max_age=600,
         )
 

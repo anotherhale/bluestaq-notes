@@ -285,6 +285,22 @@ class TestCors:
         response = client.get("/health", headers={"Origin": "http://evil.example.com"})
         assert "access-control-allow-origin" not in response.headers
 
+    def test_export_metadata_headers_are_exposed_to_a_cross_origin_caller(
+        self, client: TestClient
+    ) -> None:
+        # A CORS-enabled browser hides every response header from JS unless the
+        # server lists it in Access-Control-Expose-Headers. The audit CSV export
+        # carries its row count and truncation flag in custom headers, so without
+        # this the frontend cannot distinguish a complete file from a truncated
+        # one — it would report a sliced trail as the whole trail. The exposure is
+        # middleware-global, so any cross-origin response announces it; asserting
+        # here keeps the check independent of minting an export in this fixture.
+        response = client.get("/health", headers={"Origin": "http://localhost:3000"})
+        exposed = response.headers.get("access-control-expose-headers", "").lower()
+        assert "content-disposition" in exposed
+        assert "x-audit-export-rows" in exposed
+        assert "x-audit-export-truncated" in exposed
+
 
 class TestRateLimiting:
     def test_rate_limit_returns_429(self, app: object, client: TestClient) -> None:

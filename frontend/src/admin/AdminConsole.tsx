@@ -145,6 +145,12 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
   const canViewAudit = selected
     ? hasCapability(selected.caller_capabilities, "view_audit")
     : false;
+  // Export is a distinct capability the server does NOT imply from view_audit:
+  // an auditor may read the trail but not walk off with a bulk extract. Gate the
+  // button on the caller's own export_audit, not on canViewAudit.
+  const canExportAudit = selected
+    ? hasCapability(selected.caller_capabilities, "export_audit")
+    : false;
 
   const onRoleChange = useCallback(
     async (membership: Membership, role: OrganizationRole) => {
@@ -379,6 +385,7 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   api={api}
                   organizationId={selected.id}
                   userLabel={userLabel}
+                  canExport={canExportAudit}
                 />
               )}
             </>

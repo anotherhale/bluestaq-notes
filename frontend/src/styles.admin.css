@@ -335,6 +335,12 @@
 
 /* -- audit trail ------------------------------------------------------- */
 
+.audit__toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
 .audit__filters {
   display: flex;
   flex-wrap: wrap;

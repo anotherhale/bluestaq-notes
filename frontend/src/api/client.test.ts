@@ -265,4 +265,113 @@ describe("HttpNotesApi", () => {
       "http://backend.test/api/v1/organizations/org%2Fwith%20space/audit-events",
     );
   });
+
+  describe("exportAuditEvents", () => {
+    /** A CSV response with the export's row-count/truncation headers. */
+    function csvResponse(
+      body: string,
+      headers: Record<string, string> = {},
+    ): Response {
+      return new Response(body, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv",
+          "Content-Disposition": 'attachment; filename="audit-events-org-1.csv"',
+          "X-Audit-Export-Rows": "2",
+          "X-Audit-Export-Truncated": "false",
+          ...headers,
+        },
+      });
+    }
+
+    it("hits the export path and returns the CSV blob's size and filename", async () => {
+      fetchMock.mockResolvedValue(
+        csvResponse("occurred_at,action\r\n2026-11-14T09:00:00Z,member.invited\r\n"),
+      );
+      const api = new HttpNotesApi("http://backend.test");
+      api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+      const file = await api.exportAuditEvents("org-1");
+
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(init.method).toBe("GET");
+      expect((url as string).split("?")[0]).toBe(
+        "http://backend.test/api/v1/organizations/org-1/audit-events/export",
+      );
+      expect(file.rowCount).toBe(2);
+      expect(file.truncated).toBe(false);
+      expect(file.filename).toBe("audit-events-org-1.csv");
+      expect(file.blob.size).toBeGreaterThan(0);
+    });
+
+    it("forwards filter dimensions but never paging", async () => {
+      fetchMock.mockResolvedValue(csvResponse(""));
+      const api = new HttpNotesApi("http://backend.test");
+      api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+      await api.exportAuditEvents("org-1", {
+        action: "member.role_changed",
+        actor_user_id: "u1",
+        limit: 50,
+        offset: 100,
+      });
+
+      const url = new URL(fetchMock.mock.calls[0]?.[0] as string);
+      expect(url.searchParams.get("action")).toBe("member.role_changed");
+      expect(url.searchParams.get("actor_user_id")).toBe("u1");
+      // An export is the whole (capped) result, not a page: paging is dropped.
+      expect(url.searchParams.has("limit")).toBe(false);
+      expect(url.searchParams.has("offset")).toBe(false);
+    });
+
+    it("reports truncation from the X-Audit-Export-Truncated header", async () => {
+      fetchMock.mockResolvedValue(
+        csvResponse("x", { "X-Audit-Export-Truncated": "true", "X-Audit-Export-Rows": "10000" }),
+      );
+      const api = new HttpNotesApi("http://backend.test");
+      api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+      const file = await api.exportAuditEvents("org-1");
+
+      expect(file.truncated).toBe(true);
+      expect(file.rowCount).toBe(10000);
+    });
+
+    it("treats an absent row header as zero rather than guessing", async () => {
+      const headers = new Headers({ "Content-Type": "text/csv" });
+      fetchMock.mockResolvedValue(new Response("x", { status: 200, headers }));
+      const api = new HttpNotesApi("http://backend.test");
+      api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+      const file = await api.exportAuditEvents("org-1");
+
+      expect(file.rowCount).toBe(0);
+      expect(file.filename).toBeNull();
+    });
+
+    it("surfaces a 403 as an ApiError (viewer without export_audit)", async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(403, { error: { code: "forbidden", message: "you may not export" } }),
+      );
+      const api = new HttpNotesApi("http://backend.test");
+      api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+      await expect(api.exportAuditEvents("org-1")).rejects.toMatchObject({
+        status: 403,
+        code: "forbidden",
+      });
+    });
+
+    it("url-encodes the organization id in the export path", async () => {
+      fetchMock.mockResolvedValue(csvResponse(""));
+      const api = new HttpNotesApi("http://backend.test");
+      api.selectIdentity("11111111-1111-1111-1111-111111111111");
+
+      await api.exportAuditEvents("org/with space");
+
+      expect((fetchMock.mock.calls[0]?.[0] as string).split("?")[0]).toBe(
+        "http://backend.test/api/v1/organizations/org%2Fwith%20space/audit-events/export",
+      );
+    });
+  });
 });
