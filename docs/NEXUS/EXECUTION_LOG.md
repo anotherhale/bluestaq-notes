@@ -14196,3 +14196,59 @@ a text node (no XSS vector); owner-scoping and 404-not-403 hold.
 
 PR #46 to `ai-dev`, squash `81b5340580e8af1761dd775bb893a4202c3ec351`. THEMIS
 `APPROVE_WITH_NOTES` (1 remediation cycle) at `b193fd7`.
+
+## NEX-130 (run `NEX-2026-12-01-130`) — co-signature inbox for cross-owner two-person approvals
+
+The two-person approval control was enforced but unreachable: the only approval
+listing was per-agent and owner-only, so a tenant approver who had to supply the
+*second* signature could not find the request without being handed its id out of
+band. This closes that gap end-to-end.
+
+### Delivered
+
+- **Backend** — `ApprovalRequestRepository.list_awaiting_second_signature` /
+  `count_awaiting_second_signature`: the predicate matches
+  `DecideApprovalRequest._may_second_sign` exactly (`pending`, `required_approvals == 2`,
+  first signature recorded, no second signature), with the owner set pushed into SQL
+  via a join to `agents`. `ListCoSignableApprovals` computes the eligible owner set with
+  `_co_signable_owner_ids` (active members of an operational org where the caller holds
+  `APPROVE_AGENT_ACTION`, excluding the caller) — the same rule the decision path
+  applies, factored so both call `_approver_tenants`. Route
+  `GET /api/v1/agents/approvals/co-signable`, declared before `/approvals/{id}` so the
+  literal path is not parsed as a UUID; a caller with no authority gets an **empty page,
+  not 403**.
+- **Frontend** — `NotesApi.listCoSignableApprovals`; `CoSignatureInbox` rendered
+  independently of the owner-scoped agent pane (a caller who owns no agents can still be
+  the required second approver); fake client unified discovery and decision on one
+  `mayCoSign` predicate.
+
+### THEMIS review
+
+`APPROVE_WITH_NOTES` at `d91776c`, **0 remediation cycles** (the two defects below were
+found by self-review and fixed before the reviewed SHA). Lockstep between discovery and
+decision is asserted by test on both layers: every listed row can actually be co-signed,
+and a request the decision path refuses is never listed.
+
+### Two MEDIUM defects found by self-review, fixed in-PR
+
+- **Fake client allowed a cross-org co-sign the server refuses.** `mayCoSign` tested
+  "caller holds `approve_agent_action` somewhere" AND "caller and owner share some org"
+  as independent facts; the server requires one operational org giving both. Rewrote it
+  to mirror `_holds_agent_approval_in_shared_tenant` (same-org coupling + operational
+  check); reverting it fails the cross-org and suspended-org tests.
+- **Pure co-signer got no feedback.** Action banners rendered only inside the
+  owner-scoped pane, so a caller with no agents saw the click do nothing. Lifted both
+  banners to section level; reverting the placement fails the co-signer completion test.
+
+### Validation
+
+- Backend: `ruff format`/`ruff check` clean, `mypy` strict 173 files clean, `pytest`
+  **2708 passed / 4 skipped** (2712 total), 0 failed.
+- Frontend: `typecheck` (`tsc -b --force`) clean, `lint` clean, `test` **234 passed**,
+  `build` OK.
+- CI 2/2 green on head `d91776c` (Backend + Frontend, push and pull_request events).
+
+### Merge
+
+PR #48 to `ai-dev`, squash `7e4312f571c63f99127c81feb81c3de626db77a2`. Verified with
+`gh pr view 48` (MERGED) and `git ls-remote origin refs/heads/ai-dev` == `7e4312f`.

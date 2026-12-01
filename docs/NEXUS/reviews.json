@@ -1308,56 +1308,22 @@
     "verdict": "APPROVE_WITH_NOTES"
   },
   {
-    "pr": 46,
-    "reviewer": "themis",
-    "sha": "b193fd78cf49f0bc47d6a9ab413f82ac5a067a28",
-    "verdict": "APPROVE_WITH_NOTES",
-    "requirements": [
-      {
-        "text": "owner-scoped agent listing (non-owner 404, never 403)",
-        "satisfied": true
-      },
-      {
-        "text": "open an approval for a sensitive capability the agent holds",
-        "satisfied": true
-      },
-      {
-        "text": "list approvals by status, pending by default, exact meta.total",
-        "satisfied": true
-      },
-      {
-        "text": "approve / deny a pending request",
-        "satisfied": true
-      },
-      {
-        "text": "revoke only an approved, unspent request",
-        "satisfied": true
-      },
-      {
-        "text": "surface a half-signed two-person request as awaiting a second approver",
-        "satisfied": true
-      },
-      {
-        "text": "a different human supplies the second signature; same human refused",
-        "satisfied": true
-      }
-    ],
     "findings": [
       {
-        "severity": "HIGH",
-        "title": "open-request form displayed options[0] but submitted the raw state (delete_note default); an agent holding only share_note showed 'Share a note' yet submitted delete_note, which the server refuses with a 422 the reviewer cannot reconcile",
-        "location": "frontend/src/admin/AdminAgents.tsx handleOpen / OpenRequestForm",
         "evidence": "Pre-fix submit path sent openCapability while the select rendered options.includes(capability) ? capability : options[0]. Regression test 'opens a request for the capability the form actually shows' fails on the pre-fix path (verified by reverting) and passes after.",
         "impact": "A reviewer opening a valid approval saw a server error unrelated to what the form showed; the sensitive action could not be requested for any agent that did not hold the default capability.",
-        "recommendation": "Single pure resolver shared by display and submit."
+        "location": "frontend/src/admin/AdminAgents.tsx handleOpen / OpenRequestForm",
+        "recommendation": "Single pure resolver shared by display and submit.",
+        "severity": "HIGH",
+        "title": "open-request form displayed options[0] but submitted the raw state (delete_note default); an agent holding only share_note showed 'Share a note' yet submitted delete_note, which the server refuses with a 422 the reviewer cannot reconcile"
       },
       {
-        "severity": "LOW",
-        "title": "unreachable `?? capability` fallback in the form value expression",
-        "location": "frontend/src/admin/AdminAgents.tsx OpenRequestForm",
         "evidence": "The empty-options early return guarantees resolveOpenCapability returns a held capability.",
         "impact": "None at runtime; risked silently showing a non-held capability if the guard changed.",
-        "recommendation": "Drop the redundant tail."
+        "location": "frontend/src/admin/AdminAgents.tsx OpenRequestForm",
+        "recommendation": "Drop the redundant tail.",
+        "severity": "LOW",
+        "title": "unreachable `?? capability` fallback in the form value expression"
       }
     ],
     "notes": [
@@ -1366,6 +1332,39 @@
       "No XSS vector: resource_ref and all server strings render as React text nodes; no dangerouslySetInnerHTML.",
       "Scope (documented): owner's console, not an approver's inbox. A tenant approver who must supply the second signature has no discovery endpoint today; the co-signature action works with the id but is not reachable from this view. Tracked as NEX-130."
     ],
+    "pr": 46,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "owner-scoped agent listing (non-owner 404, never 403)"
+      },
+      {
+        "satisfied": true,
+        "text": "open an approval for a sensitive capability the agent holds"
+      },
+      {
+        "satisfied": true,
+        "text": "list approvals by status, pending by default, exact meta.total"
+      },
+      {
+        "satisfied": true,
+        "text": "approve / deny a pending request"
+      },
+      {
+        "satisfied": true,
+        "text": "revoke only an approved, unspent request"
+      },
+      {
+        "satisfied": true,
+        "text": "surface a half-signed two-person request as awaiting a second approver"
+      },
+      {
+        "satisfied": true,
+        "text": "a different human supplies the second signature; same human refused"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "b193fd78cf49f0bc47d6a9ab413f82ac5a067a28",
     "validation": [
       {
         "command": "npm run typecheck",
@@ -1407,6 +1406,95 @@
         "exit_code": 0,
         "ran": true
       }
-    ]
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "frontend/src/admin/AdminAgents.tsx",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "stale row not auto-refreshed on a 404 decision race"
+      }
+    ],
+    "notes": [
+      "Two MEDIUM defects (fake cross-org co-sign; pure-co-signer silent feedback) were found and fixed in this same commit with mutation-proven tests."
+    ],
+    "pr": 48,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "AC1 second approver discovers half-signed cross-owner requests"
+      },
+      {
+        "satisfied": true,
+        "text": "AC2 only eligible approvers see requests - shared operational tenant, approve_agent_action, not first signer"
+      },
+      {
+        "satisfied": true,
+        "text": "AC3 every listed request is actually co-signable - lockstep"
+      },
+      {
+        "satisfied": true,
+        "text": "AC4 non-approvers get empty page not 403"
+      },
+      {
+        "satisfied": true,
+        "text": "AC5 route does not collide with approvals-by-id"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "d91776c1e69e9c07a8d05c2f45fce8eb2add75e2",
+    "validation": [
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "frontend typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "frontend lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "frontend test",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "frontend build",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CI Backend",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CI Frontend",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
