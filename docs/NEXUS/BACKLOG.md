@@ -5014,3 +5014,47 @@ rename, so another operator's concurrent change appears on the next load.
 **Evidence:** see `docs/NEXUS/EXECUTION_LOG.md` run 134 for the validation
 matrix and the mutation proofs.
 
+---
+
+## NEX-136 — A freshly opened note is clean
+
+| Field | Value |
+| --- | --- |
+| Phase | demo-readiness |
+| Priority | P1 (correctness) |
+| Status | **VERIFIED** (merged to `ai-dev` as squash `62039da`; CI 4/4 green at `2f0798b`) |
+| Dependencies | none |
+| Source | observed in the product by the PR #56 run and recorded in `docs/DEMO_DATA.md`; not invented |
+
+**Objective:** "Unsaved changes" must mean the user changed the document.
+
+**Defect.** ProseMirror re-serialises what it parses (`&middot;` becomes `·`,
+bare text gains a `<p>`), TipTap emits that canonical HTML as an update on
+creation, and `isDirty` compared the draft against `selectedNote.content`. Any
+note whose stored body is not already canonical opened dirty, with Save enabled:
+saving rewrote the note and bumped its version, so a collaborator's concurrent
+edit 409'd for no reason.
+
+**Acceptance criteria**
+
+- Opening a note that the editor re-serialises reports no unsaved changes.
+- Save is disabled until the user edits.
+- A real edit still marks the note dirty, and a save clears it.
+- The save / conflict / version contract is unchanged.
+
+**Required tests:** App-level clean-on-open for an entity-bearing body, plain
+text and an empty note; hook-level dirty-follows-the-document; editor-level
+canonicalisation reported as canonicalisation; a reload after an external change
+is clean.
+
+**Outcome:** all criteria verified. THEMIS `APPROVE_WITH_NOTES` at `afb8853` then
+`APPROVE` at `2f0798b`, 1 remediation cycle — a MEDIUM vacuous test (the
+`clearSelection` baseline reset it covered is unreachable, because `isDirty`
+short-circuits on `!selectedNote`) plus two LOW findings. Resets removed, test
+replaced, guard recorded as a known gap. Mutations 4/4 killed, re-run 3/3 at the
+reviewed SHA.
+
+**Known limit:** `toggleStar` / `moveNote` replace `selectedNote` without touching
+the draft, so an external change observed through them leaves a stale-but-clean
+view. The 409 conflict banner is the designed signal; this is unchanged in
+safety and out of scope here.

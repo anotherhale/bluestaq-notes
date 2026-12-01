@@ -169,6 +169,16 @@ things that are easy to get wrong and expensive to rediscover.
   `placeholder`), producing sanitised HTML. Save is **explicit** and uses the
   backend's `version`; a `409` must preserve the user's draft and show a conflict
   banner — never silently overwrite. READ collaborators get a read-only editor.
+- **Dirty is measured against the document as loaded, not the stored bytes.** The
+  editor re-serialises what it parses (`&middot;` → `·`, bare text → `<p>`), so
+  comparing the draft with `selectedNote.content` reports that normalisation as a
+  user edit and enables a Save that rewrites the note and bumps its version.
+  `draftBaseline` (set in `loadNote`/`saveNote`, advanced by `onCanonicalise`) is
+  the comparison target; `onCanonicalise` is deliberately not `onChange`. See
+  D-103 in `docs/NEXUS/DECISIONS.md` before touching `isDirty`.
+- JSX **decodes HTML entities in string attribute literals**, so
+  `value="<p>a &middot; b</p>"` reaches a component already canonical and makes an
+  entity fixture test nothing. Pass entity-bearing fixtures as JS constants.
 - Search/filter/sort are server-side (the hook passes `q`/`view`/`folder_id`/
   `starred`/`sort` to `listNotes` and renders what returns). The search box is
   debounced; do not fetch unauthorized notes and filter in the browser.

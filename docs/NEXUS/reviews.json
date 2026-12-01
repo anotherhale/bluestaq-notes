@@ -2029,5 +2029,143 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "removing setDraftBaseline from clearSelection leaves all 4 hook tests passing, because isDirty short-circuits on !selectedNote and every non-null selectedNote comes from loadNote/saveNote, both of which set the baseline",
+        "recommendation": "",
+        "severity": "MEDIUM",
+        "title": "The hook test 'clearing the selection resets the baseline' is vacuous and the state it resets is unreachable"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the same redundant reset exists in selectIdentity, equally unreachable"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the canonical !== value guard in RichTextEditor is reachable only when the parent hands the editor a stale draft; no test covers it"
+      }
+    ],
+    "notes": [],
+    "pr": 57,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "opening a note the editor re-serialises no longer reports unsaved changes"
+      },
+      {
+        "satisfied": true,
+        "text": "Save is disabled on an untouched note"
+      },
+      {
+        "satisfied": true,
+        "text": "a real edit still marks the note dirty and a save clears it"
+      },
+      {
+        "satisfied": true,
+        "text": "the save/conflict/version contract is unchanged"
+      },
+      {
+        "satisfied": true,
+        "text": "the new tests are load-bearing (four mutations killed)"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "afb885353a76fea415c95a9c8b8bdb28858ccb7c",
+    "validation": [
+      {
+        "command": "cd frontend && npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "cd frontend && npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "cd frontend && npm test",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [],
+    "notes": [],
+    "pr": 57,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "opening a note the editor re-serialises no longer reports unsaved changes"
+      },
+      {
+        "satisfied": true,
+        "text": "Save is disabled on an untouched note"
+      },
+      {
+        "satisfied": true,
+        "text": "a real edit still marks the note dirty and a save clears it"
+      },
+      {
+        "satisfied": true,
+        "text": "the save/conflict/version contract is unchanged"
+      },
+      {
+        "satisfied": true,
+        "text": "the cycle-1 vacuous test and unreachable resets are removed and replaced"
+      },
+      {
+        "satisfied": true,
+        "text": "the new tests are load-bearing (mutations killed at this SHA)"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "2f0798bf6e4bc52f85322ef20a7724acc8cc0dce",
+    "validation": [
+      {
+        "command": "cd frontend && npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "cd frontend && npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "cd frontend && npm test",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "gh pr checks 57",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE"
   }
 ]

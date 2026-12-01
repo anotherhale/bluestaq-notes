@@ -148,9 +148,17 @@ graph is actually enforced by the routes.
 
 ## Known gaps
 
-- The UI shows `Unsaved changes` on a freshly opened note (observed while
-  verifying this dataset; independent of the content). Candidate defect for the
-  backlog: the editor marks itself dirty when content is loaded.
 - Folders are shown for the current user only; a collaborator does not see the
   owner's folder tree. That is the product's design (folders are personal
   organisation), not a data gap.
+
+## Fixed after this dataset landed
+
+- The UI showed `Unsaved changes` on a freshly opened note. This entry used to
+  call it "independent of the content"; that was wrong, and the correction
+  matters. The symptom depends on whether the stored body is already TipTap's
+  canonical serialisation: ProseMirror re-serialises what it parses
+  (`&middot;` becomes `·`, bare text gains a `<p>`), and the dirty flag compared
+  the draft against the stored bytes. Showcase bodies carry entities, so every
+  showcase note opened dirty. Fixed in NEX-136 (PR #57, ADR-style decision
+  D-103): dirty is measured against the document as loaded.

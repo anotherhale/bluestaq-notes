@@ -14772,3 +14772,94 @@ finds anything, and the merge. Blocked work is unchanged: Issue #7 needs a real
 Jev/System One vendor contract and PR #10 targets `main` rather than `ai-dev`;
 both are owner decisions.
 
+
+---
+
+## NEX-136 (run `NEX-2026-12-01-137`) — a freshly opened note reported "Unsaved changes", and the test that claimed to cover the fix covered nothing
+
+**Status: VERIFIED — merged to `ai-dev` as squash `62039da`; THEMIS `APPROVE` at `2f0798b`, 1 remediation cycle.**
+
+### Selection
+
+Not invented. The PR #56 run observed the defect while demoing the showcase data
+and recorded it in `docs/DEMO_DATA.md` rather than ticketing it, because "dirty"
+needed a decision: what does it mean for a document nobody has edited? That
+decision is an engineering decision, not an owner one, so this run made it and
+fixed the defect. The prior note was also slightly wrong in a way that matters —
+it said the symptom was "independent of the content". It is not: it depends on
+whether the stored HTML is already TipTap's canonical serialisation.
+
+### Root cause
+
+ProseMirror re-serialises what it parses. `&middot;` becomes `·`, bare text gains
+a `<p>`, and TipTap emits the canonical HTML as an update when the editor is
+created. `isDirty` compared `draft.content` against `selectedNote.content`, so
+that normalisation read as a user edit — for every note whose stored body is not
+already canonical, which is the entire showcase dataset.
+
+It is not cosmetic. Save is `disabled={saving || !isDirty}`, so the false dirty
+state enabled a Save on every untouched note, and that request rewrites the note
+with the canonical HTML and bumps the version: a collaborator's concurrent edit
+then 409s for no reason.
+
+### The fix
+
+`draftBaseline` — the document as loaded or last saved — is what `isDirty`
+compares against. The editor reports its canonical form through a new
+`onCanonicalise` callback, kept distinct from `onChange` ("the document
+changed"), and the workspace adopts it into **both** the draft and the baseline.
+The title is untouched: a plain input has no normalisation.
+
+Ordering was the one thing worth checking twice: TipTap's creation update and the
+sync effect can fire in either order, and both orders converge, because the
+effect's early return (`value === editor.getHTML()`) skips the canonicalise
+report once the draft already matches the document.
+
+### Validation
+
+`npm run typecheck` clean · `npm run lint` clean · `npm test` **331 passed** (24
+files) · `npm run build` ok · `ruff format --check` 418 files unchanged · `ruff
+check` clean · `mypy` clean (175 files) · `pytest` **2776 passed / 4 skipped**
+(unchanged; frontend-only slice) · CI **4/4 green at `2f0798b`** — runs
+`46761976314` (push) and `46761989296` (pull_request), Backend and Frontend jobs
+both pass.
+
+Mutations, all killed: restore the `selectedNote.content` comparison (6 failures),
+drop the canonicalise call (7), adopt into the draft but not the baseline (6),
+drop the save-time baseline reset (1). Re-run at the reviewed SHA: `selectedNote`
+comparison (6), `loadNote` baseline reset (4), save-time reset (1).
+
+### THEMIS
+
+Cycle 1 at `afb8853`: `APPROVE_WITH_NOTES`. The MEDIUM finding was that the hook
+test "clearing the selection resets the baseline" was **vacuous** — deleting the
+`setDraftBaseline` call it claimed to cover left all four tests in the file
+passing, because `isDirty` short-circuits on `!selectedNote` and every non-null
+`selectedNote` is set in the same batch as the baseline (`loadNote`,
+`saveNote`). Two LOW findings: the same dead reset in `selectIdentity`, and the
+`canonical !== value` guard being untested.
+
+Remediation: both unreachable resets removed, the invariant documented where the
+baseline is declared, and the vacuous test replaced with a reload test that edits
+a draft, changes the note behind it, reloads, and asserts the reloaded content and
+a clean flag. Cycle 2 at `2f0798b`: `APPROVE`, no findings.
+
+The guard finding is left open deliberately: it is reachable only when a parent
+hands the editor a stale draft, which is out of scope for a dirty-flag fix, and
+it is recorded as a known gap rather than claimed as coverage.
+
+### What this cost, and why it was worth it
+
+A one-line comparison change plus a callback, but the interesting part is the
+test: the first version of the suite *looked* complete and was green, and one
+test in it asserted a behaviour that did not exist. The repo has hit this class
+before (NEX-073, three vacuous `waitFor` negative assertions), and the detector
+is the same both times — mutate the line the test claims to protect and watch
+whether anything fails.
+
+### Next best action
+
+Survey again. Blocked work is unchanged: Issue #7 needs a real Jev/System One
+vendor contract and PR #10 targets `main` rather than `ai-dev`; both are owner
+decisions. Issue #18 (P0 autonomous recovery) remains tracked and is explicitly
+not a prerequisite for development.

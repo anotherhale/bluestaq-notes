@@ -519,3 +519,43 @@ matrix is the authority; NEX-128 already had to correct a client-side copy that 
 "there is nothing to read". `onListIdentities` throws rather than returning `[]` when no
 organization is selected, so an unavailable read can never be rendered as "No external identities
 are linked."
+
+## D-103 — "Dirty" means the user changed the document, so it is measured against the loaded document, not the stored bytes (NEX-136, `62039da`)
+
+**Context.** The editor reported "Unsaved changes" on a freshly opened note. ProseMirror
+re-serialises what it parses — `&middot;` becomes `·`, bare text gains a `<p>` — and TipTap
+emits that canonical HTML as an update when the editor is created. `isDirty` compared
+`draft.content` against `selectedNote.content`, so the editor's own normalisation read as a
+user edit for every note whose stored body was not already canonical.
+
+**Decision.** Dirtiness is a comparison between the draft and a `draftBaseline` that holds the
+document as it was loaded or last saved. The editor reports its canonical form through a
+separate `onCanonicalise` callback — not through `onChange` — and the workspace adopts it into
+both the draft and the baseline. The title is untouched: a plain input has no normalisation.
+
+**Why not the alternatives.**
+
+- *Compare against the stored bytes and normalise the stored HTML on the server.* A migration
+  of every note's content to TipTap's serialisation couples the domain to one editor
+  implementation and would have to be redone for any other editor. The server also sanitises
+  (`nh3`) and must stay the authority on stored content, not on an editor's whitespace choices.
+- *Treat the first `onChange` after a load as "not an edit" (a latch).* The update fires with
+  content, not with intent, and a user who types into a note before the latch clears would have
+  their edit silently discarded — a data-loss path in exchange for a UI fix.
+- *Compare normalised forms at the point of comparison* (strip entities, re-parse both sides in
+  `isDirty`). It puts a parser in the hook, still guesses at what the editor would produce, and
+  keeps the comparison guessing instead of recording the truth the editor already knows.
+
+**Cost, stated plainly.** The baseline is state that must be kept in step with the draft. It is
+set wherever a note becomes readable (`loadNote`, `saveNote`) and advanced by the editor's own
+report; it is deliberately *not* reset when the selection clears, because `isDirty` never reads
+it then. The first version of this change did reset it in two such places, and a review proved
+no test could observe either — so they were removed and the invariant documented at the
+declaration instead. A future path that makes a note readable without setting the baseline would
+make the dirty flag lie, which is why the invariant is written down rather than implied.
+
+**Known limit.** `toggleStar` and `moveNote` replace `selectedNote` without touching the draft, so
+an external change observed through them leaves a stale-but-clean view. The 409 conflict banner
+remains the designed signal for a stale save, and the previous behaviour (a dirty flag that fired
+on a star toggle for entity-bearing content) was an accident of the old comparison, not a
+detector.
