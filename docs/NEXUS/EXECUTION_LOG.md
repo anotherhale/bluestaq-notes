@@ -14399,3 +14399,84 @@ All run at the reviewed SHA:
 `gh pr view 51` → `MERGED`; `git ls-remote origin refs/heads/ai-dev` ==
 `34c7b3ca69746562dfdf9c23efc208d9be304f77`. Reviewed content verified present at the merge
 commit (`git show` of `MemberIdentities.tsx`, its test and the fake's `requireIdentityAdmin`).
+
+
+## NEX-133 (run `NEX-2026-12-01-133`) — member invitation from the admin console
+
+## NEX-133 — Invite an existing user into the organization from the console
+
+**Gap found by survey, not invented.** `POST /api/v1/organizations/{id}/members`
+(`InviteOrganizationMember`) existed, gated on `manage_memberships`, enforcing the
+rank ceiling and writing `member.invited`, but `NotesApi` had no method for it and
+the member directory offered no way to add a member. An operator could change a
+role and offboard, but not onboard.
+
+### What changed
+
+| Layer | Change |
+| --- | --- |
+| Wire types | `MemberInviteInput` (`user_id`, `role`, optional `manager_user_id`, optional `title`, mirroring `MemberInviteRequest` and its `MEMBER_TITLE_MAX_LENGTH = 120`); `UserListQuery` (`limit`/`offset`) |
+| API client | `inviteMember(orgId, input)`; `listUsers(query?)` now sends the window it was given |
+| Pure helpers | `collectInviteCandidates` walks `GET /users` at `INVITE_CANDIDATE_PAGE_SIZE` (100 = the server's `MAX_PAGE_SIZE`) until `meta.total`, bounded by `INVITE_CANDIDATE_MAX_PAGES` (10) |
+| UI | `InviteMemberForm` behind an **Add member** toggle in the members tab, shown only when the caller's server-computed capabilities include `manage_memberships`; role list bounded by `assignableRoles`; manager list limited to active members of this organization; the created membership is appended from the server response |
+| Fake | capability-gated, rank-bounded, duplicate-refusing `inviteMember` + `member.invited` audit event; `listUsers` mirrors the server's default window instead of returning every account |
+
+The form never offers account creation or an invitation email, because the
+endpoint adds a user who already has an account; the copy says so.
+
+### The defect found by self-review, and fixed in-PR
+
+The first version of the candidate list made **one** `listUsers()` call. `GET
+/users` is paged and defaults to 20 accounts (`DEFAULT_PAGE_SIZE`), so on any
+tenant with more than 20 accounts the picker silently hid the rest — and when
+every account it *did* see was already a member it rendered "Every user on the
+platform is already a member", a claim about accounts the console never fetched.
+`FakeApiClient.listUsers` then returned all three seeded accounts, so no test
+could have caught it: the fake was more generous than the server.
+
+Candidate knowledge is now three-valued in the same sense the roster is:
+**complete**, **known-empty**, or **capped prefix**. The walk asks for the
+server's maximum window, follows `meta.total`, and when the page cap is reached
+the form says the list is a capped prefix instead of implying it is whole.
+
+### Validation
+
+Run bare, as CI does, at the reviewed SHA:
+
+- Frontend: `tsc -b --force` clean; `eslint .` clean; `vitest run` **298 passed /
+  20 files**; `vite build` OK (only the pre-existing chunk-size warning).
+- Backend (unchanged by this slice): `ruff format` 411 files unchanged;
+  `ruff check` clean; `mypy` 173 files clean; `pytest` **2708 passed / 4
+  skipped**.
+- CI: see the PR checks row in `CHECKPOINT.json`; read per job, not by a watch
+  exit code.
+
+### Mutation proofs (the new tests are not vacuous)
+
+`/tmp/mutate_paging.py` applies one mutation at a time, runs the targeted tests,
+then restores the file (md5-verified). Six mutations, six kills:
+
+| Mutation | Killed by |
+| --- | --- |
+| walk makes a single page and claims completeness | 4 tests: "walks every page", "stops at the page cap", "keeps walking on a short page", "says the list is capped" |
+| page-cap result reports `complete: true` | "stops at the page cap", "says the list is capped" |
+| "everyone is already a member" no longer guarded by `!truncated` | "says the list is capped rather than claiming everyone is already a member" |
+| `HttpNotesApi.listUsers` stops sending `offset` | "sends the requested window as query parameters" |
+| fake `listUsers` ignores `offset` | "returns the requested window and the unpaged total", "returns an empty page past the end" |
+| fake `listUsers` defaults to every account | "defaults to the server's 20-account window" |
+
+The fourth mutation survived the first harness run — nothing asserted the real
+client's query string, because every UI test goes through the fake. Adding the
+`HttpNotesApi` query-string test (`src/api/client.test.ts`) killed it, which is
+why the fake and the HTTP client are now pinned separately.
+
+### Known limits
+
+- The console appends the created membership from the server response and does
+  not re-read the roster, so another operator's concurrent change appears on the
+  next load.
+- The candidate walk reads up to 1000 accounts; beyond that the picker is a
+  capped prefix by design rather than an unbounded crawl.
+- The invite form requires the user id, not a name search: `GET /users` has no
+  server-side filter, and filtering client-side over a capped window would
+  silently hide matches past the cap.
