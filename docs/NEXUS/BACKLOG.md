@@ -4793,3 +4793,35 @@ skipped).
 **Residual limit:** a static proof, not a runtime one. A use case could call `authorize` and then
 read data belonging to a different operation; the ordering test catches the realistic shape, not
 every possible one. The use-case tests remain the behavioural evidence.
+
+## NEX-131 — Team membership reachable from the console (run `NEX-2026-12-01-131`)
+
+| Field | Value |
+| --- | --- |
+| Phase | 4 |
+| Priority | P3 (admin platform, Issue #2) |
+| Status | **VERIFIED / MERGED** (PR #49, squash `51a0d40`) |
+| Dependencies | NEX-001 (org hierarchy), NEX-123 (structure editing) |
+
+**Gap found by survey, not invented.** The team-member endpoints existed, were
+gated (`view_organization` read, `manage_teams` write) and audited, and the
+console could create a team — but nothing in the frontend could list, add or
+remove a team member. That is a reachable backend capability with no surface, the
+same class of gap NEX-130 closed for co-signature.
+
+**Delivered:** wire types mirroring `TeamMembershipResponse`/`TeamMemberAddRequest`;
+`listTeamMembers`/`addTeamMember`/`removeTeamMember` on `NotesApi`; per-team roster
+with a `Lead` marker, add form (member + role) and remove gated on the
+server-computed `manage_teams`; fake mirroring the server's rules and ordering.
+
+**Not delivered (deliberately):** no in-place team-role change — the API has no
+endpoint for one; remove-then-re-add is the only path, and the UI does not imply
+otherwise.
+
+**Known limits:** one roster request per team in parallel (fine at current
+scale); roster failures are surfaced as "Roster unavailable." rather than an
+empty team, per the MEDIUM defect fixed in-PR.
+
+**Evidence:** THEMIS `APPROVE_WITH_NOTES` at `5e45620`, 0 remediation cycles;
+frontend 252 tests; backend unchanged 2708 passed / 4 skipped; CI 2/2 green per
+step; live sqlite smoke matched the fake on 201/200/403/204 and 422/422/201.

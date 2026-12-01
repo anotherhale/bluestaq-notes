@@ -14252,3 +14252,79 @@ and a request the decision path refuses is never listed.
 
 PR #48 to `ai-dev`, squash `7e4312f571c63f99127c81feb81c3de626db77a2`. Verified with
 `gh pr view 48` (MERGED) and `git ls-remote origin refs/heads/ai-dev` == `7e4312f`.
+
+## NEX-131 (run `NEX-2026-12-01-131`) — team-membership UI: rosters, add, remove
+
+Team membership was fully implemented on the backend — `GET`/`POST`/`DELETE
+`/api/v1/organizations/{org}/teams/{team}/members[/{user_id}]`, gated on
+`view_organization` / `manage_teams`, audited, with a soft-delete revoke — and
+had **no frontend surface at all**. The console could create a team and then
+never see or change who was on it. This closes that slice without touching the
+backend.
+
+### Delivered
+
+- **Types** — `TeamRole`, `TeamMembership`, `TeamMembershipList`,
+  `TeamMemberAddInput` mirroring `TeamMembershipResponse` / `TeamMemberAddRequest`
+  field for field (verified against `presentation/schemas.py`, not from memory).
+- **Client** — `listTeamMembers` / `addTeamMember` / `removeTeamMember` on
+  `NotesApi` and `HttpNotesApi`, hitting the existing routes; `role` is optional
+  because the server defaults it to `team_member`.
+- **UI** — each team in the structure tab renders its roster (display names, a
+  `Lead` marker) and, when the caller holds `manage_teams`, an add form
+  (member select + role select) and a per-member Remove. Reading a roster needs
+  only `view_organization`, so a plain `org_member` sees the roster and no
+  controls. Candidates are restricted to active organization members not already
+  on the team, so the UI never offers a person the server would refuse.
+- **Fake** — mirrors the server's rules and *ordering*: `manage_teams` for
+  writes, `view_organization` for reads, team-in-another-org is 404 (checked
+  before the target's membership), target must be an active org member (422),
+  duplicate active membership is refused (422), a re-add revives the soft-deleted
+  row, removed rows leave the roster, and `team_member.added` /
+  `team_member.removed` are recorded.
+
+### THEMIS review
+
+`APPROVE_WITH_NOTES` at `5e456204f12b611ebf3a47b469ba3a76f2014f6d`,
+**0 remediation cycles**. Two LOW notes carried forward: roster reads fan out one
+request per team on a rate-limited route (fine at current scale), and there is no
+in-place team-role control because the API exposes no endpoint for one —
+remove-then-re-add is the only path, and the UI matches the API rather than
+implying a capability that does not exist.
+
+### One MEDIUM defect found by self-review, fixed in-PR
+
+An unread roster rendered as an **empty** one. If `listTeamMembers` failed, the
+console kept `teamMembers` empty and every team displayed "No members on this
+team yet." — a false statement about who is on the team — under a banner that
+described the whole organization view. Roster knowledge is now three-valued
+(loaded / known-empty / unknown): an unknown roster says "Roster unavailable.",
+and the add form is hidden because the candidate list cannot exclude existing
+members. The regression test makes the roster read throw; the pre-fix code fails
+it (observed before the fix).
+
+### Validation
+
+All run bare, as CI does, at the reviewed SHA:
+
+- Frontend: `tsc -b --force` clean, `eslint` clean, `vitest` **252 passed / 16
+  files**, `vite build` OK.
+- Backend (unchanged): `pytest` **2708 passed / 4 skipped**, 0 failed;
+  `ruff format --check` 411 files unchanged, `ruff check` clean, `mypy` 173 files
+  clean.
+- CI 2/2 green at `5e45620` on both the push and pull_request runs, read per
+  step (`gh run view --json jobs`): zero failed steps.
+- **Live smoke** against a real sqlite backend (the step that proves the client's
+  paths rather than the fake's): create org → unit → team → invite member → add
+  as `team_lead` (201) → list (1) → `org_member` add refused (403) → remove
+  (204) → list (0); duplicate add 422, non-member add 422, re-add after removal
+  201 (revive). Identical to the fake.
+
+### Merge
+
+PR #49 to `ai-dev`, squash `51a0d406ae6e3b58075f1e70390e4ceff0aba0cd`. Verified
+with `gh pr view 49` (`MERGED`) and `git ls-remote origin refs/heads/ai-dev`
+== `51a0d40`. The reviewed SHA is not an ancestor of the squash by construction;
+the reviewed content was verified present at the merge commit
+(`git show origin/ai-dev:frontend/src/admin/AdminOrgChart.tsx` contains the
+`Roster unavailable.` branch; the regression test is present).
