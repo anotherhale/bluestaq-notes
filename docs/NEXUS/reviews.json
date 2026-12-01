@@ -1852,5 +1852,116 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "The AuditAction union and label map gained audit.exported, a pre-existing gap unrelated to rename"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "frontend/src/api/types.ts:393",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "No guard binds the frontend AuditAction union to the Python enum, so the next server action can go unlabelled again"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "frontend/src/admin/AdminOrgChart.tsx",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "RenameForm keeps its stale draft if the row is renamed underneath it while open; reopening re-syncs from currentName"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "frontend/src/admin/AdminConsole.tsx",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "onRenameUnit/onRenameTeam return early when no organization is selected, closing the form as if it succeeded; unreachable while the tab needs a selected org"
+      }
+    ],
+    "notes": [
+      "Independently re-read the diff at b238e5c; re-ran the backend and frontend gates."
+    ],
+    "pr": 54,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "PATCH /organizations/{id}/units/{unit_id} renames a unit for manage_units and keeps its slug"
+      },
+      {
+        "satisfied": true,
+        "text": "PATCH /organizations/{id}/teams/{team_id} renames a team for manage_teams and keeps its slug"
+      },
+      {
+        "satisfied": true,
+        "text": "A rename in another organization is absent (404), not forbidden (403)"
+      },
+      {
+        "satisfied": true,
+        "text": "A blank or over-long name is refused (422), and a slug cannot be smuggled through the rename body"
+      },
+      {
+        "satisfied": true,
+        "text": "unit.renamed / team.renamed are audited with previous_name, name and slug, committed with the change"
+      },
+      {
+        "satisfied": true,
+        "text": "The console offers rename only with manage_units / manage_teams, and a rejected rename keeps the draft"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "b238e5c557ae6175c35f23261b0b72fe65c4efff",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "vitest run",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run build",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

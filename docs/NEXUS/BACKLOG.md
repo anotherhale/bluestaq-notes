@@ -4926,3 +4926,91 @@ roster, so another operator's concurrent change appears on the next load.
 
 **Evidence:** see `docs/NEXUS/EXECUTION_LOG.md` run 133 for the validation
 matrix and the mutation proofs.
+
+## NEX-134 — Unit and team rename, end to end (run `NEX-2026-12-01-134`)
+
+| Field | Value |
+| --- | --- |
+| Phase | 4 |
+| Priority | P3 (admin platform, Issue #2) |
+| Status | **DONE** — merged into `ai-dev` as `a73990142d562f34df492c90a210ea9b83c1feab` (squash of PR #54) |
+| Dependencies | NEX-001 (org hierarchy), NEX-123 (structure editing) |
+
+**Gap found by survey, not invented.** `OrganizationUnit.rename` and
+`Team.rename` had existed in the domain since the hierarchy landed, and nothing
+called them: no use case, no route, no client method. A typo in a unit or team
+name was therefore permanent from every surface — including the console that
+creates them. This is the last of the structure gaps listed in the Issue #2
+console candidates; **delete** was the other, and it needs a product decision
+(what happens to a team's members and a unit's children) that a rename does not,
+so rename is the slice that could be delivered without inventing policy.
+
+**Delivered — backend.** `RenameOrganizationUnit` / `RenameTeam` use cases:
+`manage_units` / `manage_teams` gate; a unit or team id from another
+organization is treated as **absent (404)**, per ADR-008; the **slug is
+untouched** (it is the stable handle other records resolve through, so two units
+may share a display name while slugs stay unique — the same split the
+organization itself already has); the version is bumped; `unit.renamed` /
+`team.renamed` are audited with `previous_name`, `name` and `slug` **inside the
+mutation's own UoW, before `commit`**. Routes
+`PATCH /organizations/{id}/units/{unit_id}` and
+`PATCH /organizations/{id}/teams/{team_id}` take strict request models
+(`StrictModel`), so a caller cannot smuggle a slug change through a rename body;
+blank and over-long names are refused by the domain name type (422), not merely
+by `min_length`.
+
+**Delivered — frontend.** `OrgUnitRenameInput` / `TeamRenameInput` wire types;
+`renameOrgUnit` / `renameTeam` on `NotesApi`; `RenameForm` on each unit heading
+and each team row behind `manage_units` / `manage_teams`. The form offers **no
+slug field** — showing a field the server would ignore is a lie — refuses a blank
+or unchanged name client-side so a stray click cannot burn a version bump, and a
+rejected rename **keeps the draft open** (the console rethrows; the form catches
+and stays). `FakeApiClient` mirrors the gates, cross-org absence, slug
+preservation, version bump, audit event and blank-name rejection, in the
+server's check *order*.
+
+**Test evidence.** 13 HTTP contract tests, 2 persistence tests, 8 frontend tests
+(6 fake-client, 2 console) plus the review-cycle console test below. The
+persistence pair exists because the suite's shared `StaticPool` connection shows
+an **uncommitted** change to the next request's session inside the same
+transaction, so no API-level re-read can prove a commit landed: the test gives
+the rename a file-backed database and reads the row back through a **second,
+independent engine**.
+
+**Mutation evidence.** 14 backend mutants (`/tmp/mutate_rename.py`), 2 commit
+mutants (`/tmp/mutate_commit.py`), 10 frontend mutants
+(`/tmp/mutate_rename_fe.py`) — **0 survived**.
+
+**A harness defect, recorded because it nearly became a false negative.** The
+first backend run reported `M4`/`M11` ("transaction never committed") as
+**survivors**. They were not defects in the product or the tests: rewriting the
+source twice inside one mtime tick left a `__pycache__` entry whose
+`(mtime, size)` still matched, so CPython loaded the **previous** mutant's
+bytecode and the team test ran against code with its commit intact. With
+`PYTHONDONTWRITEBYTECODE=1` and the cache cleared per mutant, both are killed.
+Any future mutation harness in this repository must disable bytecode caching —
+a mutation harness that can silently re-import the wrong source is worse than no
+harness, because it manufactures confidence.
+
+**Review:** THEMIS `APPROVE_WITH_NOTES` at `b238e5c`, **1 remediation cycle**.
+The finding was coverage, not code: the claim that a rejected rename keeps its
+draft had no test — the exact shape of the NEX-123 defect where a rejected
+create form discarded input. Fixed in `b238e5c` with a test that submits a
+121-character name (the form allows the keystrokes, so the refusal comes from the
+server) and asserts the banner, the preserved draft and the unchanged stored
+name; mutants F9/F10 fail it. Four LOW notes: `audit.exported` was added to the
+frontend `AuditAction` union and label map (a pre-existing gap — the server has
+emitted it since NEX-127 and the union omitted it, so those rows rendered as a
+raw dotted string); nothing binds that union to the Python enum, which is why
+the gap existed and can recur; `RenameForm` holds a stale draft if the row is
+renamed underneath it while open; the console handlers return early when no
+organization is selected (unreachable — the tab requires one).
+
+**Known limits:** no delete (needs a policy decision), no optimistic-concurrency
+precondition on the rename body (the server applies last-write-wins on the name
+and bumps the version), and the console does not re-read the structure after a
+rename, so another operator's concurrent change appears on the next load.
+
+**Evidence:** see `docs/NEXUS/EXECUTION_LOG.md` run 134 for the validation
+matrix and the mutation proofs.
+

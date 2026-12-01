@@ -14614,3 +14614,86 @@ seed had already made Alice a member. Re-run on a freshly seeded database it is
 that SHA and the head had not moved, so the review was performed against the live
 head and immediately surfaced the re-render defect — a concrete instance of why
 the verdict is bound to a SHA rather than to a branch.
+
+## Run NEXUS-134 — NEX-134: unit and team rename, end to end (Issue #2)
+
+**Selected by survey.** `OrganizationUnit.rename` / `Team.rename` existed in the
+domain and had no caller at any layer. The Issue #2 console candidates were
+"rename or delete"; delete needs a policy decision (team members, unit children)
+and rename does not, so rename is the slice that could ship without inventing
+policy. Not a duplicate: no open PR touched structure editing beyond NEX-123's
+create/move.
+
+| Step | Evidence |
+| --- | --- |
+| Branch | `feat/nex-134-unit-team-rename`, cut from `ai-dev` at `fbc43ce` |
+| Product commits | `f7c92ae` (slice), `b238e5c` (review remediation) |
+| PR | #54 → `ai-dev` |
+| Reviewed SHA | `b238e5c557ae6175c35f23261b0b72fe65c4efff` |
+| Verdict | THEMIS `APPROVE_WITH_NOTES`, 1 remediation cycle |
+| Merge | squash, `a73990142d562f34df492c90a210ea9b83c1feab`; `nexus_merge` → `VERIFIED` (main unchanged at `48ef6fc`) |
+
+### Acceptance criteria
+
+1. `PATCH /organizations/{id}/units/{unit_id}` renames a unit for `manage_units`
+   and leaves the slug alone. 2. The same for teams / `manage_teams`. 3. Another
+   organization's unit or team is absent (404), not forbidden (403). 4. A blank
+   or over-long name is refused (422), and a slug cannot be smuggled through the
+   body. 5. `unit.renamed` / `team.renamed` are audited with `previous_name`,
+   `name` and `slug`, committed with the change. 6. The console offers rename
+   only with the matching capability, and a rejected rename keeps the draft.
+
+### Validation at the reviewed SHA (all run, none inferred)
+
+| Command | Result |
+| --- | --- |
+| `.venv/bin/ruff format --check` | 0 — 412 files already formatted |
+| `.venv/bin/ruff check` | 0 — all checks passed |
+| `.venv/bin/mypy` | 0 — no issues, 173 source files |
+| `.venv/bin/python -m pytest` | 0 — **2726 passed, 4 skipped** |
+| `npm run typecheck` | 0 (`tsc -b --force`) |
+| `npm run lint` | 0 |
+| `npx vitest run` | 0 — **21 files, 317 tests** |
+| `npm run build` | 0 |
+| CI at `b238e5c` | push `46740429236` + PR `46740439836`, `completed/success`, zero failed steps per job |
+
+### Mutation evidence
+
+| Battery | Mutants | Survived |
+| --- | --- | --- |
+| Backend guards (`/tmp/mutate_rename.py`): gate, cross-org, rename applied, commit, audit action, `previous_name`, audit ordering, slug smuggling | 14 | 0 |
+| Commit-only (`/tmp/mutate_commit.py`) | 2 | 0 |
+| Frontend (`/tmp/mutate_rename_fe.py`): capability gating (2), blank/unchanged submit, fake gate/cross-org/slug/audit/blank, console rethrow, console error surfacing | 10 | 0 |
+
+**Harness correction (important for future runs).** The first backend run
+reported `M4` and `M11` as survivors. They were an artifact: the harness rewrote
+`organization.py` twice inside one filesystem mtime tick, so the `.pyc`'s
+`(mtime, size)` still matched and CPython re-imported the **previous** mutant —
+running the team test against source that still had its `uow.commit()`. With
+`PYTHONDONTWRITEBYTECODE=1` plus an explicit cache clear per mutant, both are
+killed. The persistence tests
+(`tests/persistence/test_organization_rename_commit.py`) were written before the
+diagnosis and pin the property independently: they read the row back through a
+**second engine** over a file-backed database, because the shared `StaticPool`
+connection makes an uncommitted change visible to the next session.
+
+### Review
+
+THEMIS `APPROVE_WITH_NOTES` at `b238e5c`, **1 remediation cycle**:
+
+- **MEDIUM (fixed in `b238e5c`)** — "a rejected rename keeps the draft" was
+  claimed and untested; the same shape as the NEX-123 defect. New console test
+  submits a 121-character name and asserts banner + preserved draft + unchanged
+  stored name; mutants F9/F10 fail it.
+- LOW notes left open by decision: `audit.exported` added to the frontend union
+  and label map (pre-existing gap, the server emits it since NEX-127); no guard
+  binds that union to the Python enum (candidate follow-up slice); a stale draft
+  if the row is renamed underneath an open form; unreachable early return when no
+  organization is selected.
+
+### Next best action
+
+Bind the frontend `AuditAction` union to `domain/organization/audit.py` with an
+architecture test (the shape `tests/architecture/test_branch_policy.py` already
+uses: read both files, assert set equality). It is the reason `audit.exported`
+was missing and will be missing again for the next server-side action.
