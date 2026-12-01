@@ -63,6 +63,10 @@ import type {
   Team,
   TeamCreateInput,
   TeamList,
+  TeamMemberAddInput,
+  TeamMembership,
+  TeamMembershipList,
+  TeamRole,
   TeamStatus,
   UnitStatus,
   UserList,
@@ -152,6 +156,17 @@ interface FakeTeam {
   parent_team_id: string | null;
   status: TeamStatus;
   version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A person's membership in one team. Mirrors `TeamMembershipRow`. */
+interface FakeTeamMembership {
+  id: string;
+  team_id: string;
+  user_id: string;
+  role: TeamRole;
+  status: MembershipStatus;
   created_at: string;
   updated_at: string;
 }
@@ -273,6 +288,7 @@ export class FakeApiClient implements NotesApi {
   private memberships: FakeMembership[] = [];
   private units: FakeUnit[] = [];
   private teams: FakeTeam[] = [];
+  private teamMemberships: FakeTeamMembership[] = [];
   private auditEvents: AuditEvent[] = [];
   private agents: FakeAgent[] = [];
   private approvals: FakeApproval[] = [];
@@ -361,6 +377,36 @@ export class FakeApiClient implements NotesApi {
       updated_at: ISO,
     });
     return org;
+  }
+
+  /**
+   * Seed a team membership as if it already existed. Returns the membership so
+   * a test can reference its id.
+   */
+  seedTeamMember(
+    teamId: string,
+    userId: string,
+    role: TeamRole = "team_member",
+  ): FakeTeamMembership {
+    const membership: FakeTeamMembership = {
+      id: nextId("tm"),
+      team_id: teamId,
+      user_id: userId,
+      role,
+      status: "active",
+      created_at: ISO,
+      updated_at: ISO,
+    };
+    this.teamMemberships.push(membership);
+    return membership;
+  }
+
+  /**
+   * Test helper: the teams seeded for an organization, so a test can reference
+   * a team id (e.g. to seed team members) without reaching into internals.
+   */
+  teamsFor(organizationId: string): Team[] {
+    return this.teams.filter((team) => team.organization_id === organizationId);
   }
 
   /** Seed a note directly, as if it already existed in the backend. */
@@ -1146,6 +1192,117 @@ export class FakeApiClient implements NotesApi {
     };
     this.teams.push(team);
     this.recordAudit(organizationId, actor.user_id, "team.created", "team", team.id);
+    return team;
+  }
+
+  async listTeamMembers(
+    organizationId: string,
+    teamId: string,
+  ): Promise<TeamMembershipList> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    // Reading a roster needs view_organization, which every member holds.
+    if (!this.capabilitiesOf(actor.role).includes("view_organization")) {
+      throw forbidden("you do not have permission to view the organization");
+    }
+    this.requireTeam(organizationId, teamId);
+    // Removal is a soft delete, so only active rows are roster members -- the
+    // same filter the SQL repository applies.
+    const items = this.teamMemberships.filter(
+      (m) => m.team_id === teamId && m.status === "active",
+    );
+    return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
+  }
+
+  async addTeamMember(
+    organizationId: string,
+    teamId: string,
+    input: TeamMemberAddInput,
+  ): Promise<TeamMembership> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_teams")) {
+      throw forbidden("you do not have permission to manage teams");
+    }
+    this.requireTeam(organizationId, teamId);
+    // A team never substitutes for organization membership: the target must be
+    // an active organization member before they can join a team.
+    const orgMembership = this.memberships.find(
+      (m) =>
+        m.organization_id === organizationId &&
+        m.user_id === input.user_id &&
+        m.status === "active",
+    );
+    if (!orgMembership) {
+      throw invalidInput("user is not an active member of this organization");
+    }
+    const existing = this.teamMemberships.find(
+      (m) => m.team_id === teamId && m.user_id === input.user_id,
+    );
+    const role: TeamRole = input.role ?? "team_member";
+    if (existing) {
+      if (existing.status === "active") {
+        throw invalidInput("user is already a member of this team");
+      }
+      // Rejoining revives the soft-deleted row, keeping the unique pair.
+      existing.status = "active";
+      existing.role = role;
+      existing.updated_at = ISO;
+      this.recordAudit(organizationId, actor.user_id, "team_member.added", "team_membership", existing.id, {
+        team_id: teamId,
+        user_id: input.user_id,
+      });
+      return existing;
+    }
+    const membership: FakeTeamMembership = {
+      id: nextId("tm"),
+      team_id: teamId,
+      user_id: input.user_id,
+      role,
+      status: "active",
+      created_at: ISO,
+      updated_at: ISO,
+    };
+    this.teamMemberships.push(membership);
+    this.recordAudit(organizationId, actor.user_id, "team_member.added", "team_membership", membership.id, {
+      team_id: teamId,
+      user_id: input.user_id,
+    });
+    return membership;
+  }
+
+  async removeTeamMember(
+    organizationId: string,
+    teamId: string,
+    userId: string,
+  ): Promise<void> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_teams")) {
+      throw forbidden("you do not have permission to manage teams");
+    }
+    this.requireTeam(organizationId, teamId);
+    const membership = this.teamMemberships.find(
+      (m) => m.team_id === teamId && m.user_id === userId,
+    );
+    if (!membership) throw notFound();
+    membership.status = "deprovisioned";
+    membership.updated_at = ISO;
+    this.recordAudit(organizationId, actor.user_id, "team_member.removed", "team_membership", membership.id, {
+      team_id: teamId,
+      user_id: userId,
+    });
+  }
+
+  /**
+   * Resolve a team that belongs to the organization, or throw 404. A team under
+   * a different organization is treated as absent, exactly as the server does.
+   */
+  private requireTeam(organizationId: string, teamId: string): FakeTeam {
+    const team = this.teams.find(
+      (t) => t.id === teamId && t.organization_id === organizationId,
+    );
+    if (!team) throw notFound();
     return team;
   }
 
