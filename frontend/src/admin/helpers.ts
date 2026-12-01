@@ -68,6 +68,21 @@ export function hasCapability(
   return capabilities.includes(capability);
 }
 
+/**
+ * Whether an actor may link or unlink an external identity for a target member.
+ *
+ * Linking is a takeover route, so the server refuses to manage the links of an
+ * account whose role outranks the actor's (`403`). The console applies the same
+ * rank test so it never offers the control that would be refused. Reading a
+ * member's links has no rank guard: `manage_memberships` alone is enough.
+ */
+export function canManageIdentityLinks(
+  actorRole: OrganizationRole,
+  targetRole: OrganizationRole,
+): boolean {
+  return ROLE_RANK[targetRole] <= ROLE_RANK[actorRole];
+}
+
 /** A short, human status label for an organization. */
 export function organizationStatusLabel(status: OrganizationStatus): string {
   switch (status) {

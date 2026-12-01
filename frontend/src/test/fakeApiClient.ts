@@ -33,6 +33,9 @@ import type {
   AuditResult,
   CurrentUser,
   DemoIdentityList,
+  ExternalIdentity,
+  ExternalIdentityLinkInput,
+  ExternalIdentityList,
   Folder,
   FolderInput,
   FolderList,
@@ -69,6 +72,7 @@ import type {
   TeamRole,
   TeamStatus,
   UnitStatus,
+  UnlinkExternalIdentityResult,
   UserList,
 } from "../api/types";
 
@@ -169,6 +173,26 @@ interface FakeTeamMembership {
   status: MembershipStatus;
   created_at: string;
   updated_at: string;
+}
+
+/** An IdP login link. `live_sessions` models the sessions unlink revokes. */
+interface FakeExternalIdentity {
+  id: string;
+  user_id: string;
+  provider: string;
+  subject: string;
+  created_at: string;
+  live_sessions: number;
+}
+
+/** The wire shape: the fake's bookkeeping fields are never exposed. */
+function toWireIdentity(identity: FakeExternalIdentity): ExternalIdentity {
+  return {
+    id: identity.id,
+    provider: identity.provider,
+    subject: identity.subject,
+    created_at: identity.created_at,
+  };
 }
 
 /** A registered service principal, owned by one user. Mirrors `AgentRow`. */
@@ -289,6 +313,7 @@ export class FakeApiClient implements NotesApi {
   private units: FakeUnit[] = [];
   private teams: FakeTeam[] = [];
   private teamMemberships: FakeTeamMembership[] = [];
+  private externalIdentities: FakeExternalIdentity[] = [];
   private auditEvents: AuditEvent[] = [];
   private agents: FakeAgent[] = [];
   private approvals: FakeApproval[] = [];
@@ -399,6 +424,28 @@ export class FakeApiClient implements NotesApi {
     };
     this.teamMemberships.push(membership);
     return membership;
+  }
+
+  /**
+   * Test helper: attach an IdP login to a member as if it were already linked.
+   * `liveSessions` models the sessions that unlinking revokes.
+   */
+  seedExternalIdentity(
+    userId: string,
+    provider: string,
+    subject: string,
+    liveSessions = 0,
+  ): ExternalIdentity {
+    const identity: FakeExternalIdentity = {
+      id: nextId("ident"),
+      user_id: userId,
+      provider,
+      subject,
+      created_at: ISO,
+      live_sessions: liveSessions,
+    };
+    this.externalIdentities.push(identity);
+    return toWireIdentity(identity);
   }
 
   /**
@@ -1292,6 +1339,106 @@ export class FakeApiClient implements NotesApi {
       team_id: teamId,
       user_id: userId,
     });
+  }
+
+  async listMemberIdentities(
+    organizationId: string,
+    userId: string,
+  ): Promise<ExternalIdentityList> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_memberships")) {
+      throw forbidden("you do not have permission to manage memberships");
+    }
+    this.requireTargetMember(organizationId, userId);
+    // Listing deliberately has no rank guard: an admin may see which logins can
+    // become even a more privileged account, they just may not change them.
+    const items = this.externalIdentities
+      .filter((identity) => identity.user_id === userId)
+      .map(toWireIdentity);
+    return { items };
+  }
+
+  async linkMemberIdentity(
+    organizationId: string,
+    userId: string,
+    input: ExternalIdentityLinkInput,
+  ): Promise<ExternalIdentity> {
+    this.guard();
+    this.requireIdentityAdmin(organizationId, userId);
+    const provider = input.provider.trim();
+    const subject = input.subject.trim();
+    if (!provider || !subject) throw invalidInput("provider and subject are required");
+    const existing = this.externalIdentities.find(
+      (identity) => identity.provider === provider && identity.subject === subject,
+    );
+    if (existing) {
+      if (existing.user_id === userId) {
+        // Re-linking the same pair is a no-op, not a conflict.
+        return toWireIdentity(existing);
+      }
+      throw invalidInput("this identity is already linked to another account");
+    }
+    const identity: FakeExternalIdentity = {
+      id: nextId("ident"),
+      user_id: userId,
+      provider,
+      subject,
+      created_at: ISO,
+      live_sessions: 0,
+    };
+    this.externalIdentities.push(identity);
+    return toWireIdentity(identity);
+  }
+
+  async unlinkMemberIdentity(
+    organizationId: string,
+    userId: string,
+    identityId: string,
+  ): Promise<UnlinkExternalIdentityResult> {
+    this.guard();
+    this.requireIdentityAdmin(organizationId, userId);
+    const identity = this.externalIdentities.find(
+      (candidate) => candidate.id === identityId && candidate.user_id === userId,
+    );
+    if (!identity) {
+      // Another member's link (or an unknown id) is reported as absent.
+      throw notFound();
+    }
+    this.externalIdentities = this.externalIdentities.filter(
+      (candidate) => candidate.id !== identity.id,
+    );
+    return { sessions_revoked: identity.live_sessions };
+  }
+
+  /** Resolve a target that must be a member of this organization, or 404. */
+  private requireTargetMember(organizationId: string, userId: string): FakeMembership {
+    if (!this.users.some((user) => user.id === userId)) throw notFound();
+    const target = this.memberships.find(
+      (m) => m.organization_id === organizationId && m.user_id === userId,
+    );
+    if (!target) throw notFound();
+    return target;
+  }
+
+  /** The identity-link admin gate: `manage_memberships` and no rank gap. */
+  private requireIdentityAdmin(organizationId: string, userId: string): FakeMembership {
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_memberships")) {
+      throw forbidden("you do not have permission to manage memberships");
+    }
+    const target = this.requireTargetMember(organizationId, userId);
+    const rank: Record<OrganizationRole, number> = {
+      org_member: 1,
+      org_auditor: 2,
+      org_security_admin: 3,
+      org_admin: 4,
+      org_owner: 5,
+    };
+    if (rank[target.role] > rank[actor.role]) {
+      throw forbidden("cannot manage identity links for a more privileged account");
+    }
+    return actor;
   }
 
   /**

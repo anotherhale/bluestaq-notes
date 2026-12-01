@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
-import type { Membership, OrganizationRole } from "../api/types";
+import type { ExternalIdentity, Membership, OrganizationRole } from "../api/types";
 import { EmptyState } from "../components/EmptyState";
 import {
   assignableRoles,
+  canManageIdentityLinks,
   isDeprovisioned,
   LIFECYCLE_LABELS,
   lifecycleActions,
@@ -11,6 +12,7 @@ import {
   ROLE_LABELS,
   type LifecycleAction,
 } from "./helpers";
+import { MemberIdentitiesPanel } from "./MemberIdentities";
 
 interface AdminMembersProps {
   members: Membership[];
@@ -26,6 +28,16 @@ interface AdminMembersProps {
   onLifecycleAction: (membership: Membership, action: LifecycleAction) => Promise<void>;
   /** Set or clear a member's reporting line. `manage_memberships`. */
   onManagerChange: (membership: Membership, managerUserId: string | null) => Promise<void>;
+  /** Read a member's linked IdP identities. `manage_memberships`. */
+  onListIdentities?: (member: Membership) => Promise<ExternalIdentity[]>;
+  /** Link an IdP identity to a member. `manage_memberships`, no rank gap. */
+  onLinkIdentity?: (
+    member: Membership,
+    provider: string,
+    subject: string,
+  ) => Promise<ExternalIdentity>;
+  /** Unlink an identity, returning the sessions revoked. */
+  onUnlinkIdentity?: (member: Membership, identityId: string) => Promise<number>;
 }
 
 /**
@@ -46,10 +58,17 @@ export function AdminMembers({
   onRoleChange,
   onLifecycleAction,
   onManagerChange,
+  onListIdentities,
+  onLinkIdentity,
+  onUnlinkIdentity,
 }: AdminMembersProps) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [pendingActionId, setPendingActionId] = useState<string | null>(null);
   const [pendingManagerId, setPendingManagerId] = useState<string | null>(null);
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+  const identitiesAvailable = Boolean(
+    onListIdentities && onLinkIdentity && onUnlinkIdentity,
+  );
 
   if (members.length === 0) {
     return (
@@ -86,8 +105,10 @@ export function AdminMembers({
           // they follow the membership state and the caller's capability.
           const actions = canManageMemberships && !isSelf ? lifecycleActions(member.status) : [];
           const actionBusy = pendingActionId === member.id;
+          const expanded = expandedUserId === member.user_id;
           return (
-            <tr key={member.id} className="admin__row">
+            <Fragment key={member.id}>
+              <tr className="admin__row">
               <td>
                 <span className="admin__member-name">{userLabel(member.user_id)}</span>
                 {member.title ? (
@@ -167,9 +188,37 @@ export function AdminMembers({
                     );
                   })}
                   {actions.length === 0 ? <span className="admin__muted">—</span> : null}
+                  {canManageMemberships && identitiesAvailable ? (
+                    <button
+                      type="button"
+                      className="button admin__action"
+                      aria-expanded={expanded}
+                      aria-label={`Identities for ${userLabel(member.user_id)}`}
+                      onClick={() =>
+                        setExpandedUserId(expanded ? null : member.user_id)
+                      }
+                    >
+                      {expanded ? "Hide identities" : "Identities"}
+                    </button>
+                  ) : null}
                 </div>
               </td>
-            </tr>
+              </tr>
+              {expanded && onListIdentities && onLinkIdentity && onUnlinkIdentity ? (
+                <tr className="admin__row-detail">
+                  <td colSpan={5}>
+                    <MemberIdentitiesPanel
+                      member={member}
+                      userLabel={userLabel}
+                      canEdit={canManageIdentityLinks(callerRole, member.role)}
+                      load={onListIdentities}
+                      link={onLinkIdentity}
+                      unlink={onUnlinkIdentity}
+                    />
+                  </td>
+                </tr>
+              ) : null}
+            </Fragment>
           );
         })}
       </tbody>

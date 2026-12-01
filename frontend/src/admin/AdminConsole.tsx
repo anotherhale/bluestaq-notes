@@ -230,6 +230,63 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
     [api, selected],
   );
 
+  // External identity links: reading and changing them needs
+  // `manage_memberships`, and link/unlink are further bounded by the server's
+  // rank guard (an admin cannot manage a more privileged account's logins).
+  // These rethrow so the panel can show the failure beside the control the user
+  // actually used, instead of only in the console-level banner.
+  const onListIdentities = useCallback(
+    async (membership: Membership) => {
+      // Never return an empty list for a read that did not happen: an empty list
+      // is a claim that the member has no linked logins.
+      if (!selected) throw new Error("No organization is selected.");
+      try {
+        const list = await api.listMemberIdentities(selected.id, membership.user_id);
+        return list.items;
+      } catch (error) {
+        setActionError(describe(error, "Could not load that member's identities."));
+        throw error;
+      }
+    },
+    [api, selected],
+  );
+
+  const onLinkIdentity = useCallback(
+    async (membership: Membership, provider: string, subject: string) => {
+      if (!selected) throw new Error("No organization is selected.");
+      setActionError(null);
+      try {
+        return await api.linkMemberIdentity(selected.id, membership.user_id, {
+          provider,
+          subject,
+        });
+      } catch (error) {
+        setActionError(describe(error, "Could not link that identity."));
+        throw error;
+      }
+    },
+    [api, selected],
+  );
+
+  const onUnlinkIdentity = useCallback(
+    async (membership: Membership, identityId: string) => {
+      if (!selected) throw new Error("No organization is selected.");
+      setActionError(null);
+      try {
+        const result = await api.unlinkMemberIdentity(
+          selected.id,
+          membership.user_id,
+          identityId,
+        );
+        return result.sessions_revoked;
+      } catch (error) {
+        setActionError(describe(error, "Could not unlink that identity."));
+        throw error;
+      }
+    },
+    [api, selected],
+  );
+
   // These handlers surface the error *and rethrow*, so the calling form keeps
   // its input open instead of closing and discarding the user's draft.
   const onCreateUnit = useCallback(
@@ -434,6 +491,9 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   onRoleChange={onRoleChange}
                   onLifecycleAction={onLifecycleAction}
                   onManagerChange={onManagerChange}
+                  onListIdentities={onListIdentities}
+                  onLinkIdentity={onLinkIdentity}
+                  onUnlinkIdentity={onUnlinkIdentity}
                 />
               ) : tab === "structure" ? (
                 <AdminOrgChart
