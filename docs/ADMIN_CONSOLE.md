@@ -15,7 +15,8 @@ roles, units and teams — operable by a human.
   `OrgUnit`, `Team`, `OrgCapability`, ...), mirroring
   `presentation/schemas.py` exactly.
 - Client methods: `NotesApi.listMyOrganizations`, `listOrgUnits`, `listTeams`,
-  `listMembers`, `changeMemberRole` in `frontend/src/api/client.ts`.
+  `listMembers`, `inviteMember`, `changeMemberRole` in
+  `frontend/src/api/client.ts`.
 
 ## Authorization model
 
@@ -61,18 +62,44 @@ above their own).
 - Member directory: display names, titles, role, lifecycle status, and a
   capability-gated role selector that refuses the caller's own row and
   deprovisioned members.
+- Member **invitation** (`manage_memberships`, NEX-133): an **Add member** form
+  that adds a user who already has an account
+  (`POST /api/v1/organizations/{id}/members`). It creates no account and sends no
+  mail — the copy says so, because the endpoint adds an existing user. The role
+  list is bounded by the caller's own rank (`assignableRoles`, mirroring the
+  server's refusal to grant a role above your own), the manager list offers only
+  active members of *this* organization (the server refuses a manager who is not
+  one), and the candidate list excludes users already on the roster. A refusal is
+  rendered once, beside the fields, and the form stays open with its input — it
+  is deliberately not also raised as a console banner.
+- The candidate list is **walked to the end, not sampled**. `GET /users` is paged
+  and defaults to 20 accounts, which is smaller than a tenant's roster, so the
+  form collects pages (`limit` = the server's 100-account maximum) until the
+  server's `total` is reached. A picker built from one request would have hidden
+  every account past the 20th and then said "every user on the platform is
+  already a member". The walk is capped at
+  `INVITE_CANDIDATE_MAX_PAGES` (10 pages, 1000 accounts); when the cap is hit the
+  form says the list is a capped prefix instead of claiming completeness.
 - Structure view: units with their nested teams (read-only).
 - Loading, empty (no organizations / no members / no structure), and error
   states, including a translated permission error.
 
-## Deliberately out of scope (follow-ups)
+## Delivered since the first slice
 
-- Structure **editing** (create/move units and teams). The endpoints exist
-  (`manage_units` / `manage_teams`); this slice renders structure before
-  offering edits, so the console does not imply editing that is not wired.
-- Membership lifecycle actions (suspend / reactivate / deprovision) and
-  manager assignment. Endpoints exist; the console shows status but does not
-  yet drive these transitions.
+The first version of this console was read-only outside role editing. These
+follow-ups have since been wired, each over endpoints that already existed:
+
+- Structure **editing**: create units and teams (NEX-123, `manage_units` /
+  `manage_teams`).
+- Membership lifecycle (suspend / reactivate / deprovision) and manager
+  assignment (NEX-125), gated on `manage_memberships`.
+- Member **external identity** links (NEX-132): list, link and unlink the IdP
+  `(provider, subject)` pairs for a member. Reads need `manage_memberships`; a
+  write additionally needs no rank gap against the target member.
+- Team membership (NEX-131): a per-team roster with add and remove.
+
+## Audit trail
+
 - Audit views (`view_audit`). The console renders the organization audit trail
   (`GET /api/v1/organizations/{id}/audit-events`, NEX-124, ADR-019) in the
   **Audit log** tab, with server-side filters and paging.
@@ -85,6 +112,16 @@ above their own).
   trail never sees a control the server would refuse. When the trail exceeds the
   server's export cap the UI says the file is the *newest slice*, never
   presenting a truncated extract as complete.
+
+## Deliberately out of scope (follow-ups)
+
+- **Creating an account.** `POST /organizations/{id}/members` adds a user who
+  already has an account; there is no sign-up route and no invitation email, so
+  the console never offers "invite by email".
+- **Member removal.** Offboarding is the terminal `deprovisioned` lifecycle
+  state; no endpoint deletes a membership row.
+- **Changing a team role in place.** The API has no endpoint for it; remove and
+  re-add is the only path (NEX-131).
 
 ## Verification
 

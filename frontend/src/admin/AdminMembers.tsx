@@ -1,6 +1,11 @@
 import { Fragment, useState } from "react";
 
-import type { ExternalIdentity, Membership, OrganizationRole } from "../api/types";
+import type {
+  ExternalIdentity,
+  MemberInviteInput,
+  Membership,
+  OrganizationRole,
+} from "../api/types";
 import { EmptyState } from "../components/EmptyState";
 import {
   assignableRoles,
@@ -10,8 +15,10 @@ import {
   lifecycleActions,
   membershipStatusLabel,
   ROLE_LABELS,
+  type InviteCandidates,
   type LifecycleAction,
 } from "./helpers";
+import { InviteMemberForm } from "./InviteMemberForm";
 import { MemberIdentitiesPanel } from "./MemberIdentities";
 
 interface AdminMembersProps {
@@ -38,6 +45,10 @@ interface AdminMembersProps {
   ) => Promise<ExternalIdentity>;
   /** Unlink an identity, returning the sessions revoked. */
   onUnlinkIdentity?: (member: Membership, identityId: string) => Promise<number>;
+  /** Add an existing user to the organization. `manage_memberships`. */
+  onInviteMember?: (input: MemberInviteInput) => Promise<Membership>;
+  /** Every account the caller may invite, for the invite candidate picker. */
+  loadInviteCandidates?: () => Promise<InviteCandidates>;
 }
 
 /**
@@ -61,20 +72,58 @@ export function AdminMembers({
   onListIdentities,
   onLinkIdentity,
   onUnlinkIdentity,
+  onInviteMember,
+  loadInviteCandidates,
 }: AdminMembersProps) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [pendingActionId, setPendingActionId] = useState<string | null>(null);
   const [pendingManagerId, setPendingManagerId] = useState<string | null>(null);
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const identitiesAvailable = Boolean(
     onListIdentities && onLinkIdentity && onUnlinkIdentity,
   );
+  // Inviting is a membership write, so it follows manage_memberships exactly as
+  // the lifecycle actions do.
+  const canInvite = Boolean(
+    canManageMemberships && onInviteMember && loadInviteCandidates,
+  );
+
+  const inviteForm =
+    inviteOpen && canInvite && onInviteMember && loadInviteCandidates ? (
+      <InviteMemberForm
+        members={members}
+        callerRole={callerRole}
+        userLabel={userLabel}
+        loadCandidates={() => loadInviteCandidates()}
+        invite={(input) => onInviteMember(input)}
+        onInvited={() => setInviteOpen(false)}
+        onCancel={() => setInviteOpen(false)}
+      />
+    ) : null;
+
+  const inviteToolbar = canInvite ? (
+    <div className="admin__roster-toolbar">
+      <button
+        type="button"
+        className="button"
+        aria-expanded={inviteOpen}
+        onClick={() => setInviteOpen((open) => !open)}
+      >
+        {inviteOpen ? "Close" : "Add member"}
+      </button>
+    </div>
+  ) : null;
 
   if (members.length === 0) {
     return (
-      <EmptyState title="No members">
-        This organization has no members yet.
-      </EmptyState>
+      <>
+        {inviteToolbar}
+        {inviteForm}
+        <EmptyState title="No members">
+          This organization has no members yet.
+        </EmptyState>
+      </>
     );
   }
 
@@ -83,146 +132,150 @@ export function AdminMembers({
   const managerCandidates = members.filter((m) => m.status === "active");
 
   return (
-    <table className="admin__table">
-      <thead>
-        <tr>
-          <th scope="col">Member</th>
-          <th scope="col">Role</th>
-          <th scope="col">Status</th>
-          <th scope="col">Reports to</th>
-          <th scope="col">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {members.map((member) => {
-          const isSelf = member.user_id === currentUserId;
-          const deprovisioned = isDeprovisioned(member.status);
-          // A role change on a deprovisioned member is meaningless, and the
-          // caller cannot change their own role through this roster.
-          const editable = canManageRoles && !isSelf && !deprovisioned;
-          const busy = pendingId === member.id;
-          // Lifecycle actions never apply to the caller's own row; otherwise
-          // they follow the membership state and the caller's capability.
-          const actions = canManageMemberships && !isSelf ? lifecycleActions(member.status) : [];
-          const actionBusy = pendingActionId === member.id;
-          const expanded = expandedUserId === member.user_id;
-          return (
-            <Fragment key={member.id}>
-              <tr className="admin__row">
-              <td>
-                <span className="admin__member-name">{userLabel(member.user_id)}</span>
-                {member.title ? (
-                  <span className="admin__member-title">{member.title}</span>
-                ) : null}
-                {isSelf ? <span className="admin__badge">You</span> : null}
-              </td>
-              <td>
-                {editable ? (
-                  <select
-                    className="admin__select"
-                    aria-label={`Role for ${userLabel(member.user_id)}`}
-                    value={member.role}
-                    disabled={busy}
-                    onChange={(event) => {
-                      const role = event.target.value as OrganizationRole;
-                      if (role === member.role) return;
-                      setPendingId(member.id);
-                      void onRoleChange(member, role).finally(() => setPendingId(null));
-                    }}
-                  >
-                    {options.map((role) => (
-                      <option key={role} value={role}>
-                        {ROLE_LABELS[role]}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="admin__role-static">{ROLE_LABELS[member.role]}</span>
-                )}
-              </td>
-              <td>
-                <span className={`admin__status admin__status--${member.status}`}>
-                  {membershipStatusLabel(member.status)}
-                </span>
-              </td>
-              <td>
-                <ManagerCell
-                  member={member}
-                  candidates={managerCandidates.filter((m) => m.user_id !== member.user_id)}
-                  editable={canManageMemberships && !isSelf && !deprovisioned}
-                  busy={pendingManagerId === member.id}
-                  userLabel={userLabel}
-                  onChange={(managerUserId) => {
-                    setPendingManagerId(member.id);
-                    void onManagerChange(member, managerUserId).finally(() =>
-                      setPendingManagerId(null),
-                    );
-                  }}
-                />
-              </td>
-              <td>
-                <div className="admin__actions">
-                  {actions.map((action) => {
-                    // Deprovisioning is terminal, so it needs an explicit
-                    // confirmation; suspend/reactivate are reversible.
-                    const confirmText =
-                      action === "deprovision"
-                        ? `Deprovision ${userLabel(member.user_id)}? This cannot be undone.`
-                        : null;
-                    return (
-                      <button
-                        key={action}
-                        type="button"
-                        className={`button admin__action admin__action--${action}`}
-                        disabled={actionBusy || busy}
-                        onClick={() => {
-                          if (confirmText && !window.confirm(confirmText)) return;
-                          setPendingActionId(member.id);
-                          void onLifecycleAction(member, action).finally(() =>
-                            setPendingActionId(null),
-                          );
-                        }}
-                      >
-                        {LIFECYCLE_LABELS[action]}
-                      </button>
-                    );
-                  })}
-                  {actions.length === 0 ? <span className="admin__muted">—</span> : null}
-                  {canManageMemberships && identitiesAvailable ? (
-                    <button
-                      type="button"
-                      className="button admin__action"
-                      aria-expanded={expanded}
-                      aria-label={`Identities for ${userLabel(member.user_id)}`}
-                      onClick={() =>
-                        setExpandedUserId(expanded ? null : member.user_id)
-                      }
-                    >
-                      {expanded ? "Hide identities" : "Identities"}
-                    </button>
+    <>
+      {inviteToolbar}
+      {inviteForm}
+      <table className="admin__table">
+        <thead>
+          <tr>
+            <th scope="col">Member</th>
+            <th scope="col">Role</th>
+            <th scope="col">Status</th>
+            <th scope="col">Reports to</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((member) => {
+            const isSelf = member.user_id === currentUserId;
+            const deprovisioned = isDeprovisioned(member.status);
+            // A role change on a deprovisioned member is meaningless, and the
+            // caller cannot change their own role through this roster.
+            const editable = canManageRoles && !isSelf && !deprovisioned;
+            const busy = pendingId === member.id;
+            // Lifecycle actions never apply to the caller's own row; otherwise
+            // they follow the membership state and the caller's capability.
+            const actions = canManageMemberships && !isSelf ? lifecycleActions(member.status) : [];
+            const actionBusy = pendingActionId === member.id;
+            const expanded = expandedUserId === member.user_id;
+            return (
+              <Fragment key={member.id}>
+                <tr className="admin__row">
+                <td>
+                  <span className="admin__member-name">{userLabel(member.user_id)}</span>
+                  {member.title ? (
+                    <span className="admin__member-title">{member.title}</span>
                   ) : null}
-                </div>
-              </td>
-              </tr>
-              {expanded && onListIdentities && onLinkIdentity && onUnlinkIdentity ? (
-                <tr className="admin__row-detail">
-                  <td colSpan={5}>
-                    <MemberIdentitiesPanel
-                      member={member}
-                      userLabel={userLabel}
-                      canEdit={canManageIdentityLinks(callerRole, member.role)}
-                      load={onListIdentities}
-                      link={onLinkIdentity}
-                      unlink={onUnlinkIdentity}
-                    />
-                  </td>
+                  {isSelf ? <span className="admin__badge">You</span> : null}
+                </td>
+                <td>
+                  {editable ? (
+                    <select
+                      className="admin__select"
+                      aria-label={`Role for ${userLabel(member.user_id)}`}
+                      value={member.role}
+                      disabled={busy}
+                      onChange={(event) => {
+                        const role = event.target.value as OrganizationRole;
+                        if (role === member.role) return;
+                        setPendingId(member.id);
+                        void onRoleChange(member, role).finally(() => setPendingId(null));
+                      }}
+                    >
+                      {options.map((role) => (
+                        <option key={role} value={role}>
+                          {ROLE_LABELS[role]}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="admin__role-static">{ROLE_LABELS[member.role]}</span>
+                  )}
+                </td>
+                <td>
+                  <span className={`admin__status admin__status--${member.status}`}>
+                    {membershipStatusLabel(member.status)}
+                  </span>
+                </td>
+                <td>
+                  <ManagerCell
+                    member={member}
+                    candidates={managerCandidates.filter((m) => m.user_id !== member.user_id)}
+                    editable={canManageMemberships && !isSelf && !deprovisioned}
+                    busy={pendingManagerId === member.id}
+                    userLabel={userLabel}
+                    onChange={(managerUserId) => {
+                      setPendingManagerId(member.id);
+                      void onManagerChange(member, managerUserId).finally(() =>
+                        setPendingManagerId(null),
+                      );
+                    }}
+                  />
+                </td>
+                <td>
+                  <div className="admin__actions">
+                    {actions.map((action) => {
+                      // Deprovisioning is terminal, so it needs an explicit
+                      // confirmation; suspend/reactivate are reversible.
+                      const confirmText =
+                        action === "deprovision"
+                          ? `Deprovision ${userLabel(member.user_id)}? This cannot be undone.`
+                          : null;
+                      return (
+                        <button
+                          key={action}
+                          type="button"
+                          className={`button admin__action admin__action--${action}`}
+                          disabled={actionBusy || busy}
+                          onClick={() => {
+                            if (confirmText && !window.confirm(confirmText)) return;
+                            setPendingActionId(member.id);
+                            void onLifecycleAction(member, action).finally(() =>
+                              setPendingActionId(null),
+                            );
+                          }}
+                        >
+                          {LIFECYCLE_LABELS[action]}
+                        </button>
+                      );
+                    })}
+                    {actions.length === 0 ? <span className="admin__muted">—</span> : null}
+                    {canManageMemberships && identitiesAvailable ? (
+                      <button
+                        type="button"
+                        className="button admin__action"
+                        aria-expanded={expanded}
+                        aria-label={`Identities for ${userLabel(member.user_id)}`}
+                        onClick={() =>
+                          setExpandedUserId(expanded ? null : member.user_id)
+                        }
+                      >
+                        {expanded ? "Hide identities" : "Identities"}
+                      </button>
+                    ) : null}
+                  </div>
+                </td>
                 </tr>
-              ) : null}
-            </Fragment>
-          );
-        })}
-      </tbody>
-    </table>
+                {expanded && onListIdentities && onLinkIdentity && onUnlinkIdentity ? (
+                  <tr className="admin__row-detail">
+                    <td colSpan={5}>
+                      <MemberIdentitiesPanel
+                        member={member}
+                        userLabel={userLabel}
+                        canEdit={canManageIdentityLinks(callerRole, member.role)}
+                        load={onListIdentities}
+                        link={onLinkIdentity}
+                        unlink={onUnlinkIdentity}
+                      />
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
   );
 }
 

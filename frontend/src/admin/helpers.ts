@@ -18,6 +18,9 @@ import type {
   OrganizationStatus,
   OrgCapability,
   OrgUnitType,
+  User,
+  UserList,
+  UserListQuery,
 } from "../api/types";
 import { SENSITIVE_AGENT_CAPABILITIES } from "../api/types";
 
@@ -337,4 +340,43 @@ export function resolveOpenCapability(
   const first = options[0];
   if (first === undefined) return null;
   return options.includes(selected) ? selected : first;
+}
+
+/** The server's `MAX_PAGE_SIZE`, so one invite page is the largest window allowed. */
+export const INVITE_CANDIDATE_PAGE_SIZE = 100;
+
+/** Bound on pages walked while collecting invite candidates (1000 accounts). */
+export const INVITE_CANDIDATE_MAX_PAGES = 10;
+
+export interface InviteCandidates {
+  items: User[];
+  /** False when the walk stopped at the page cap, so `items` is only a prefix. */
+  complete: boolean;
+}
+
+/**
+ * Collect every account the caller may invite, page by page.
+ *
+ * `GET /users` is paged and its default window (20) is smaller than a tenant's
+ * roster, so one request would silently hide the 21st account — and a picker
+ * that then said "everyone is already a member" would be claiming something it
+ * cannot know. The walk stops when the server's `total` is reached, or at
+ * `INVITE_CANDIDATE_MAX_PAGES`; in the latter case `complete` is false and the
+ * form says the list is a prefix instead of implying it is whole.
+ */
+export async function collectInviteCandidates(
+  fetchPage: (query: UserListQuery) => Promise<UserList>,
+): Promise<InviteCandidates> {
+  const items: User[] = [];
+  for (let page = 0; page < INVITE_CANDIDATE_MAX_PAGES; page += 1) {
+    const result = await fetchPage({
+      limit: INVITE_CANDIDATE_PAGE_SIZE,
+      offset: items.length,
+    });
+    items.push(...result.items);
+    if (result.items.length === 0 || items.length >= result.meta.total) {
+      return { items, complete: true };
+    }
+  }
+  return { items, complete: false };
 }

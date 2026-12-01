@@ -12,8 +12,11 @@ import {
   AUDIT_RESULT_LABELS,
   canDecide,
   canRevoke,
+  collectInviteCandidates,
   describeMetadata,
   hasCapability,
+  INVITE_CANDIDATE_MAX_PAGES,
+  INVITE_CANDIDATE_PAGE_SIZE,
   isAwaitingSecondSignature,
   isDeprovisioned,
   LIFECYCLE_LABELS,
@@ -266,5 +269,94 @@ describe("openableCapabilities / resolveOpenCapability", () => {
 
   it("returns null when the agent holds no sensitive capability", () => {
     expect(resolveOpenCapability(agent(["read_note"]), "delete_note")).toBeNull();
+  });
+});
+
+describe("collectInviteCandidates", () => {
+  const users = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `user-${from + index}`,
+      email: `user-${from + index}@example.test`,
+      display_name: `User ${from + index}`,
+    }));
+
+  /** A pager over `total` accounts that records every window it was asked for. */
+  const pager = (total: number) => {
+    const windows: { limit: number; offset: number }[] = [];
+    const fetchPage = async (query: { limit?: number; offset?: number }) => {
+      const limit = query.limit ?? 20;
+      const offset = query.offset ?? 0;
+      windows.push({ limit, offset });
+      const remaining = Math.max(0, total - offset);
+      return {
+        items: users(offset, Math.min(limit, remaining)),
+        meta: { total, limit, offset },
+      };
+    };
+    return { fetchPage, windows };
+  };
+
+  it("asks for the server's largest window", async () => {
+    const { fetchPage, windows } = pager(3);
+    await collectInviteCandidates(fetchPage);
+    expect(windows[0]?.limit).toBe(INVITE_CANDIDATE_PAGE_SIZE);
+  });
+
+  it("walks every page until the server's total is reached", async () => {
+    // 250 accounts is three windows: the default 20 would have shown only 8%
+    // of them, which is the defect this walk exists to prevent.
+    const total = 250;
+    const { fetchPage, windows } = pager(total);
+
+    const result = await collectInviteCandidates(fetchPage);
+
+    expect(result.complete).toBe(true);
+    expect(result.items).toHaveLength(total);
+    expect(result.items[total - 1]?.id).toBe(`user-${total - 1}`);
+    expect(windows.map((window) => window.offset)).toEqual(
+      Array.from({ length: Math.ceil(total / INVITE_CANDIDATE_PAGE_SIZE) }, (_, page) => {
+        return page * INVITE_CANDIDATE_PAGE_SIZE;
+      }),
+    );
+  });
+
+  it("stops at the page cap and reports the list as incomplete", async () => {
+    const { fetchPage, windows } = pager(5000);
+
+    const result = await collectInviteCandidates(fetchPage);
+
+    expect(windows).toHaveLength(INVITE_CANDIDATE_MAX_PAGES);
+    expect(result.complete).toBe(false);
+    expect(result.items).toHaveLength(INVITE_CANDIDATE_MAX_PAGES * INVITE_CANDIDATE_PAGE_SIZE);
+  });
+
+  it("treats an empty page as the end even when total disagrees", async () => {
+    const fetchPage = async () => ({
+      items: [],
+      meta: { total: 999, limit: INVITE_CANDIDATE_PAGE_SIZE, offset: 0 },
+    });
+
+    const result = await collectInviteCandidates(fetchPage);
+
+    expect(result).toEqual({ items: [], complete: true });
+  });
+
+  it("keeps walking when a short page does not reach the total", async () => {
+    const windows: number[] = [];
+    const fetchPage = async (query: { limit?: number; offset?: number }) => {
+      const offset = query.offset ?? 0;
+      windows.push(offset);
+      const size = offset === 0 ? 3 : 7;
+      return {
+        items: users(offset, Math.min(size, 10 - offset)),
+        meta: { total: 10, limit: query.limit ?? 20, offset },
+      };
+    };
+
+    const result = await collectInviteCandidates(fetchPage);
+
+    expect(result.items).toHaveLength(10);
+    expect(result.complete).toBe(true);
+    expect(windows).toEqual([0, 3]);
   });
 });

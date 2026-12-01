@@ -366,6 +366,49 @@
   min-width: 180px;
 }
 
+/* -- member invitation -------------------------------------------------- */
+
+.admin__roster-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.5rem;
+}
+
+.admin__invite {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+}
+
+.admin__invite-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.admin__invite-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.5rem 0.75rem;
+}
+
+.admin__invite-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.admin__invite-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
 .admin__actions {
   display: flex;
   flex-wrap: wrap;

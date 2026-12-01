@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { NotesApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import type {
+  MemberInviteInput,
   Membership,
   MembershipList,
   Organization,
@@ -21,6 +22,7 @@ import { AdminOrgChart } from "./AdminOrgChart";
 import { AdminMembers } from "./AdminMembers";
 import { AdminAuditLog } from "./AdminAuditLog";
 import {
+  collectInviteCandidates,
   hasCapability,
   organizationStatusLabel,
   ROLE_LABELS,
@@ -70,6 +72,7 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const loadOrganizations = useCallback(async () => {
     setLoadingOrgs(true);
@@ -106,6 +109,7 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
       latestRequestedOrg.current = organizationId;
       setLoadingDetail(true);
       setDetailError(null);
+      setActionNotice(null);
       // Clear the previous organization's data so it cannot flash while the
       // new one loads.
       setMembers([]);
@@ -334,6 +338,32 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
     [api, selected],
   );
 
+  // Adding an existing user to the organization. Unlike the structure handlers
+  // this one does not raise the console banner: the invite form is its only
+  // caller and renders the failure beside the fields that caused it, so a banner
+  // would say the same thing twice. It still rethrows, so the form keeps what
+  // was typed.
+  const onInviteMember = useCallback(
+    async (input: MemberInviteInput) => {
+      if (!selected) throw new Error("No organization is selected.");
+      setActionNotice(null);
+      const membership = await api.inviteMember(selected.id, input);
+      setMembers((current) => [...current, membership]);
+      setActionNotice(
+        `Added ${userLabel(membership.user_id)} to the organization as ${
+          ROLE_LABELS[membership.role]
+        }.`,
+      );
+      return membership;
+    },
+    [api, selected, userLabel],
+  );
+
+  const loadInviteCandidates = useCallback(
+    async () => collectInviteCandidates((query) => api.listUsers(query)),
+    [api],
+  );
+
   const onAddTeamMember = useCallback(
     async (teamId: string, userId: string, role: TeamRole) => {
       if (!selected) return;
@@ -477,6 +507,11 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   {actionError}
                 </Banner>
               ) : null}
+              {actionNotice ? (
+                <Banner tone="notice" onDismiss={() => setActionNotice(null)}>
+                  {actionNotice}
+                </Banner>
+              ) : null}
 
               {loadingDetail ? (
                 <p className="admin__loading">Loading details…</p>
@@ -494,6 +529,8 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   onListIdentities={onListIdentities}
                   onLinkIdentity={onLinkIdentity}
                   onUnlinkIdentity={onUnlinkIdentity}
+                  onInviteMember={onInviteMember}
+                  loadInviteCandidates={loadInviteCandidates}
                 />
               ) : tab === "structure" ? (
                 <AdminOrgChart

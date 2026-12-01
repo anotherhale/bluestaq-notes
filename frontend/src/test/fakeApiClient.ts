@@ -39,6 +39,7 @@ import type {
   Folder,
   FolderInput,
   FolderList,
+  MemberInviteInput,
   MemberManagerChangeInput,
   MemberRoleChangeInput,
   Membership,
@@ -74,6 +75,7 @@ import type {
   UnitStatus,
   UnlinkExternalIdentityResult,
   UserList,
+  UserListQuery,
 } from "../api/types";
 
 interface FakeUser {
@@ -691,11 +693,18 @@ export class FakeApiClient implements NotesApi {
     return { id: user.id, email: user.email, display_name: user.display_name, status: user.status };
   }
 
-  async listUsers(): Promise<UserList> {
+  async listUsers(query: UserListQuery = {}): Promise<UserList> {
     this.guard();
     this.currentUserId();
-    const items = this.users.map(({ id, email, display_name }) => ({ id, email, display_name }));
-    return { items, meta: { total: items.length, limit: 20, offset: 0 } };
+    const all = this.users.map(({ id, email, display_name }) => ({ id, email, display_name }));
+    // The route is paged and defaults to 20 (`DEFAULT_PAGE_SIZE`), which the
+    // invite picker must not mistake for the whole tenant.
+    const limit = query.limit ?? 20;
+    const offset = query.offset ?? 0;
+    return {
+      items: all.slice(offset, offset + limit),
+      meta: { total: all.length, limit, offset },
+    };
   }
 
   async listNotes(query: NoteListQuery = {}): Promise<NoteList> {
@@ -1466,6 +1475,55 @@ export class FakeApiClient implements NotesApi {
     this.requireOrganization(organizationId);
     const items = this.memberships.filter((m) => m.organization_id === organizationId);
     return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
+  }
+
+  /**
+   * Add an existing user to the organization.
+   *
+   * The guard order is the server's, and it matters: capability is checked
+   * before the role ceiling (403), and the role ceiling before any state check
+   * (422), so an org_admin asking for org_owner is refused for the reason the
+   * server would give.
+   */
+  async inviteMember(
+    organizationId: string,
+    input: MemberInviteInput,
+  ): Promise<Membership> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_memberships")) {
+      throw forbidden("you do not have permission to manage memberships");
+    }
+    if (RANK[input.role] > RANK[actor.role]) {
+      throw forbidden("cannot assign a role more privileged than your own");
+    }
+    if (!this.users.some((user) => user.id === input.user_id)) {
+      throw invalidInput("user does not exist");
+    }
+    if (this.membership(organizationId, input.user_id)) {
+      throw invalidInput("user is already a member of this organization");
+    }
+    const managerUserId = input.manager_user_id ?? null;
+    if (managerUserId !== null && !this.membership(organizationId, managerUserId)) {
+      throw invalidInput("manager is not a member of this organization");
+    }
+    const created: FakeMembership = {
+      id: nextId("membership"),
+      organization_id: organizationId,
+      user_id: input.user_id,
+      role: input.role,
+      status: "active",
+      manager_user_id: managerUserId,
+      title: input.title ?? null,
+      created_at: ISO,
+      updated_at: ISO,
+    };
+    this.memberships.push(created);
+    this.recordAudit(organizationId, actor.user_id, "member.invited", "membership", created.id, {
+      user_id: created.user_id,
+      role: created.role,
+    });
+    return { ...created };
   }
 
   async changeMemberRole(
