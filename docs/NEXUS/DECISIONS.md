@@ -495,3 +495,27 @@ smuggle in.
 **Ordering matters too.** The fake mirrors the server's check *order*: a team in another organization
 is 404 before the target's organization membership is examined (422). Inverting that order would teach
 the UI to render the wrong error for a foreign team and would hide a real server change if one landed.
+
+## D-102 — A read gate and a write gate are different gates, and the console must show the difference (NEX-132, `fec35d5`)
+
+**Context.** The identity-link routes have two authorization levels that do not coincide. Reading a
+member's links requires `manage_memberships`. Linking or unlinking requires `manage_memberships`
+*and* refuses a target whose role outranks the actor (`target.role.rank > actor.role.rank` → 403),
+because attaching an IdP subject to a more privileged account is a takeover route.
+
+**Decision.** The console renders the panel on the *read* gate and withholds only the *write*
+controls on the rank guard, saying why in place of the form. The rank comparison uses the same
+ordering as the server (`org_member` 1 … `org_owner` 5, verified value-for-value against
+`_ORG_ROLE_RANK`).
+
+**Alternatives rejected.** (a) Hide the whole panel when the rank guard would fail — that hides a
+read the server explicitly permits, and the one case where an investigator most needs it (who can
+log in as the owner?). (b) Show the controls and let the 403 teach the operator — an offered control
+that is always refused is a lie about capability, and it turns a permission decision into a
+user-facing error. (c) Client-side "am I an admin?" role-name checks — the server's capability
+matrix is the authority; NEX-128 already had to correct a client-side copy that had drifted.
+
+**The same reasoning produced the three-valued read rule** (NEX-131): "I could not read this" is not
+"there is nothing to read". `onListIdentities` throws rather than returning `[]` when no
+organization is selected, so an unavailable read can never be rendered as "No external identities
+are linked."

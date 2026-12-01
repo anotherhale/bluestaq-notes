@@ -1610,5 +1610,147 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "ROADMAP M4.1/M4.2/M4.3 statuses are now PARTIAL; the delivered/not-delivered split is prose, so the next run must re-verify against the code rather than trust the row"
+      }
+    ],
+    "notes": [],
+    "pr": 50,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "state artifacts match what actually merged (PR #49, 51a0d40)"
+      },
+      {
+        "satisfied": true,
+        "text": "reviewed content verified at the merge commit, not the reviewed SHA"
+      },
+      {
+        "satisfied": true,
+        "text": "ROADMAP no longer claims NOT STARTED for shipped slices"
+      },
+      {
+        "satisfied": true,
+        "text": "the MEDIUM roster defect and its fix are recorded with evidence"
+      },
+      {
+        "satisfied": true,
+        "text": "no product code changed in this PR"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "6c0c9c8d239b15b5b76bece643533564d6c00535",
+    "validation": [
+      {
+        "command": ".venv/bin/ruff format --check (411 files)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": ".venv/bin/mypy (173 files)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CHECKPOINT.json reloaded as valid JSON",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "reviews.json diff additive-only",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "gh pr checks 50 (CI 2/2 green, per step)",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "subject cap 512 vs server 255 -- fixed"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "unavailable read returned empty list -- fixed"
+      }
+    ],
+    "notes": [],
+    "pr": 51,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "member identity links reachable in console"
+      },
+      {
+        "satisfied": true,
+        "text": "gates mirror server (manage_memberships + rank)"
+      },
+      {
+        "satisfied": true,
+        "text": "targets ai-dev"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "fec35d5b8338621152e1887a8b87bcd2b3aaebf6",
+    "validation": [
+      {
+        "command": "npx tsc -b --force",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npx eslint .",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npx vitest run",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npx vite build",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python3 /tmp/smoke_identities.py",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "gh pr checks 51 (Backend+Frontend)",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

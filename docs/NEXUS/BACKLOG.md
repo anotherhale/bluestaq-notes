@@ -4825,3 +4825,36 @@ empty team, per the MEDIUM defect fixed in-PR.
 **Evidence:** THEMIS `APPROVE_WITH_NOTES` at `5e45620`, 0 remediation cycles;
 frontend 252 tests; backend unchanged 2708 passed / 4 skipped; CI 2/2 green per
 step; live sqlite smoke matched the fake on 201/200/403/204 and 422/422/201.
+
+## NEX-132 — Member external identity links reachable from the console (run `NEX-2026-12-01-132`)
+
+| Field | Value |
+| --- | --- |
+| Phase | 4 |
+| Priority | P3 (admin platform, Issue #2) |
+| Status | **VERIFIED / MERGED** (PR #51, squash `34c7b3c`) |
+| Dependencies | NEX-091 (identity-link backend), NEX-131 (member rows in the console) |
+
+**Gap found by survey, not invented.** `ListUserExternalIdentities`, `LinkExternalIdentity` and
+`UnlinkExternalIdentity` were complete, gated (`manage_memberships` + a rank guard) and audited,
+and no frontend surface existed for any of them.
+
+**Delivered:** `ExternalIdentity`/`ExternalIdentityList`/`ExternalIdentityLinkInput`/
+`UnlinkExternalIdentityResult` wire types; `listMemberIdentities`/`linkMemberIdentity`/
+`unlinkMemberIdentity` on `NotesApi`; an expandable per-member identities panel (list, link,
+unlink-with-confirm, `sessions_revoked` reported); fake mirroring the server's rules and ordering.
+
+**Deliberate asymmetry:** reads need only `manage_memberships`, link/unlink additionally refuse a
+more privileged target. An `org_admin` therefore sees an owner's links but no controls, and is
+told why.
+
+**Not delivered (deliberately):** no self-service identity linking (the backend is explicit that
+a link is login authority and belongs to an operator), and no bulk view of every link in the
+tenant — no such endpoint exists.
+
+**Known limits:** link/unlink update local state from the server's returned record rather than
+re-reading the list (fine for a single-operator console); the identities control also appears on
+the caller's own row, where the server permits the operation but no test covers it.
+
+**Evidence:** THEMIS `APPROVE_WITH_NOTES` at `fec35d5`, 0 remediation cycles; frontend 269 tests;
+live sqlite smoke 17/17; CI 2/2 green per step.
