@@ -660,6 +660,248 @@ class TestOrganizationHierarchy:
         assert response.status_code in (404, 422), response.text
 
 
+class TestUnitAndTeamRename:
+    """Renaming is a display change; the slug is the stable handle and stays.
+
+    The domain already had ``OrganizationUnit.rename`` and ``Team.rename`` and
+    nothing called them, so a typo in a team name was permanent from every
+    surface. These pin the contract the console now depends on.
+    """
+
+    def _audit_actions(self, client: TestClient, actor: str, org_id: str) -> list[dict]:
+        response = client.get(
+            f"/api/v1/organizations/{org_id}/audit-events",
+            headers=auth_headers(actor),
+            params={"limit": 100},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["items"]
+
+    def test_rename_a_unit_keeps_its_slug(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        unit = create_unit(client, ALICE, org["id"], "engineering")
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/units/{unit['id']}",
+            headers=auth_headers(ALICE),
+            json={"name": "Product Engineering"},
+        )
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["name"] == "Product Engineering"
+        assert body["slug"] == "engineering"
+        assert body["version"] == unit["version"] + 1
+        assert body["id"] == unit["id"]
+        assert body["parent_id"] == unit["parent_id"]
+        assert body["unit_type"] == unit["unit_type"]
+        # The response is built from the in-memory entity, so it would show the
+        # new name even if nothing were committed. Re-read through a second
+        # request to prove the rename reached storage.
+        listed = client.get(
+            f"/api/v1/organizations/{org['id']}/units", headers=auth_headers(ALICE)
+        ).json()["items"]
+        assert [u["name"] for u in listed] == ["Product Engineering"]
+
+    def test_rename_a_team_keeps_its_slug(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        unit = create_unit(client, ALICE, org["id"], "engineering")
+        team = client.post(
+            f"/api/v1/organizations/{org['id']}/teams",
+            headers=auth_headers(ALICE),
+            json={"unit_id": unit["id"], "name": "Core", "slug": "core"},
+        ).json()
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/teams/{team['id']}",
+            headers=auth_headers(ALICE),
+            json={"name": "Platform Core"},
+        )
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["name"] == "Platform Core"
+        assert body["slug"] == "core"
+        assert body["unit_id"] == team["unit_id"]
+        assert body["version"] == team["version"] + 1
+        listed = client.get(
+            f"/api/v1/organizations/{org['id']}/teams", headers=auth_headers(ALICE)
+        ).json()["items"]
+        assert [t["name"] for t in listed] == ["Platform Core"]
+
+    def test_a_rename_is_audited_with_both_names(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        unit = create_unit(client, ALICE, org["id"], "engineering")
+
+        client.patch(
+            f"/api/v1/organizations/{org['id']}/units/{unit['id']}",
+            headers=auth_headers(ALICE),
+            json={"name": "Product Engineering"},
+        )
+
+        renamed = [
+            e
+            for e in self._audit_actions(client, ALICE, org["id"])
+            if e["action"] == "unit.renamed"
+        ]
+        assert len(renamed) == 1
+        event = renamed[0]
+        assert event["resource_type"] == "unit"
+        assert event["resource_id"] == unit["id"]
+        # The event must say what changed, not merely that something did.
+        assert event["metadata"]["previous_name"] == "Engineering"
+        assert event["metadata"]["name"] == "Product Engineering"
+        assert event["metadata"]["slug"] == "engineering"
+
+    def test_a_team_rename_is_audited(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        unit = create_unit(client, ALICE, org["id"], "engineering")
+        team = client.post(
+            f"/api/v1/organizations/{org['id']}/teams",
+            headers=auth_headers(ALICE),
+            json={"unit_id": unit["id"], "name": "Core", "slug": "core"},
+        ).json()
+
+        client.patch(
+            f"/api/v1/organizations/{org['id']}/teams/{team['id']}",
+            headers=auth_headers(ALICE),
+            json={"name": "Platform Core"},
+        )
+
+        renamed = [
+            e
+            for e in self._audit_actions(client, ALICE, org["id"])
+            if e["action"] == "team.renamed"
+        ]
+        assert len(renamed) == 1
+        assert renamed[0]["metadata"]["previous_name"] == "Core"
+
+    def test_a_plain_member_cannot_rename(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        unit = create_unit(client, ALICE, org["id"], "engineering")
+        invite(client, ALICE, org["id"], BOB, "org_member")
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/units/{unit['id']}",
+            headers=auth_headers(BOB),
+            json={"name": "Renamed"},
+        )
+
+        # Bob can see the organization, so this is a known-but-insufficient
+        # permission: 403, not a 404 that would pretend it does not exist.
+        assert response.status_code == 403, response.text
+        listed = client.get(
+            f"/api/v1/organizations/{org['id']}/units", headers=auth_headers(ALICE)
+        ).json()["items"]
+        assert [u["name"] for u in listed] == ["Engineering"]
+
+    def test_a_plain_member_cannot_rename_a_team(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        unit = create_unit(client, ALICE, org["id"], "engineering")
+        team = client.post(
+            f"/api/v1/organizations/{org['id']}/teams",
+            headers=auth_headers(ALICE),
+            json={"unit_id": unit["id"], "name": "Core", "slug": "core"},
+        ).json()
+        invite(client, ALICE, org["id"], BOB, "org_member")
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/teams/{team['id']}",
+            headers=auth_headers(BOB),
+            json={"name": "Renamed"},
+        )
+
+        assert response.status_code == 403, response.text
+
+    def test_an_auditor_cannot_rename(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        unit = create_unit(client, ALICE, org["id"], "engineering")
+        invite(client, ALICE, org["id"], CAROL, "org_auditor")
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/units/{unit['id']}",
+            headers=auth_headers(CAROL),
+            json={"name": "Renamed"},
+        )
+
+        assert response.status_code == 403, response.text
+
+    def test_a_unit_in_another_org_cannot_be_renamed(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        other = create_org(client, ALICE, "other-org")
+        foreign = create_unit(client, ALICE, other["id"], "foreign")
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/units/{foreign['id']}",
+            headers=auth_headers(ALICE),
+            json={"name": "Hijacked"},
+        )
+
+        assert response.status_code == 404, response.text
+        still = client.get(
+            f"/api/v1/organizations/{other['id']}/units", headers=auth_headers(ALICE)
+        ).json()["items"]
+        assert [u["name"] for u in still] == ["Foreign"]
+
+    def test_a_team_in_another_org_cannot_be_renamed(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        other = create_org(client, ALICE, "other-org")
+        unit = create_unit(client, ALICE, other["id"], "foreign")
+        team = client.post(
+            f"/api/v1/organizations/{other['id']}/teams",
+            headers=auth_headers(ALICE),
+            json={"unit_id": unit["id"], "name": "Core", "slug": "core"},
+        ).json()
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/teams/{team['id']}",
+            headers=auth_headers(ALICE),
+            json={"name": "Hijacked"},
+        )
+
+        assert response.status_code == 404, response.text
+
+    def test_a_whitespace_only_name_is_rejected(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        unit = create_unit(client, ALICE, org["id"], "engineering")
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/units/{unit['id']}",
+            headers=auth_headers(ALICE),
+            json={"name": "   "},
+        )
+
+        # ``min_length=1`` cannot catch a name that is only spaces; the domain
+        # name type does, and the rename must not silently blank the label.
+        assert response.status_code == 422, response.text
+
+    def test_an_over_long_name_is_rejected(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        unit = create_unit(client, ALICE, org["id"], "engineering")
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/units/{unit['id']}",
+            headers=auth_headers(ALICE),
+            json={"name": "x" * 200},
+        )
+
+        assert response.status_code == 422, response.text
+
+    def test_a_rename_cannot_set_the_slug(self, client: TestClient) -> None:
+        org = create_org(client, ALICE, "acme")
+        unit = create_unit(client, ALICE, org["id"], "engineering")
+
+        response = client.patch(
+            f"/api/v1/organizations/{org['id']}/units/{unit['id']}",
+            headers=auth_headers(ALICE),
+            json={"name": "Product Engineering", "slug": "product"},
+        )
+
+        # StrictModel refuses unknown fields: a caller cannot smuggle a slug
+        # change through the rename route.
+        assert response.status_code == 422, response.text
+
+
 class TestTeamMembership:
     def test_add_and_remove_team_member(self, client: TestClient) -> None:
         org = create_org(client, ALICE, "acme")

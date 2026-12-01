@@ -60,6 +60,7 @@ import type {
   OrgUnitCreateInput,
   OrgUnitList,
   OrgUnitMoveInput,
+  OrgUnitRenameInput,
   OrgUnitType,
   Permission,
   PermissionGrantInput,
@@ -70,6 +71,7 @@ import type {
   TeamMemberAddInput,
   TeamMembership,
   TeamMembershipList,
+  TeamRenameInput,
   TeamRole,
   TeamStatus,
   UnitStatus,
@@ -1218,6 +1220,67 @@ export class FakeApiClient implements NotesApi {
     unit.updated_at = ISO;
     this.recordAudit(organizationId, actor.user_id, "unit.moved", "unit", unit.id);
     return unit;
+  }
+
+  async renameOrgUnit(
+    organizationId: string,
+    unitId: string,
+    input: OrgUnitRenameInput,
+  ): Promise<OrgUnit> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_units")) {
+      throw forbidden("you do not have permission to manage units");
+    }
+    // A unit in another organization is absent, not a validation error: the
+    // server answers 404 so existence does not leak across tenants.
+    const unit = this.units.find(
+      (u) => u.id === unitId && u.organization_id === organizationId,
+    );
+    if (!unit) throw notFound();
+    const name = input.name.trim();
+    // The server validates the name in the domain, not only in the schema.
+    if (!name) throw invalidInput("name must not be empty");
+    if (name.length > 120) throw invalidInput("name must be at most 120 characters");
+    const previous = unit.name;
+    unit.name = name;
+    unit.version += 1;
+    unit.updated_at = ISO;
+    this.recordAudit(organizationId, actor.user_id, "unit.renamed", "unit", unit.id, {
+      slug: unit.slug,
+      previous_name: previous,
+      name,
+    });
+    return unit;
+  }
+
+  async renameTeam(
+    organizationId: string,
+    teamId: string,
+    input: TeamRenameInput,
+  ): Promise<Team> {
+    this.guard();
+    const { membership: actor } = this.requireOrganization(organizationId);
+    if (!this.capabilitiesOf(actor.role).includes("manage_teams")) {
+      throw forbidden("you do not have permission to manage teams");
+    }
+    const team = this.teams.find(
+      (t) => t.id === teamId && t.organization_id === organizationId,
+    );
+    if (!team) throw notFound();
+    const name = input.name.trim();
+    if (!name) throw invalidInput("name must not be empty");
+    if (name.length > 120) throw invalidInput("name must be at most 120 characters");
+    const previous = team.name;
+    team.name = name;
+    team.version += 1;
+    team.updated_at = ISO;
+    this.recordAudit(organizationId, actor.user_id, "team.renamed", "team", team.id, {
+      slug: team.slug,
+      previous_name: previous,
+      name,
+    });
+    return team;
   }
 
   async createTeam(organizationId: string, input: TeamCreateInput): Promise<Team> {

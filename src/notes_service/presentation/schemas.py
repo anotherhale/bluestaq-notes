@@ -388,6 +388,13 @@ class OrganizationUnitMoveRequest(StrictModel):
     parent_id: uuid.UUID | None = None
 
 
+class OrganizationUnitRenameRequest(StrictModel):
+    """Change a unit's display name. The slug is a stable handle and is not
+    part of this request, so a rename cannot silently change URLs or lookups."""
+
+    name: str = Field(min_length=1, max_length=MAX_ORGANIZATION_NAME_LENGTH)
+
+
 class OrganizationUnitResponse(ResponseModel):
     id: uuid.UUID
     organization_id: uuid.UUID
@@ -426,6 +433,12 @@ class TeamCreateRequest(StrictModel):
     name: str = Field(min_length=1, max_length=MAX_ORGANIZATION_NAME_LENGTH)
     slug: str = Field(min_length=1, max_length=MAX_SLUG_LENGTH)
     parent_team_id: uuid.UUID | None = None
+
+
+class TeamRenameRequest(StrictModel):
+    """Change a team's display name; the slug is a stable handle and stays."""
+
+    name: str = Field(min_length=1, max_length=MAX_ORGANIZATION_NAME_LENGTH)
 
 
 class TeamResponse(ResponseModel):

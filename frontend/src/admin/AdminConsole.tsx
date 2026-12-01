@@ -11,9 +11,11 @@ import type {
   OrganizationRole,
   OrgUnitCreateInput,
   OrgUnitList,
+  OrgUnitRenameInput,
   TeamCreateInput,
   TeamList,
   TeamMembership,
+  TeamRenameInput,
   TeamRole,
 } from "../api/types";
 import { Banner } from "../components/Banner";
@@ -338,6 +340,36 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
     [api, selected],
   );
 
+  const onRenameUnit = useCallback(
+    async (unitId: string, input: OrgUnitRenameInput) => {
+      if (!selected) return;
+      setActionError(null);
+      try {
+        const updated = await api.renameOrgUnit(selected.id, unitId, input);
+        setUnits((current) => current.map((u) => (u.id === updated.id ? updated : u)));
+      } catch (error) {
+        setActionError(describe(error, "Could not rename that unit."));
+        throw error;
+      }
+    },
+    [api, selected],
+  );
+
+  const onRenameTeam = useCallback(
+    async (teamId: string, input: TeamRenameInput) => {
+      if (!selected) return;
+      setActionError(null);
+      try {
+        const updated = await api.renameTeam(selected.id, teamId, input);
+        setTeams((current) => current.map((t) => (t.id === updated.id ? updated : t)));
+      } catch (error) {
+        setActionError(describe(error, "Could not rename that team."));
+        throw error;
+      }
+    },
+    [api, selected],
+  );
+
   // Adding an existing user to the organization. Unlike the structure handlers
   // this one does not raise the console banner: the invite form is its only
   // caller and renders the failure beside the fields that caused it, so a banner
@@ -544,7 +576,9 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   canManageTeams={canManageTeams}
                   onCreateUnit={onCreateUnit}
                   onMoveUnit={onMoveUnit}
+                  onRenameUnit={onRenameUnit}
                   onCreateTeam={onCreateTeam}
+                  onRenameTeam={onRenameTeam}
                   onAddTeamMember={onAddTeamMember}
                   onRemoveTeamMember={onRemoveTeamMember}
                 />

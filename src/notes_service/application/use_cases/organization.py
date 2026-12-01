@@ -472,6 +472,57 @@ class MoveOrganizationUnit(OrganizationUseCase):
             return unit
 
 
+class RenameOrganizationUnit(OrganizationUseCase):
+    """Change a unit's display name.
+
+    The slug is deliberately untouched: it is the stable handle other records and
+    links resolve through, so renaming a department must not silently repoint
+    them. Two units may therefore share a name, which is a display concern, while
+    slugs stay unique -- the same split the organization itself already has.
+    """
+
+    def run(
+        self,
+        principal: Principal,
+        *,
+        organization_id: OrganizationId,
+        unit_id: OrganizationUnitId,
+        name: str,
+        correlation_id: str | None = None,
+    ) -> OrganizationUnit:
+        with self._uow_factory() as uow:
+            organization, membership = self._load_organization(
+                uow, organization_id=organization_id, principal=principal
+            )
+            self._require_permission(
+                organization=organization,
+                membership=membership,
+                permission=OrgPermission.MANAGE_UNITS,
+            )
+            unit = uow.organization_units.get(unit_id)
+            if unit is None or str(unit.organization_id) != str(organization.id):
+                raise ResourceNotFound("unit not found")
+            previous = str(unit.name)
+            unit.rename(name=name)
+            uow.organization_units.save(unit)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.UNIT_RENAMED,
+                resource_type="unit",
+                resource_id=unit.id,
+                correlation_id=correlation_id,
+                metadata={
+                    "slug": str(unit.slug),
+                    "previous_name": previous,
+                    "name": str(unit.name),
+                },
+            )
+            uow.commit()
+            return unit
+
+
 # -- teams -----------------------------------------------------------------
 
 
@@ -554,6 +605,51 @@ class ListTeams(OrganizationUseCase):
             if unit_id is not None:
                 return uow.teams.list_for_unit(unit_id)
             return uow.teams.list_for_organization(organization.id)
+
+
+class RenameTeam(OrganizationUseCase):
+    """Change a team's display name; the slug stays as the stable handle."""
+
+    def run(
+        self,
+        principal: Principal,
+        *,
+        organization_id: OrganizationId,
+        team_id: TeamId,
+        name: str,
+        correlation_id: str | None = None,
+    ) -> Team:
+        with self._uow_factory() as uow:
+            organization, membership = self._load_organization(
+                uow, organization_id=organization_id, principal=principal
+            )
+            self._require_permission(
+                organization=organization,
+                membership=membership,
+                permission=OrgPermission.MANAGE_TEAMS,
+            )
+            team = uow.teams.get(team_id)
+            if team is None or str(team.organization_id) != str(organization.id):
+                raise ResourceNotFound("team not found")
+            previous = str(team.name)
+            team.rename(name=name)
+            uow.teams.save(team)
+            self._record(
+                uow,
+                organization_id=organization.id,
+                principal=principal,
+                action=AuditAction.TEAM_RENAMED,
+                resource_type="team",
+                resource_id=team.id,
+                correlation_id=correlation_id,
+                metadata={
+                    "slug": str(team.slug),
+                    "previous_name": previous,
+                    "name": str(team.name),
+                },
+            )
+            uow.commit()
+            return team
 
 
 # -- memberships -----------------------------------------------------------

@@ -244,6 +244,14 @@ export interface OrgUnitMoveInput {
   parent_id: string | null;
 }
 
+/**
+ * Request body for renaming a unit. The slug is the stable handle and is
+ * deliberately absent: a rename cannot repoint links or lookups.
+ */
+export interface OrgUnitRenameInput {
+  name: string;
+}
+
 /** `TeamResponse`. */
 export interface Team {
   id: string;
@@ -269,6 +277,11 @@ export interface TeamCreateInput {
   name: string;
   slug: string;
   parent_team_id?: string | null;
+}
+
+/** Request body for renaming a team; the slug stays as the stable handle. */
+export interface TeamRenameInput {
+  name: string;
 }
 
 /** `MembershipResponse`. */
@@ -395,7 +408,9 @@ export type AuditAction =
   | "organization.updated"
   | "unit.created"
   | "unit.moved"
+  | "unit.renamed"
   | "team.created"
+  | "team.renamed"
   | "team_member.added"
   | "team_member.removed"
   | "member.invited"
@@ -403,7 +418,8 @@ export type AuditAction =
   | "member.manager_changed"
   | "member.suspended"
   | "member.reactivated"
-  | "member.deprovisioned";
+  | "member.deprovisioned"
+  | "audit.exported";
 
 /**
  * The outcome of the mutation. Every event a use case emits today is

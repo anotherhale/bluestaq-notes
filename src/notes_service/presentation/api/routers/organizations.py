@@ -54,6 +54,7 @@ from notes_service.presentation.schemas import (
     OrganizationUnitCreateRequest,
     OrganizationUnitListResponse,
     OrganizationUnitMoveRequest,
+    OrganizationUnitRenameRequest,
     OrganizationUnitResponse,
     OrganizationUpdateRequest,
     PageMeta,
@@ -62,6 +63,7 @@ from notes_service.presentation.schemas import (
     TeamMemberAddRequest,
     TeamMembershipListResponse,
     TeamMembershipResponse,
+    TeamRenameRequest,
     TeamResponse,
     UnlinkExternalIdentityResponse,
 )
@@ -222,6 +224,30 @@ def move_organization_unit(
     return OrganizationUnitResponse.from_domain(unit)
 
 
+@router.patch(
+    "/{organization_id}/units/{unit_id}",
+    response_model=OrganizationUnitResponse,
+    summary="Rename a unit (the slug, a stable handle, is unchanged)",
+    dependencies=[RateLimitDep],
+)
+def rename_organization_unit(
+    organization_id: UUID,
+    unit_id: UUID,
+    payload: OrganizationUnitRenameRequest,
+    principal: PrincipalDep,
+    container: ContainerDep,
+    correlation_id: CorrelationIdDep,
+) -> OrganizationUnitResponse:
+    unit = container.rename_organization_unit().run(
+        principal,
+        organization_id=OrganizationId(str(organization_id)),
+        unit_id=OrganizationUnitId(str(unit_id)),
+        name=payload.name,
+        correlation_id=correlation_id,
+    )
+    return OrganizationUnitResponse.from_domain(unit)
+
+
 # -- teams -----------------------------------------------------------------
 
 
@@ -262,6 +288,30 @@ def create_team(
         name=payload.name,
         slug=payload.slug,
         parent_team_id=TeamId(str(payload.parent_team_id)) if payload.parent_team_id else None,
+        correlation_id=correlation_id,
+    )
+    return TeamResponse.from_domain(team)
+
+
+@router.patch(
+    "/{organization_id}/teams/{team_id}",
+    response_model=TeamResponse,
+    summary="Rename a team (the slug, a stable handle, is unchanged)",
+    dependencies=[RateLimitDep],
+)
+def rename_team(
+    organization_id: UUID,
+    team_id: UUID,
+    payload: TeamRenameRequest,
+    principal: PrincipalDep,
+    container: ContainerDep,
+    correlation_id: CorrelationIdDep,
+) -> TeamResponse:
+    team = container.rename_team().run(
+        principal,
+        organization_id=OrganizationId(str(organization_id)),
+        team_id=TeamId(str(team_id)),
+        name=payload.name,
         correlation_id=correlation_id,
     )
     return TeamResponse.from_domain(team)

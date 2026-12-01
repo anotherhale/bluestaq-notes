@@ -100,7 +100,11 @@ The first version of this console was read-only outside role editing. These
 follow-ups have since been wired, each over endpoints that already existed:
 
 - Structure **editing**: create units and teams (NEX-123, `manage_units` /
-  `manage_teams`).
+  `manage_teams`), and **rename** either one (NEX-134). Renaming changes only the
+  display name: the slug is the stable handle other records resolve through, so
+  the control offers no slug field and the server keeps the old one. The form
+  refuses an unchanged or blank name client-side, so a stray click cannot burn a
+  version bump, and a rejected rename keeps the typed value for retry.
 - Membership lifecycle (suspend / reactivate / deprovision) and manager
   assignment (NEX-125), gated on `manage_memberships`.
 - Member **external identity** links (NEX-132): list, link and unlink the IdP

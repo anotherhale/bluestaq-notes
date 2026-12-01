@@ -4,10 +4,12 @@ import type {
   Membership,
   OrgUnit,
   OrgUnitCreateInput,
+  OrgUnitRenameInput,
   OrgUnitType,
   Team,
   TeamCreateInput,
   TeamMembership,
+  TeamRenameInput,
   TeamRole,
 } from "../api/types";
 import { EmptyState } from "../components/EmptyState";
@@ -37,7 +39,9 @@ interface AdminOrgChartProps {
   canManageTeams: boolean;
   onCreateUnit: (input: OrgUnitCreateInput) => Promise<void>;
   onMoveUnit: (unitId: string, parentId: string | null) => Promise<void>;
+  onRenameUnit: (unitId: string, input: OrgUnitRenameInput) => Promise<void>;
   onCreateTeam: (input: TeamCreateInput) => Promise<void>;
+  onRenameTeam: (teamId: string, input: TeamRenameInput) => Promise<void>;
   onAddTeamMember: (teamId: string, userId: string, role: TeamRole) => Promise<void>;
   onRemoveTeamMember: (teamId: string, userId: string) => Promise<void>;
 }
@@ -66,7 +70,9 @@ export function AdminOrgChart({
   canManageTeams,
   onCreateUnit,
   onMoveUnit,
+  onRenameUnit,
   onCreateTeam,
+  onRenameTeam,
   onAddTeamMember,
   onRemoveTeamMember,
 }: AdminOrgChartProps) {
@@ -140,6 +146,23 @@ export function AdminOrgChart({
             </h3>
 
             {canManageUnits ? (
+              <RenameForm
+                label={`Rename ${unit.name}`}
+                fieldLabel={`New name for ${unit.name}`}
+                currentName={unit.name}
+                busy={busy}
+                onSubmit={async (name) => {
+                  setBusy(true);
+                  try {
+                    await onRenameUnit(unit.id, { name });
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+            ) : null}
+
+            {canManageUnits ? (
               <label className="admin__unit-parent">
                 Parent
                 <select
@@ -176,6 +199,7 @@ export function AdminOrgChart({
                     members={members}
                     canManageTeams={canManageTeams}
                     userLabel={userLabel}
+                    onRename={onRenameTeam}
                     onAddTeamMember={onAddTeamMember}
                     onRemoveTeamMember={onRemoveTeamMember}
                   />
@@ -215,6 +239,7 @@ export function AdminOrgChart({
                   members={members}
                   canManageTeams={canManageTeams}
                   userLabel={userLabel}
+                  onRename={onRenameTeam}
                   onAddTeamMember={onAddTeamMember}
                   onRemoveTeamMember={onRemoveTeamMember}
                 />
@@ -242,6 +267,7 @@ interface TeamRowProps {
   members: Membership[];
   canManageTeams: boolean;
   userLabel: (userId: string) => string;
+  onRename: (teamId: string, input: TeamRenameInput) => Promise<void>;
   onAddTeamMember: (teamId: string, userId: string, role: TeamRole) => Promise<void>;
   onRemoveTeamMember: (teamId: string, userId: string) => Promise<void>;
 }
@@ -259,6 +285,7 @@ function TeamRow({
   members,
   canManageTeams,
   userLabel,
+  onRename,
   onAddTeamMember,
   onRemoveTeamMember,
 }: TeamRowProps) {
@@ -293,6 +320,16 @@ function TeamRow({
           <span className={`admin__status admin__status--${team.status}`}>{team.status}</span>
         ) : null}
       </div>
+
+      {canManageTeams ? (
+        <RenameForm
+          label={`Rename ${team.name}`}
+          fieldLabel={`New name for ${team.name}`}
+          currentName={team.name}
+          busy={busy}
+          onSubmit={(name) => onRename(team.id, { name })}
+        />
+      ) : null}
 
       {roster === null ? (
         <p className="admin__team-empty">Roster unavailable.</p>
@@ -368,6 +405,88 @@ function TeamRow({
         </form>
       ) : null}
     </li>
+  );
+}
+
+interface RenameFormProps {
+  /** Accessible name for the form, e.g. "Rename Core". */
+  label: string;
+  /** Accessible name for the input, distinct from the form's. */
+  fieldLabel: string;
+  currentName: string;
+  busy: boolean;
+  onSubmit: (name: string) => Promise<void>;
+}
+
+/**
+ * Inline rename for a unit or a team.
+ *
+ * The slug is not offered: it is the stable handle the API keeps across a
+ * rename, and showing a field the server would ignore (or reject) would be a
+ * lie. Submitting an unchanged or blank name is a no-op, so the control cannot
+ * burn a version bump or blank a label. On failure the typed value is kept for
+ * retry; the console surfaces the error.
+ */
+function RenameForm({ label, fieldLabel, currentName, busy, onSubmit }: RenameFormProps) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(currentName);
+  const [saving, setSaving] = useState(false);
+
+  const trimmed = name.trim();
+  const canSave = trimmed !== "" && trimmed !== currentName && !saving && !busy;
+
+  const close = () => {
+    setOpen(false);
+    setName(currentName);
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="button admin__rename-toggle"
+        aria-label={label}
+        disabled={busy}
+        onClick={() => {
+          setName(currentName);
+          setOpen(true);
+        }}
+      >
+        Rename
+      </button>
+    );
+  }
+
+  return (
+    <form
+      className="admin__rename-form"
+      aria-label={label}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!canSave) return;
+        setSaving(true);
+        void onSubmit(trimmed)
+          .then(() => setOpen(false))
+          .catch(() => {
+            // Error surfaced by the console; keep the typed name for retry.
+          })
+          .finally(() => setSaving(false));
+      }}
+    >
+      <input
+        className="admin__input"
+        aria-label={fieldLabel}
+        value={name}
+        disabled={saving}
+        onChange={(event) => setName(event.target.value)}
+      />
+      <button type="submit" className="button" disabled={!canSave}>
+        Save name
+      </button>
+      <button type="button" className="button" onClick={close} disabled={saving}>
+        Cancel
+      </button>
+    </form>
   );
 }
 
