@@ -14443,7 +14443,7 @@ the form says the list is a capped prefix instead of implying it is whole.
 
 Run bare, as CI does, at the reviewed SHA:
 
-- Frontend: `tsc -b --force` clean; `eslint .` clean; `vitest run` **298 passed /
+- Frontend: `tsc -b --force` clean; `eslint .` clean; `vitest run` **302 passed /
   20 files**; `vite build` OK (only the pre-existing chunk-size warning).
 - Backend (unchanged by this slice): `ruff format` 411 files unchanged;
   `ruff check` clean; `mypy` 173 files clean; `pytest` **2708 passed / 4
@@ -14454,21 +14454,57 @@ Run bare, as CI does, at the reviewed SHA:
 ### Mutation proofs (the new tests are not vacuous)
 
 `/tmp/mutate_paging.py` applies one mutation at a time, runs the targeted tests,
-then restores the file (md5-verified). Six mutations, six kills:
+then restores the file (md5-verified). Eight mutations, eight kills:
 
 | Mutation | Killed by |
 | --- | --- |
-| walk makes a single page and claims completeness | 4 tests: "walks every page", "stops at the page cap", "keeps walking on a short page", "says the list is capped" |
-| page-cap result reports `complete: true` | "stops at the page cap", "says the list is capped" |
-| "everyone is already a member" no longer guarded by `!truncated` | "says the list is capped rather than claiming everyone is already a member" |
-| `HttpNotesApi.listUsers` stops sending `offset` | "sends the requested window as query parameters" |
-| fake `listUsers` ignores `offset` | "returns the requested window and the unpaged total", "returns an empty page past the end" |
-| fake `listUsers` defaults to every account | "defaults to the server's 20-account window" |
+| walk makes a single page and claims completeness | 7 tests |
+| page-cap result reports `complete: true` | 3 tests |
+| "everyone is already a member" no longer guarded by `!truncated` | 1 test |
+| `HttpNotesApi.listUsers` stops sending `offset` | 1 test |
+| fake `listUsers` ignores `offset` | 2 tests |
+| fake `listUsers` defaults to every account | 1 test |
+| the de-duplication of a repeated account is removed | 2 tests |
+| the offset advances by rows *kept* instead of rows *consumed* | 1 test |
 
 The fourth mutation survived the first harness run — nothing asserted the real
 client's query string, because every UI test goes through the fake. Adding the
 `HttpNotesApi` query-string test (`src/api/client.test.ts`) killed it, which is
 why the fake and the HTTP client are now pinned separately.
+
+The last two rows were added during self-review of the diff. `GET /users` orders
+by `(display_name, id)`, which is total, so a still roster pages cleanly — but an
+account registered *between* two requests shifts the window and the same account
+arrives on both pages, which renders a duplicate `<option>` and a duplicate React
+key. The walk now keeps an account once. The delete case cannot be handled by an
+offset walk at all (a row removed ahead of the window skips its successor); that
+is a documented limit, not something the client can repair without a cursor.
+Kept and consumed counts are tracked separately, because advancing by rows kept
+would rewind the walk past a de-duplicated row and end it early while still
+reporting `complete` — the second new mutation is exactly that.
+
+### Live smoke against a real backend (17/17)
+
+`/tmp/smoke_invite.py` (stdlib only) runs against a seeded sqlite backend on
+`:8011`, so it proves the *server's* behaviour the picker depends on rather than
+the fake's opinion of it:
+
+| Check | Result |
+| --- | --- |
+| `GET /users` default window is `min(20, total)` | 13 of 13 accounts (small tenant) — the 20-account default is real |
+| `meta.total` is the unpaged size | 13, `limit` 20 |
+| `limit`/`offset` move the window | `?limit=5&offset=5` → 5 rows at offset 5 |
+| the client's page size is served | `?limit=100` → `limit` 100, whole tenant in one page |
+| a window above the server maximum is refused | `?limit=500` → 422 |
+| invite an existing user | `201`, membership readable afterwards |
+| duplicate invite refused | 422 |
+| unknown user id refused | 404 |
+| an `org_admin` cannot mint an owner | 403 |
+| the same `org_admin` may grant `org_member` | 201 |
+
+The demo seed creates users and notes, not organizations, so the smoke creates
+one as Alice (owner) and appoints Bob `org_admin` to exercise the rank ceiling —
+the ceiling cannot be observed from an owner, who may grant ownership.
 
 ### Known limits
 
@@ -14477,6 +14513,10 @@ why the fake and the HTTP client are now pinned separately.
   next load.
 - The candidate walk reads up to 1000 accounts; beyond that the picker is a
   capped prefix by design rather than an unbounded crawl.
+- An offset walk cannot survive a *deletion* ahead of the window: the successor
+  of a removed account is skipped. A registration ahead of the window is handled
+  (the account is kept once). A cursor-based `GET /users` would close this; the
+  route has none, and inventing one is a backend slice, not a UI repair.
 - The invite form requires the user id, not a name search: `GET /users` has no
   server-side filter, and filtering client-side over a capped window would
   silently hide matches past the cap.

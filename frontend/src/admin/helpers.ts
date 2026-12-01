@@ -363,18 +363,30 @@ export interface InviteCandidates {
  * cannot know. The walk stops when the server's `total` is reached, or at
  * `INVITE_CANDIDATE_MAX_PAGES`; in the latter case `complete` is false and the
  * form says the list is a prefix instead of implying it is whole.
+ *
+ * An account registered between two requests shifts the window forward, so the
+ * same account can arrive on two pages; it is kept once (a repeated id is a
+ * duplicate `<option>` and a duplicate React key). The offset advances by rows
+ * *consumed*, never by rows kept, or a de-duplicated row would rewind the walk.
  */
 export async function collectInviteCandidates(
   fetchPage: (query: UserListQuery) => Promise<UserList>,
 ): Promise<InviteCandidates> {
   const items: User[] = [];
+  const seen = new Set<string>();
+  let consumed = 0;
   for (let page = 0; page < INVITE_CANDIDATE_MAX_PAGES; page += 1) {
     const result = await fetchPage({
       limit: INVITE_CANDIDATE_PAGE_SIZE,
-      offset: items.length,
+      offset: consumed,
     });
-    items.push(...result.items);
-    if (result.items.length === 0 || items.length >= result.meta.total) {
+    consumed += result.items.length;
+    for (const user of result.items) {
+      if (seen.has(user.id)) continue;
+      seen.add(user.id);
+      items.push(user);
+    }
+    if (result.items.length === 0 || consumed >= result.meta.total) {
       return { items, complete: true };
     }
   }

@@ -359,4 +359,59 @@ describe("collectInviteCandidates", () => {
     expect(result.complete).toBe(true);
     expect(windows).toEqual([0, 3]);
   });
+
+  it("keeps an account once when a mid-walk insert shifts the window", async () => {
+    // An account registered between page 1 and page 2 shifts the window, so
+    // user-2 arrives on both pages. A repeated id is a duplicate <option> and a
+    // duplicate React key; the walk must also keep advancing by rows consumed.
+    const windows: number[] = [];
+    const fetchPage = async (query: { limit?: number; offset?: number }) => {
+      const offset = query.offset ?? 0;
+      windows.push(offset);
+      const ids = offset === 0 ? users(0, 3) : [users(2, 1)[0]!, ...users(3, 3)];
+      return { items: ids, meta: { total: 6, limit: query.limit ?? 20, offset } };
+    };
+
+    const result = await collectInviteCandidates(fetchPage);
+
+    expect(result.items.map((user) => user.id)).toEqual([
+      "user-0",
+      "user-1",
+      "user-2",
+      "user-3",
+      "user-4",
+      "user-5",
+    ]);
+    expect(result.complete).toBe(true);
+    expect(windows).toEqual([0, 3]);
+  });
+
+  it("advances the offset by rows consumed, so a de-duplicated row cannot rewind the walk", async () => {
+    // An account registered at the front between requests shifts the window, so
+    // page 2 repeats user-2 and the walk sees 10 rows for 9 distinct accounts.
+    // Rows kept (5) < rows consumed (6) when page 3 is requested; advancing by
+    // rows kept would ask for offset 5, which this pager does not serve, so the
+    // walk would end early and still report complete.
+    const windows: number[] = [];
+    const byOffset: Record<number, ReturnType<typeof users>> = {
+      0: users(0, 3),
+      3: [users(2, 1)[0]!, ...users(3, 2)],
+      6: users(5, 3),
+      9: users(8, 1),
+    };
+    const fetchPage = async (query: { limit?: number; offset?: number }) => {
+      const offset = query.offset ?? 0;
+      windows.push(offset);
+      return {
+        items: byOffset[offset] ?? [],
+        meta: { total: 10, limit: query.limit ?? 20, offset },
+      };
+    };
+
+    const result = await collectInviteCandidates(fetchPage);
+
+    expect(windows).toEqual([0, 3, 6, 9]);
+    expect(result.items.map((user) => user.id)).toEqual(users(0, 9).map((user) => user.id));
+    expect(result.complete).toBe(true);
+  });
 });

@@ -164,23 +164,84 @@ describe("member invitation", () => {
 
   it("says the list is capped rather than claiming everyone is already a member", async () => {
     const { client } = seed("org_owner");
-    // Every account returned is already on the roster, and the server says there
-    // are more: "everyone is already a member" would be a claim the console
-    // cannot make about the accounts it never saw.
-    vi.spyOn(client, "listUsers").mockResolvedValue({
-      items: [
-        { id: FAKE_ALICE, email: "alice@example.com", display_name: "Alice" },
-        { id: FAKE_BOB, email: "bob@example.com", display_name: "Bob" },
-      ],
-      meta: { total: 5000, limit: 100, offset: 0 },
+    // A tenant larger than the walk can reach: 5000 accounts, all of them off
+    // this roster. The console may say "the first N accounts", never "everyone
+    // is already a member", because it never saw accounts past the cap.
+    const accounts = Array.from({ length: 5000 }, (_, index) => ({
+      id: `candidate-${index}`,
+      email: `candidate-${index}@example.com`,
+      display_name: `Candidate ${index}`,
+    }));
+    vi.spyOn(client, "listUsers").mockImplementation(async (query = {}) => {
+      const offset = query.offset ?? 0;
+      const limit = query.limit ?? 20;
+      return {
+        items: accounts.slice(offset, offset + limit),
+        meta: { total: accounts.length, limit, offset },
+      };
     });
     const { user } = await renderConsole(client);
 
     await user.click(await screen.findByRole("button", { name: "Add member" }));
 
-    expect(await screen.findByText(/Showing the first 20 accounts/)).toBeInTheDocument();
+    expect(await screen.findByText(/Showing the first 1000 accounts/)).toBeInTheDocument();
     expect(
       screen.queryByText(/Every user on the platform is already a member\./),
     ).not.toBeInTheDocument();
+  });
+
+  it("says the list is capped even when every account it saw is already a member", async () => {
+    const { client } = seed("org_owner");
+    // The roster holds every account the walk manages to see, and the server says
+    // there are thousands more. "Every user on the platform is already a member"
+    // would be a claim about accounts the console never fetched; the honest
+    // statement is that the list is a capped prefix.
+    vi.spyOn(client, "listUsers").mockImplementation(async (query = {}) => {
+      const offset = query.offset ?? 0;
+      const limit = query.limit ?? 20;
+      return {
+        items: [
+          { id: FAKE_ALICE, email: "alice@example.com", display_name: "Alice" },
+          { id: FAKE_BOB, email: "bob@example.com", display_name: "Bob" },
+        ],
+        meta: { total: 5000, limit, offset },
+      };
+    });
+    const { user } = await renderConsole(client);
+
+    await user.click(await screen.findByRole("button", { name: "Add member" }));
+
+    expect(await screen.findByText(/Showing the first 2 accounts/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Every user on the platform is already a member\./),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers the accounts a single default page would have hidden", async () => {
+    const { client } = seed("org_owner");
+    // 30 candidates: the route's default window is 20, so a single unpaged read
+    // hides ten accounts and the picker would look complete without them.
+    const accounts = Array.from({ length: 30 }, (_, index) => ({
+      id: `candidate-${index}`,
+      email: `candidate-${index}@example.com`,
+      display_name: `Candidate ${index}`,
+    }));
+    vi.spyOn(client, "listUsers").mockImplementation(async (query = {}) => {
+      const offset = query.offset ?? 0;
+      const limit = query.limit ?? 20;
+      return {
+        items: accounts.slice(offset, offset + limit),
+        meta: { total: accounts.length, limit, offset },
+      };
+    });
+    const { user } = await renderConsole(client);
+
+    await user.click(await screen.findByRole("button", { name: "Add member" }));
+
+    const picker = await screen.findByRole("combobox", { name: "User to invite" });
+    expect(
+      within(picker).queryByRole("option", { name: /Candidate 29/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/is capped/)).not.toBeInTheDocument();
   });
 });
