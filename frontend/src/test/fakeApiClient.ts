@@ -19,6 +19,7 @@ import type {
   AuditAction,
   AuditEvent,
   AuditEventList,
+  AuditExportFile,
   AuditQuery,
   AuditResult,
   CurrentUser,
@@ -161,6 +162,7 @@ const ROLE_CAPABILITIES: Record<OrganizationRole, OrgCapability[]> = {
     "manage_memberships",
     "manage_roles",
     "view_audit",
+    "export_audit",
     "approve_agent_action",
   ],
   org_admin: [
@@ -171,6 +173,7 @@ const ROLE_CAPABILITIES: Record<OrganizationRole, OrgCapability[]> = {
     "manage_memberships",
     "manage_roles",
     "view_audit",
+    "export_audit",
     "approve_agent_action",
   ],
   org_security_admin: ["view_organization", "view_audit"],
@@ -1208,8 +1211,45 @@ export class FakeApiClient implements NotesApi {
     if (!this.capabilitiesOf(membership.role).includes("view_audit")) {
       throw forbidden("you do not have permission to view the audit trail");
     }
-    // Server-side filtering, newest first, mirroring the repository's contract.
-    let items = this.auditEvents
+    const filtered = this.filteredAuditEvents(organizationId, query);
+    const total = filtered.length;
+    const offset = query.offset ?? 0;
+    const limit = query.limit ?? total;
+    const page = filtered.slice(offset, offset + limit);
+    return { items: page, meta: { total, limit, offset } };
+  }
+
+  async exportAuditEvents(
+    organizationId: string,
+    query: AuditQuery = {},
+  ): Promise<AuditExportFile> {
+    this.guard();
+    const { org, membership } = this.requireOrganization(organizationId);
+    // `export_audit` is required and is deliberately NOT implied by `view_audit`
+    // (mirrors the server): an auditor who may read the trail is still refused a
+    // bulk extract (403). A non-member never reaches here (404 from require).
+    if (!this.capabilitiesOf(membership.role).includes("export_audit")) {
+      throw forbidden("you do not have permission to export the audit trail");
+    }
+    const filtered = this.filteredAuditEvents(organizationId, query);
+    const truncated = filtered.length > FAKE_AUDIT_EXPORT_CAP;
+    const rows = filtered.slice(0, FAKE_AUDIT_EXPORT_CAP);
+    const csv = fakeAuditCsv(rows);
+    return {
+      blob: new Blob([csv], { type: "text/csv;charset=utf-8" }),
+      rowCount: rows.length,
+      truncated,
+      filename: `audit-events-${org.id}.csv`,
+    };
+  }
+
+  /**
+   * Apply the same server-side filters the viewer and export share, newest
+   * first. Kept in one place so the list and export paths cannot diverge on which
+   * dimensions they honour.
+   */
+  private filteredAuditEvents(organizationId: string, query: AuditQuery): AuditEvent[] {
+    const filtered = this.auditEvents
       .filter((e) => e.organization_id === organizationId)
       .filter((e) => (query.action ? e.action === query.action : true))
       .filter((e) => (query.actor_user_id ? e.actor_user_id === query.actor_user_id : true))
@@ -1219,13 +1259,35 @@ export class FakeApiClient implements NotesApi {
       .filter((e) => (query.since ? e.occurred_at >= query.since : true))
       .filter((e) => (query.until ? e.occurred_at < query.until : true));
     // Newest first; ties broken by insertion order reversed for determinism.
-    items = items.slice().reverse();
-    const total = items.length;
-    const offset = query.offset ?? 0;
-    const limit = query.limit ?? total;
-    const page = items.slice(offset, offset + limit);
-    return { items: page, meta: { total, limit, offset } };
+    return filtered.slice().reverse();
   }
+}
+
+/**
+ * The row cap the real server applies to an export (`MAX_AUDIT_EXPORT_ROWS`).
+ * Mirrored so a fake-backed UI test can exercise the truncation notice without
+ * seeding ten thousand events.
+ */
+export const FAKE_AUDIT_EXPORT_CAP = 10000;
+
+/** Minimal CSV serialiser for the fake: header + one line per event. */
+function fakeAuditCsv(events: AuditEvent[]): string {
+  const header = "occurred_at,action,actor_user_id,resource_type,resource_id,result";
+  const escape = (value: string): string =>
+    /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  const lines = events.map((e) =>
+    [
+      e.occurred_at,
+      e.action,
+      e.actor_user_id,
+      e.resource_type,
+      e.resource_id,
+      e.result,
+    ]
+      .map(escape)
+      .join(","),
+  );
+  return [header, ...lines].join("\r\n") + "\r\n";
 }
 
 /** Administrative role ranking, mirroring `OrganizationRole.rank`. */

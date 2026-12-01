@@ -526,4 +526,47 @@ describe("AdminConsole", () => {
     // console must not present a tab the server would reject with 403.
     expect(screen.queryByRole("tab", { name: "Audit log" })).not.toBeInTheDocument();
   });
+
+  it("does not offer Export to an auditor who holds view_audit but not export_audit", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({
+      members: [{ userId: FAKE_ALICE, role: "org_auditor" }],
+    });
+    client.seedAuditEvent({
+      organizationId: org.id,
+      actorUserId: FAKE_ALICE,
+      action: "member.invited",
+    });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Audit log" }));
+    await screen.findByRole("table");
+
+    // The whole point of separating export_audit from view_audit: an auditor may
+    // read the trail but the console must not offer a bulk extract it knows the
+    // server will refuse.
+    expect(screen.queryByRole("button", { name: /export csv/i })).not.toBeInTheDocument();
+  });
+
+  it("offers Export to an owner, whose export_audit capability the server grants", async () => {
+    const client = new FakeApiClient();
+    client.selectIdentity(FAKE_ALICE);
+    const org = client.seedOrganization({
+      members: [{ userId: FAKE_ALICE, role: "org_owner" }],
+    });
+    client.seedAuditEvent({
+      organizationId: org.id,
+      actorUserId: FAKE_ALICE,
+      action: "member.invited",
+    });
+    await renderConsole(client);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Audit log" }));
+    await screen.findByRole("table");
+
+    expect(screen.getByRole("button", { name: /export csv/i })).toBeInTheDocument();
+  });
 });

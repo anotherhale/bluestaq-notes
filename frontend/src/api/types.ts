@@ -175,6 +175,7 @@ export type OrgCapability =
   | "manage_memberships"
   | "manage_roles"
   | "view_audit"
+  | "export_audit"
   | "approve_agent_action";
 
 export type MembershipStatus = "active" | "suspended" | "deprovisioned";
@@ -343,6 +344,22 @@ export interface AuditEvent {
 export interface AuditEventList {
   items: AuditEvent[];
   meta: PageMeta;
+}
+
+/**
+ * A freshly exported audit-trail CSV, held in memory as `blob` for the caller to
+ * turn into a download. The server sends the row count and truncation flag as
+ * headers rather than in the body, because the body *is* the CSV file — so the
+ * UI has to surface them as a warning instead of parsing them out of the data.
+ */
+export interface AuditExportFile {
+  blob: Blob;
+  /** Rows actually written to the file (capped at the server's export limit). */
+  rowCount: number;
+  /** `true` when the trail was larger than the cap: the file is the newest slice. */
+  truncated: boolean;
+  /** The server's `Content-Disposition` filename, when present. */
+  filename: string | null;
 }
 
 /**

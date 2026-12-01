@@ -73,15 +73,18 @@ above their own).
 - Membership lifecycle actions (suspend / reactivate / deprovision) and
   manager assignment. Endpoints exist; the console shows status but does not
   yet drive these transitions.
-- Audit views (`view_audit`). The backend read endpoint now exists
-  (`GET /api/v1/organizations/{id}/audit-events`, NEX-124, ADR-019); the console
-  does not yet render it. (Earlier notes pointed at `/api/v1/ops`; the org-scoped
-  trail lives under the organization resource, not the operator surface.)
-- Audit **export** (`export_audit`). The CSV download endpoint exists
-  (`GET /api/v1/organizations/{id}/audit-events/export`, NEX-127); the console
-  does not yet offer a download button. Note that `export_audit` is intentionally
-  not implied by `view_audit` — an auditor can read the trail but not extract it —
-  so a console button must be hidden for roles that only hold `view_audit`.
+- Audit views (`view_audit`). The console renders the organization audit trail
+  (`GET /api/v1/organizations/{id}/audit-events`, NEX-124, ADR-019) in the
+  **Audit log** tab, with server-side filters and paging.
+- Audit **export** (`export_audit`). The **Audit log** tab offers an **Export
+  CSV** button (NEX-128) that downloads the trail
+  (`GET /api/v1/organizations/{id}/audit-events/export`, NEX-127) with the
+  viewer's current filters applied. The button is shown only to a caller whose
+  server-computed capabilities include `export_audit` — a distinct capability the
+  server does **not** imply from `view_audit` — so an auditor who may read the
+  trail never sees a control the server would refuse. When the trail exceeds the
+  server's export cap the UI says the file is the *newest slice*, never
+  presenting a truncated extract as complete.
 
 ## Verification
 

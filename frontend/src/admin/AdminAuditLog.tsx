@@ -11,12 +11,20 @@ import {
   AUDIT_RESULT_LABELS,
   describeMetadata,
 } from "./helpers";
+import { downloadBlob } from "./download";
 
 interface AdminAuditLogProps {
   api: NotesApi;
   organizationId: string;
   /** Resolve a user id to a display name (falls back to a short id). */
   userLabel: (userId: string) => string;
+  /**
+   * Whether the caller may export the trail. Passed in from the console, which
+   * reads it from the caller's server-computed `export_audit` capability — the
+   * server refuses the request regardless, but hiding the control for an
+   * auditor keeps the UI from offering an action it knows will be denied.
+   */
+  canExport: boolean;
 }
 
 const PAGE_SIZE = 50;
@@ -37,7 +45,7 @@ const PAGE_SIZE = 50;
  * gates the tab, and the server enforces it regardless (403 for a member who
  * lacks it, 404 for a non-member).
  */
-export function AdminAuditLog({ api, organizationId, userLabel }: AdminAuditLogProps) {
+export function AdminAuditLog({ api, organizationId, userLabel, canExport }: AdminAuditLogProps) {
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -46,6 +54,9 @@ export function AdminAuditLog({ api, organizationId, userLabel }: AdminAuditLogP
   const [actor, setActor] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   // Monotonic request token: a stale response (an earlier load that resolves
   // after a newer one) must not overwrite the newer page. Both the debounced
   // actor filter and rapid filter changes can overlap in flight.
@@ -86,11 +97,57 @@ export function AdminAuditLog({ api, organizationId, userLabel }: AdminAuditLogP
     return () => clearTimeout(handle);
   }, [load, actor]);
 
+  const handleExport = useCallback(async () => {
+    setExporting(true);
+    setExportError(null);
+    setExportNotice(null);
+    // Export exactly what the viewer is showing: the same filter dimensions, so
+    // the file matches the rows on screen. Paging is intentionally not sent —
+    // the server caps the whole result and reports truncation.
+    const query: AuditQuery = {};
+    if (action) query.action = action;
+    if (result) query.result = result;
+    if (actor.trim()) query.actor_user_id = actor.trim();
+    try {
+      const file = await api.exportAuditEvents(organizationId, query);
+      downloadBlob(file.blob, file.filename ?? defaultExportFilename(organizationId));
+      setExportNotice(describeExport(file.rowCount, file.truncated));
+    } catch (err) {
+      setExportError(describeExportError(err));
+    } finally {
+      setExporting(false);
+    }
+  }, [api, organizationId, action, result, actor]);
+
   const hasPrev = offset > 0;
   const hasNext = offset + events.length < total;
 
   return (
     <section className="audit">
+      {canExport ? (
+        <div className="audit__toolbar">
+          <button
+            type="button"
+            className="button"
+            onClick={() => void handleExport()}
+            disabled={exporting || loading}
+          >
+            {exporting ? "Exporting…" : "Export CSV"}
+          </button>
+        </div>
+      ) : null}
+
+      {exportError ? (
+        <Banner tone="error" onDismiss={() => setExportError(null)}>
+          {exportError}
+        </Banner>
+      ) : null}
+      {exportNotice ? (
+        <Banner tone="notice" onDismiss={() => setExportNotice(null)}>
+          {exportNotice}
+        </Banner>
+      ) : null}
+
       <div className="audit__filters">
         <label className="audit__filter">
           <span>Action</span>
@@ -227,4 +284,29 @@ function describe(error: unknown): string {
     return error.message;
   }
   return "Could not load the audit trail.";
+}
+
+function describeExportError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) return "You do not have permission to export the audit trail.";
+    if (error.status === 404) return "This organization could not be found.";
+    return error.message;
+  }
+  return "Could not export the audit trail.";
+}
+
+/**
+ * Confirm what was exported. When the trail exceeded the server's cap the file
+ * is the newest slice, not the whole thing — saying so is the difference between
+ * an honest export and one that silently misrepresents its own completeness.
+ */
+function describeExport(rowCount: number, truncated: boolean): string {
+  const rows = `${rowCount.toLocaleString()} ${rowCount === 1 ? "event" : "events"}`;
+  return truncated
+    ? `Exported the newest ${rows}. The trail is larger than the export limit; narrow the filters to capture more.`
+    : `Exported ${rows}.`;
+}
+
+function defaultExportFilename(organizationId: string): string {
+  return `audit-events-${organizationId}.csv`;
 }

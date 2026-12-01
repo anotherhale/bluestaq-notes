@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { NotesApi } from "../api/client";
 import { ApiError } from "../api/errors";
@@ -18,9 +18,18 @@ function labels() {
   };
 }
 
-function setup(client: FakeApiClient, organizationId: string): ReturnType<typeof render> {
+function setup(
+  client: FakeApiClient,
+  organizationId: string,
+  canExport = true,
+): ReturnType<typeof render> {
   return render(
-    <AdminAuditLog api={client} organizationId={organizationId} userLabel={labels()} />,
+    <AdminAuditLog
+      api={client}
+      organizationId={organizationId}
+      userLabel={labels()}
+      canExport={canExport}
+    />,
   );
 }
 
@@ -214,7 +223,7 @@ describe("AdminAuditLog", () => {
     const failing = {
       listAuditEvents: () => Promise.reject(new Error("boom")),
     } as unknown as NotesApi;
-    render(<AdminAuditLog api={failing} organizationId="org-x" userLabel={labels()} />);
+    render(<AdminAuditLog api={failing} organizationId="org-x" userLabel={labels()} canExport />);
     expect(await screen.findByText(/could not load the audit trail/i)).toBeInTheDocument();
   });
 
@@ -223,7 +232,7 @@ describe("AdminAuditLog", () => {
       listAuditEvents: () =>
         Promise.reject(new ApiError({ message: "nope", status: 403, code: "forbidden" })),
     } as unknown as NotesApi;
-    render(<AdminAuditLog api={failing} organizationId="org-x" userLabel={labels()} />);
+    render(<AdminAuditLog api={failing} organizationId="org-x" userLabel={labels()} canExport />);
     expect(
       await screen.findByText(/do not have permission to view the audit trail/i),
     ).toBeInTheDocument();
@@ -233,7 +242,7 @@ describe("AdminAuditLog", () => {
     const failing = {
       listAuditEvents: () => Promise.reject(new Error("boom")),
     } as unknown as NotesApi;
-    render(<AdminAuditLog api={failing} organizationId="org-x" userLabel={labels()} />);
+    render(<AdminAuditLog api={failing} organizationId="org-x" userLabel={labels()} canExport />);
     expect(await screen.findByText(/could not load the audit trail/i)).toBeInTheDocument();
     // The banner is the whole story; "No audit events" would misdescribe a
     // failure as an empty trail.
@@ -250,7 +259,7 @@ describe("AdminAuditLog", () => {
         return Promise.reject(new Error("boom"));
       },
     } as unknown as NotesApi;
-    render(<AdminAuditLog api={failingOnce} organizationId="org-x" userLabel={labels()} />);
+    render(<AdminAuditLog api={failingOnce} organizationId="org-x" userLabel={labels()} canExport />);
     expect(await screen.findByText(/could not load the audit trail/i)).toBeInTheDocument();
     expect(attempts).toBe(1);
 
@@ -309,7 +318,7 @@ describe("AdminAuditLog", () => {
         }),
     } as unknown as NotesApi;
 
-    render(<AdminAuditLog api={gated} organizationId={org.id} userLabel={labels()} />);
+    render(<AdminAuditLog api={gated} organizationId={org.id} userLabel={labels()} canExport />);
     // Initial request (unfiltered) is in flight.
     await waitFor(() => expect(resolvers).toHaveLength(1));
 
@@ -326,5 +335,144 @@ describe("AdminAuditLog", () => {
     expect(await screen.findByRole("table")).toBeInTheDocument();
     expect(within(screen.getByRole("table")).getByText("Team created")).toBeInTheDocument();
     expect(within(screen.getByRole("table")).queryByText("Member invited")).not.toBeInTheDocument();
+  });
+
+  describe("CSV export", () => {
+    it("hides the export control when the caller lacks export_audit", async () => {
+      const client = new FakeApiClient();
+      client.selectIdentity(FAKE_ALICE);
+      const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+      client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "member.invited" });
+
+      // An auditor may read the trail but not pull a bulk extract.
+      setup(client, org.id, false);
+
+      await table();
+      expect(screen.queryByRole("button", { name: /export csv/i })).not.toBeInTheDocument();
+    });
+
+    it("downloads the trail and confirms the row count on success", async () => {
+      const client = new FakeApiClient();
+      client.selectIdentity(FAKE_ALICE);
+      const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+      client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "member.invited" });
+      client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "team.created" });
+
+      const clicks: HTMLAnchorElement[] = [];
+      const createObjectURL = vi.fn(() => "blob:fake-url");
+      Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+      const clickSpy = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(function (this: HTMLAnchorElement) {
+          clicks.push(this);
+        });
+
+      setup(client, org.id, true);
+      await table();
+
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: /export csv/i }));
+
+      expect(await screen.findByText(/exported 2 events/i)).toBeInTheDocument();
+      expect(clicks).toHaveLength(1);
+      expect(clicks[0]?.download).toBe(`audit-events-${org.id}.csv`);
+
+      clickSpy.mockRestore();
+    });
+
+    it("warns that the file is the newest slice when the export is truncated", async () => {
+      const client = new FakeApiClient();
+      client.selectIdentity(FAKE_ALICE);
+      const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+      client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "team.created" });
+
+      Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+      // Truncation is a server-side cap; drive it through a stub rather than
+      // seeding 10k events, and assert the *notice* names the newest slice.
+      const truncatedApi = {
+        listAuditEvents: client.listAuditEvents.bind(client),
+        exportAuditEvents: async () => ({
+          blob: new Blob(["a,b\r\n"], { type: "text/csv" }),
+          rowCount: 10000,
+          truncated: true,
+          filename: "audit-events.csv",
+        }),
+      } as unknown as NotesApi;
+
+      render(
+        <AdminAuditLog api={truncatedApi} organizationId={org.id} userLabel={labels()} canExport />,
+      );
+      await table();
+
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: /export csv/i }));
+
+      expect(
+        await screen.findByText(/newest 10,000 events.*larger than the export limit/i),
+      ).toBeInTheDocument();
+    });
+
+    it("surfaces a 403 on export without leaking the viewer error", async () => {
+      const client = new FakeApiClient();
+      client.selectIdentity(FAKE_ALICE);
+      const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+      client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "member.invited" });
+
+      const deniedApi = {
+        listAuditEvents: client.listAuditEvents.bind(client),
+        exportAuditEvents: () =>
+          Promise.reject(new ApiError({ message: "nope", status: 403, code: "forbidden" })),
+      } as unknown as NotesApi;
+
+      render(<AdminAuditLog api={deniedApi} organizationId={org.id} userLabel={labels()} canExport />);
+      await table();
+
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: /export csv/i }));
+
+      expect(
+        await screen.findByText(/do not have permission to export the audit trail/i),
+      ).toBeInTheDocument();
+    });
+
+    it("exports exactly the current filters, not the visible page", async () => {
+      const client = new FakeApiClient();
+      client.selectIdentity(FAKE_ALICE);
+      const org = client.seedOrganization({ members: [{ userId: FAKE_ALICE, role: "org_owner" }] });
+      client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "member.invited" });
+      client.seedAuditEvent({ organizationId: org.id, actorUserId: FAKE_ALICE, action: "team.created" });
+
+      let seenQuery: AuditQuery | undefined;
+      const spyApi = {
+        listAuditEvents: client.listAuditEvents.bind(client),
+        exportAuditEvents: async (_org: string, query?: AuditQuery) => {
+          seenQuery = query;
+          return {
+            blob: new Blob(["x"], { type: "text/csv" }),
+            rowCount: 1,
+            truncated: false,
+            filename: "audit-events.csv",
+          };
+        },
+      } as unknown as NotesApi;
+
+      Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+      render(<AdminAuditLog api={spyApi} organizationId={org.id} userLabel={labels()} canExport />);
+      await table();
+
+      const user = userEvent.setup();
+      await user.selectOptions(screen.getByLabelText("Action"), "team.created");
+      await user.click(screen.getByRole("button", { name: /export csv/i }));
+
+      await waitFor(() => expect(seenQuery).toBeDefined());
+      expect(seenQuery?.action).toBe("team.created");
+      // Paging must not be forwarded: the export is the whole filtered set.
+      expect(seenQuery?.limit).toBeUndefined();
+      expect(seenQuery?.offset).toBeUndefined();
+    });
   });
 });
