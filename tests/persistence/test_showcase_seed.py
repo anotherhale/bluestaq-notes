@@ -22,7 +22,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from notes_service.domain.notes.rich_text import sanitize_html
@@ -41,10 +41,17 @@ from notes_service.infrastructure.db.showcase_content import (
     SHOWCASE_USERS,
     build_showcase_dataset,
 )
-from notes_service.infrastructure.db.showcase_seed import reset_demo_data, seed_showcase_data
+from notes_service.infrastructure.db.showcase_seed import (
+    count_rows,
+    reset_demo_data,
+    row_delta,
+    seed_showcase_data,
+)
 
 _REFERENCE = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 _LATER = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+#: The tables the showcase seed owns; what its report names.
+_SHOWCASE_TABLES = ("users", "folders", "notes", "note_permissions", "note_stars")
 
 
 def _count(session: Session, model: type) -> int:
@@ -296,3 +303,72 @@ class TestSeed:
             ids = {str(row.id) for row in session.execute(select(UserRow)).scalars().all()}
             assert ids == {spec.id for spec in SHOWCASE_USERS}
             assert uuid.UUID(SHOWCASE_USERS[0].id) in {uuid.UUID(value) for value in ids}
+
+
+class TestSeedReport:
+    """What the seed says it wrote must be what it wrote.
+
+    ``notes-service showcase`` used to print the *authored* dataset
+    (``len(dataset.users)`` and friends) under the heading "seeded showcase
+    dataset". Seeding is idempotent, so a second run inserted nothing and still
+    reported seven users, 26 folders, 36 notes, 57 shares and 50 stars.
+    """
+
+    def test_a_first_seed_reports_the_documented_rows(
+        self, session_factory: sessionmaker[Session]
+    ) -> None:
+        dataset = build_showcase_dataset(now=_REFERENCE)
+        with session_factory() as session:
+            before = count_rows(session)
+            seed_showcase_data(session, now=_REFERENCE)
+            session.commit()
+            written = row_delta(before, count_rows(session))
+
+        assert written["users"] == len(SHOWCASE_USERS)
+        assert written["folders"] == len(dataset.folders)
+        assert written["notes"] == len(dataset.notes)
+        assert written["note_permissions"] == len(dataset.permissions)
+        assert written["note_stars"] == len(dataset.stars)
+
+    def test_a_second_seed_reports_nothing_written(
+        self, session_factory: sessionmaker[Session]
+    ) -> None:
+        with session_factory() as session:
+            seed_showcase_data(session, now=_REFERENCE)
+            session.commit()
+
+        with session_factory() as session:
+            before = count_rows(session)
+            seed_showcase_data(session, now=_LATER)
+            session.commit()
+            written = row_delta(before, count_rows(session))
+
+        assert {name: written[name] for name in _SHOWCASE_TABLES} == dict.fromkeys(
+            _SHOWCASE_TABLES, 0
+        )
+
+    def test_a_partial_seed_reports_only_the_missing_rows(
+        self, session_factory: sessionmaker[Session]
+    ) -> None:
+        dataset = build_showcase_dataset(now=_REFERENCE)
+        with session_factory() as session:
+            seed_showcase_data(session, now=_REFERENCE)
+            session.commit()
+            session.execute(delete(NoteRow).where(NoteRow.id == dataset.notes[0].id))
+            session.commit()
+
+        with session_factory() as session:
+            before = count_rows(session)
+            seed_showcase_data(session, now=_LATER)
+            session.commit()
+            written = row_delta(before, count_rows(session))
+
+        assert written["notes"] == 1
+        assert written["users"] == 0
+        assert written["folders"] == 0
+
+    def test_the_delta_survives_a_table_missing_from_one_snapshot(self) -> None:
+        assert row_delta({"notes": 3}, {"notes": 5, "users": 2}) == {
+            "notes": 2,
+            "users": 2,
+        }

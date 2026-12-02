@@ -30,7 +30,15 @@ from notes_service.infrastructure.db.showcase_organization import (
     ORGANIZATION_NAME,
     seed_showcase_organization,
 )
-from notes_service.infrastructure.db.showcase_seed import reset_demo_data, seed_showcase_data
+from notes_service.infrastructure.db.showcase_seed import (
+    count_rows,
+    reset_demo_data,
+    row_delta,
+    seed_showcase_data,
+)
+
+#: The tables the showcase dataset owns, in the order the report names them.
+_SHOWCASE_TABLES = ("users", "folders", "notes", "note_permissions", "note_stars")
 
 
 def _cmd_init_db(args: argparse.Namespace) -> int:
@@ -89,19 +97,27 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
             deleted = reset_demo_data(session)
             removed = {name: count for name, count in deleted.items() if count}
             print(f"cleared {sum(removed.values())} rows: {removed}")
-        dataset = seed_showcase_data(session, now=now)
+        before = count_rows(session)
+        seed_showcase_data(session, now=now)
         # Committed before the organization is built: that seeding runs through
         # use cases, which open their own sessions, so the users must be visible
         # to a second connection (Postgres) and not only to this one.
         session.commit()
+        written = row_delta(before, count_rows(session))
 
     organization = seed_showcase_organization(factory, now=now)
 
-    print(
-        f"seeded showcase dataset: {len(dataset.users)} users, "
-        f"{len(dataset.folders)} folders, {len(dataset.notes)} notes, "
-        f"{len(dataset.permissions)} shares, {len(dataset.stars)} stars"
-    )
+    # Counted, not read off the dataset: seeding is idempotent, so the authored
+    # dataset describes rows a second run never inserted.
+    added = {name: written.get(name, 0) for name in _SHOWCASE_TABLES}
+    if any(added.values()):
+        print(
+            f"wrote {added['users']} users, {added['folders']} folders, "
+            f"{added['notes']} notes, {added['note_permissions']} shares, "
+            f"{added['note_stars']} stars"
+        )
+    else:
+        print("wrote nothing: the showcase dataset is already present")
     state = "created" if organization.organization_created else "already present"
     print(
         f"showcase organization ({state}): {ORGANIZATION_NAME}, "

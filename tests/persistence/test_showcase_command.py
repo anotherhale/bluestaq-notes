@@ -1,0 +1,64 @@
+"""The ``showcase`` command reports what it wrote, not what its dataset describes.
+
+``notes-service showcase`` printed the authored dataset (``len(dataset.users)``
+and friends) under the heading "seeded showcase dataset". Seeding is idempotent,
+so a second run inserted nothing and still claimed to have written seven users,
+26 folders, 36 notes, 57 shares and 50 stars.
+
+These tests drive the real command against a real SQLite file: no monkeypatched
+seeding, because the defect lived in the *report* and a fake would have agreed
+with it.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from notes_service import cli
+
+
+@pytest.fixture
+def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    path = tmp_path / "showcase.db"
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setenv("DATABASE_PROVIDER", "sqlite")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{path}")
+    yield path
+
+
+def test_a_first_run_reports_the_rows_it_wrote(
+    database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["init-db"]) == 0
+
+    assert cli.main(["showcase", "--now", "2026-12-01T12:00:00+00:00"]) == 0
+
+    out = capsys.readouterr().out
+    assert "wrote 7 users, 26 folders, 36 notes, 57 shares, 50 stars" in out
+
+
+def test_a_second_run_reports_that_it_wrote_nothing(
+    database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["init-db"]) == 0
+    assert cli.main(["showcase", "--now", "2026-12-01T12:00:00+00:00"]) == 0
+    capsys.readouterr()
+
+    assert cli.main(["showcase", "--now", "2026-12-01T12:00:00+00:00"]) == 0
+
+    out = capsys.readouterr().out
+    assert "wrote nothing: the showcase dataset is already present" in out
+    # The old report said the opposite, and a demo operator would believe it.
+    assert "36 notes" not in out
+
+
+def test_the_run_leaves_the_database_usable(database: Path) -> None:
+    assert cli.main(["init-db"]) == 0
+    assert cli.main(["showcase", "--now", "2026-12-01T12:00:00+00:00"]) == 0
+
+    assert database.exists()
+    assert os.path.getsize(database) > 0

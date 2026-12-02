@@ -28,7 +28,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, delete, update
+from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from notes_service.application.ports.identity import DEMO_PROVIDER_NAME
@@ -120,7 +120,32 @@ def seed_showcase_data(session: Session, *, now: datetime | None = None) -> Show
     return dataset
 
 
+def count_rows(session: Session) -> dict[str, int]:
+    """Count the rows in every application table, keyed by table name.
+
+    The counterpart to :func:`reset_demo_data`. Diffing two snapshots with
+    :func:`row_delta` reports what a seed *wrote*, rather than what its dataset
+    says it would write: seeding is idempotent, so a second run inserts nothing
+    while the authored dataset still describes a full one.
+    """
+    return {
+        table.name: int(session.execute(select(func.count()).select_from(table)).scalar_one())
+        for table in Base.metadata.sorted_tables
+    }
+
+
+def row_delta(before: dict[str, int], after: dict[str, int]) -> dict[str, int]:
+    """Rows added between two :func:`count_rows` snapshots.
+
+    A table present in only one snapshot counts its whole total, so a caller
+    cannot silently lose a table by handing in mismatched dictionaries.
+    """
+    return {name: after.get(name, 0) - before.get(name, 0) for name in set(before) | set(after)}
+
+
 __all__ = [
+    "count_rows",
     "reset_demo_data",
+    "row_delta",
     "seed_showcase_data",
 ]
