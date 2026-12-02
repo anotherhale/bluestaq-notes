@@ -179,13 +179,21 @@ existing rows alone; resetting an empty database reports zero deletions. The
 command seeds the notes **and then** the organization, and prints both counts:
 
 ```text
-seeded showcase dataset: 7 users, 26 folders, 36 notes, 57 shares, 50 stars
+wrote 7 users, 26 folders, 36 notes, 57 shares, 50 stars
 showcase organization (created): Bluestaq Technologies, 6 units, 5 teams, 6 members, 10 team memberships, 27 audit events written
 ```
 
-A second run with nothing to do says `already present` and `0 audit events
-written`, which is the check that it is safe to run against a database somebody
-has been clicking in: existing rows are left exactly as they are.
+Those figures are **counted, not quoted from the dataset**: the command snapshots
+every table before and after seeding and reports the difference. A second run
+with nothing to do says so, and `already present` with `0 audit events written`
+for the organization, which is the check that it is safe to run against a
+database somebody has been clicking in: existing rows are left exactly as they
+are.
+
+```text
+added nothing: the showcase dataset is already present
+showcase organization (already present): Bluestaq Technologies, 6 units, 5 teams, 6 members, 10 team memberships, 0 audit events written
+```
 
 To make a stack start with the showcase data instead of the generated set:
 

@@ -2539,5 +2539,160 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "a reseed after an operator suspends the owner persona raises AccessDenied from the CLI; reset is the documented remedy"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "adding a non-member to a team answers 422, which confirms the user id exists to an admin caller; consistent with the repo domain-error mapping"
+      }
+    ],
+    "notes": [],
+    "pr": 61,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC1 one tenant with units, teams and members after seeding"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC2 roles follow the capability matrix"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC3 audit trail populated and attributed"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC4 seeding is idempotent and reset reproduces the dataset"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC5 demo documentation matches behaviour"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "e5dcd47948db0ac8e92272cb5bba6f804687c725",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "gh pr checks 61",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/cli.py::_cmd_showcase",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "a run that only rewrites a share still reports 'added nothing', because a row count cannot see an update"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/infrastructure/db/showcase_seed.py::count_rows",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "count_rows counts all 36 tables twice to report five; fine for a development-only command but the snapshot is whole-schema, not a report query"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/infrastructure/db/showcase_seed.py::row_delta",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "row_delta can return a negative number if a concurrent writer deletes rows; the docstring states the quiet-database assumption rather than defending against it"
+      }
+    ],
+    "notes": [
+      "Out of scope and still open: the NEX-139 review's LOW finding that showcase raises AccessDenied with a traceback when the owner persona is suspended and --reset was not passed. Separate change to the same command; next candidate.",
+      "The error surface for a missing schema shifts from the first INSERT to the first SELECT count; both are raw OperationalErrors, and init-db remains the documented prerequisite."
+    ],
+    "pr": 63,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-141 AC1 the command reports the rows it actually inserted, per table"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-141 AC2 a run with nothing to do says so, and says nothing was written"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-141 AC3 a partial reseed reports only the missing rows"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-141 AC4 the counts are measured from the database, not read off the dataset spec"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "9eab491545b8ba7dc4c09b3e34724b7b251519f1",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest (2828 passed, 4 skipped)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mutation: restoring the old report fails both command tests",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
