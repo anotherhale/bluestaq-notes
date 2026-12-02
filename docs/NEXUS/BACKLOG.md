@@ -5248,3 +5248,32 @@ exit 0 on a clean shell and on a shell polluted with the issue's six variables p
 `DEFAULT_PAGE_SIZE=3`, `ASK_MAX_SCAN=1` and `OPS_OPERATOR_USER_IDS`. CI run `46976783271` green.
 THEMIS `APPROVE_WITH_NOTES`, one LOW (the `.env` channel is closed in process, not across a
 subprocess boundary), 0 remediation cycles. `nexus_merge` `VERIFIED`, `main` unchanged.
+
+## NEX-144 — CAC/PKI login for existing accounts (PR #67)
+
+**Status:** VERIFIED / MERGED (`c86c48b`).
+
+**Problem.** The product had no path for a CAC holder to reach an existing account. A valid
+certificate must not become an entitlement, so the slice had to authenticate without provisioning,
+without changing permissions, and without growing a second session mechanism.
+
+**Delivered.** A trusted ingress validates the client certificate and forwards it plus a shared
+secret; `CacCertificateValidator` re-validates chain, validity, clientAuth EKU and revocation;
+`CacIdentityProvider` requires the trusted address *and* the secret, derives a peppered opaque
+subject, and resolves it to an existing active member with tenant access. `EstablishSessionForPrincipal`
+mints the OIDC session cookie. `GET /auth/methods` is discovery, `GET /auth/cac/login` is the
+ingress target, `POST /organizations/{org}/members/{user}/cac-identity` is the admin association
+through the existing identity-link use case. Any CAC assertion header is authoritative, so a forged
+one fails closed instead of downgrading to demo. Disabled by default; a half-configured deployment
+fails at boot; production refuses development certificates and wildcard ingress.
+
+**Review and remediation.** THEMIS found a MEDIUM at `4813131`: revocation was applied by serial
+without checking that the CRL covered the certificate's issuer or that its signature verified, so a
+multi-CA bundle silently under-checked and a replaced file was read as "not revoked". It also found
+`cac_clock_skew_seconds` unbounded. Both fixed at `8f31fdf` (remediation cycle 1) with tests that
+fail without the change; D-107 records the decision.
+
+**Evidence.** ruff format/check and mypy (201 files) clean; full pytest suite exit 0 at `8f31fdf`;
+CI green on runs `46980274788` and `46980284667`; THEMIS `APPROVE_WITH_NOTES` with two LOW
+(duplicate headers collapse to the last value; anonymous rate limiting keys on the ingress
+address), 1 remediation cycle; `nexus_merge` `VERIFIED`, `main` unchanged.

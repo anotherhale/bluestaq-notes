@@ -673,3 +673,34 @@ is the defect being fixed, not a regression. The `.env` channel is closed in pro
 that re-reads `.env` from its own cwd is outside a class-level toggle, and no current test spawns
 the service that way. The regression proof is a subprocess run of a real test under a polluted
 environment, so the guarantee is exercised the way a developer would break it.
+
+## D-107 — Revocation data is only meaningful for the authority that issued the certificate (NEX-144, `c86c48b`)
+
+**Context.** The CAC adapter shipped with a CRL mode that read an operator-supplied file and
+looked the leaf's serial number up in it. It never checked that the CRL's issuer matched the
+certificate's issuer, and it never verified the CRL's signature. Two consequences: a bundle that
+trusts several authorities would silently under-check every certificate whose issuer the one file
+did not cover, and a replaced file carrying the right issuer name but the wrong key would be read
+as "not revoked" — the most dangerous possible answer.
+
+**Decision.** Revocation runs after chain verification, because the check needs the issuing
+certificate. A CRL whose issuer does not match the certificate is treated as *unavailable* (so
+`fail_closed` refuses the login) rather than as evidence of non-revocation. A CRL whose signature
+does not verify against the issuing CA found in the forwarded chain or the trusted bundle is
+refused outright. One file still covers one issuer; a multi-CA deployment needs one CRL per issuer,
+and the failure mode is now explicit instead of silent.
+
+**Why not the alternatives.**
+
+- *Keep trusting the file because it is local configuration.* Then the CA bundle is
+  cryptographically anchored and the revocation file is not; a file-copy mistake is invisible.
+  Verifying the signature costs one call and makes the trust boundary uniform.
+- *Treat an issuer mismatch as "not revoked".* That is a claim the data cannot support. "Cannot
+  determine" is the honest answer, and it already has a configured policy.
+- *Fail open on an invalid signature.* An invalid signature is not a missing CRL; it is evidence
+  the file is not what it claims. `fail_open` remains available for genuine unavailability.
+
+**Cost, stated plainly.** A deployment with several issuing CAs must now supply a CRL that covers
+the certificate being presented; one file cannot do it. That is a real operational constraint, and
+it is better to discover it at login with a clear refusal than to believe revocation is being
+enforced when it is not.

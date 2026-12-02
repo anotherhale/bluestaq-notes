@@ -2983,5 +2983,91 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/presentation/api/routers/auth.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "duplicate assertion headers collapse to the last value, so the ingress overwrite requirement is not enforced in the app"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/presentation/dependencies.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "anonymous rate limiting keys on the ingress address, so every CAC login shares one bucket"
+      }
+    ],
+    "notes": [
+      "Reviewed at 8f31fdf, the PR head after remediation cycle 1. The first review at 4813131 found a MEDIUM (the CRL was applied by serial without checking its issuer or signature) and a LOW (cac_clock_skew_seconds was unbounded); both are fixed in 8f31fdf with tests that fail without the change.",
+      "Gates re-run at the reviewed SHA in a worktree with PYTHONPATH pinned to it: ruff format --check (458 files), ruff check and mypy (201 files) clean; pytest full suite exit 0.",
+      "CI green at 8f31fdf: runs 46980274788 (push) and 46980284667 (pull_request), backend and frontend both pass.",
+      "Security properties verified in the diff and by the tests: a forged certificate header without the ingress secret is 401; a forged CAC header is authoritative and does not downgrade to demo; an unassociated certificate creates no user; inactive and suspended members are denied; the EDIPI is peppered and never echoed or logged; the session is the OIDC one; production refuses development certificates and wildcard ingress; a half-configured deployment fails at boot."
+    ],
+    "pr": 67,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "a valid certificate is not an entitlement: an unassociated certificate creates no user and is denied"
+      },
+      {
+        "satisfied": true,
+        "text": "a forged assertion without the ingress secret is rejected and never downgrades to demo"
+      },
+      {
+        "satisfied": true,
+        "text": "the certificate is re-validated: chain, validity, clientAuth EKU and revocation"
+      },
+      {
+        "satisfied": true,
+        "text": "CAC login creates the same session cookie as OIDC, so expiry, revocation and tenant checks are shared"
+      },
+      {
+        "satisfied": true,
+        "text": "CAC is off by default and a half-configured deployment fails at startup"
+      },
+      {
+        "satisfied": true,
+        "text": "production refuses development certificates and wildcard ingress addresses"
+      },
+      {
+        "satisfied": true,
+        "text": "the EDIPI is never stored, returned or logged in the clear"
+      },
+      {
+        "satisfied": true,
+        "text": "revocation data is only trusted when issued and signed by the certificate's CA"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "8f31fdfa4668ea6e20bf82d8e50548439e8b36bd",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest -q",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

@@ -6,8 +6,8 @@
     "PR #64 (System One) conflicts with ai-dev and needs a rebase before review"
   ],
   "branch": "ai-dev",
-  "ci_status": "CI 4/4 green at reviewed head 974d8a3 (run 46976783271, both jobs, zero failed steps); nexus_merge VERIFIED at e464348 with main unchanged at 48ef6fc.",
-  "commit": "e464348eb1064d795e900562fc72e81e36a960b8",
+  "ci_status": "CI 4/4 green at reviewed head 8f31fdf (runs 46980274788 and 46980284667, backend and frontend); nexus_merge VERIFIED at c86c48b with main unchanged at 48ef6fc.",
+  "commit": "c86c48b0ea26b9a64d964a36c614c9bce01938fa",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -158,30 +158,43 @@
       "reviewed_sha": "974d8a329c256b29cd3e487a966aa3ce20c8abbf",
       "title": "Isolate the test suite from the developer's environment (issue #69)",
       "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "completed": "2026-12-02",
+      "first_review_sha": "4813131f305ae193b1215d50d347bcfd80195248",
+      "id": "NEX-144",
+      "merge_commit": "c86c48b0ea26b9a64d964a36c614c9bce01938fa",
+      "merge_verified_by": "nexus_merge (VERIFIED)",
+      "note": "MEDIUM fixed in remediation: CRL issuer/signature; LOW fixed: unbounded clock skew. Two LOW remain.",
+      "pr": 67,
+      "remediation_cycles": 1,
+      "reviewed_sha": "8f31fdfa4668ea6e20bf82d8e50548439e8b36bd",
+      "title": "CAC/PKI login for existing accounts (review, remediation, integration)",
+      "verdict": "APPROVE_WITH_NOTES"
     }
   ],
   "decisions_this_run": [
-    "D-106: a test's defaults come from the Settings model, not from the shell that started pytest; the isolation names are derived from Settings.model_fields and .env loading is disabled class-wide so CLI-constructed settings are covered too.",
-    "Correct the issue's premise rather than claim its reproduction: the exact #69 recipe no longer fails on ai-dev, but the class of defect was reproduced with settings the fixtures do not override."
+    "D-107: revocation data is only meaningful for the authority that issued the certificate; an issuer mismatch is treated as unavailable and an invalid signature is refused.",
+    "D-106: a test's defaults come from the Settings model, not from the shell that started pytest."
   ],
-  "last_completed": "PR #70 (NEX-143) delivered to the reviewed head 974d8a3 and merged to ai-dev as e464348. The suite no longer reads the developer's shell: an autouse fixture clears every Settings field's environment variable and disables .env loading for every test; six new tests include a subprocess proof. PR #68 (NEX-142) was reviewed at 96c38d0 and merged as 0ea7b55. Issue #69 closed.",
-  "next_action": "Review PR #67 (CAC/PKI authentication) against its exact head SHA.",
-  "next_recommended": "Re-slice issue #62 (Ask Bluestaq) against what #66/#68 actually delivered before starting another Ask slice.",
-  "next_task": "PR #67 (feat/cac-authentication) is the next unreviewed in-flight slice; it is security sensitive and large, so it gets a full THEMIS review rather than a fast path. PR #64 needs a rebase. Issue #18 remains tracked without being a prerequisite. Blocked work is unchanged: Issue #7 needs a real vendor contract, and PR #10 targets main.",
-  "pr_state": "PR #70 (NEX-143) MERGED into ai-dev as squash e464348. PR #68 (NEX-142) MERGED as 0ea7b55. PR #67 open, unreviewed. PR #64 open, conflicting. PR #10 open, targets main.",
-  "product_commit": "974d8a329c256b29cd3e487a966aa3ce20c8abbf",
-  "product_commit_note": "Reviewed and CI-verified head before the squash merge; the merge commit on ai-dev is a new sha, so the verdict anchors on 974d8a3.",
-  "project_phase": "NEX-143 (PR #70, e464348) \u2014 the test suite no longer reads the developer's shell: Settings resolved every field from the process environment and a .env in the cwd, so tests asserted whatever the developer exported. An autouse fixture now clears every Settings field's environment variable (derived from Settings.model_fields) and disables .env loading for every test, including Settings constructed inside the CLI. Prior: NEX-142 (PR #68, 0ea7b55) \u2014 the model-backed Ask composer writes prose, never facts; the application derives status, confidence, topic and quotations. Prior: NEX-141, NEX-139, NEX-137, NEX-136, NEX-134 ...",
-  "push_status": "PR #70 merged to ai-dev as e464348; main untouched.",
+  "last_completed": "PR #67 (NEX-144) reviewed at 4813131, remediated at 8f31fdf, and merged to ai-dev as c86c48b. CAC/PKI login now works for existing accounts without provisioning, reuses the OIDC session, and only trusts revocation data issued and signed by the certificate's CA. PR #70 (NEX-143) was merged earlier in the run as e464348. main untouched at 48ef6fc.",
+  "next_action": "Rebase PR #64 (System One) onto ai-dev and review it, or re-slice issue #62 against what #66/#68 delivered.",
+  "next_recommended": "Re-slice issue #62 (Ask Bluestaq) against the delivered slices before starting another Ask feature; #64 is the other in-flight candidate but needs a rebase first.",
+  "next_task": "PR #64 (System One) conflicts with ai-dev and cannot be reviewed as-is; a rebase is the prerequisite. Issue #62 is partially delivered by #66/#68 and needs a fresh slice. Blocked: Issue #7 (no vendor contract), PR #10 (targets main). Issue #18 remains tracked without being a prerequisite.",
+  "pr_state": "PR #67 (NEX-144) MERGED into ai-dev as c86c48b. PR #70 (NEX-143) MERGED as e464348. PR #64 open, conflicting. PR #10 open, targets main.",
+  "product_commit": "8f31fdfa4668ea6e20bf82d8e50548439e8b36bd",
+  "product_commit_note": "Reviewed and CI-verified head after one remediation cycle; the squash merge on ai-dev is c86c48b, so the verdict anchors on 8f31fdf.",
+  "project_phase": "NEX-144 (PR #67, c86c48b) \u2014 CAC/PKI login for existing accounts: a trusted ingress forwards a verified client certificate plus a shared secret; the adapter re-validates it, derives a peppered opaque subject, and resolves it to an existing active member with tenant access. No provisioning; the OIDC session cookie is reused; a forged assertion fails closed instead of downgrading to demo. Review found and remediation fixed a CRL issuer/signature gap (D-107). Prior: NEX-143 (PR #70, e464348) \u2014 the suite no longer reads the developer's shell. Prior: NEX-142 (PR #68, 0ea7b55) \u2014 the Ask composer writes prose, not facts.",
+  "push_status": "PR #67 merged to ai-dev as c86c48b; main untouched.",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "risks": [
     "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision",
-    "PR #67 (CAC/PKI authentication) is a large, security-sensitive slice that has not been reviewed; it is the next task",
-    "PR #64 (System One) conflicts with ai-dev and must not be merged without a rebase and review"
+    "PR #64 (System One) conflicts with ai-dev and must not be merged without a rebase and review",
+    "Two LOW CAC findings are open by design: duplicate assertion headers collapse to the last value (the ingress must overwrite), and anonymous rate limiting keys on the ingress address so CAC logins share one bucket."
   ],
   "run_id": "NEX-2026-12-02-01",
-  "run_summary": "Cold start with no prior conversation history. Rebuilt the baseline from Git and GitHub: local ai-dev was five commits behind origin and CHECKPOINT.json still described 622b0ac. Reviewed PR #68 at 96c38d0 (gates green, two LOW), recorded APPROVE_WITH_NOTES and merged it as 0ea7b55. Implemented issue #69 as NEX-143: corrected the issue's premise (its exact recipe no longer failed) while reproducing the class of defect with ASK_MAX_SCAN and DEFAULT_PAGE_SIZE, then fixed it structurally. PR #70 reviewed at 974d8a3 (APPROVE_WITH_NOTES, one LOW), merged as e464348 and verified; issue #69 closed with the evidence.",
+  "run_summary": "Cold start with no prior conversation history. Rebuilt the baseline from Git and GitHub, reviewed and merged PR #68 (0ea7b55) and PR #70 (e464348, NEX-143). Then reviewed PR #67 (CAC/PKI, 44 files): found a MEDIUM in revocation handling and an unbounded clock skew, remediated both at 8f31fdf with mutation-proven tests, recorded APPROVE_WITH_NOTES and merged as c86c48b. nexus_merge VERIFIED both merges; main unchanged at 48ef6fc.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
   "task_statuses": {
@@ -194,17 +207,18 @@
     "NEX-134": "MERGED into ai-dev as a739901 (PR #54). THEMIS APPROVE_WITH_NOTES at b238e5c, 1 remediation cycle (a MEDIUM coverage gap: the rejected-draft behaviour was claimed and untested). 2726 backend tests / 317 frontend tests; 26 mutants killed; nexus_merge VERIFIED.",
     "NEX-136": "VERIFIED: merged to ai-dev as squash 62039da; CI 4/4 green at reviewed head 2f0798b (runs 46761976314 and 46761989296); frontend 331 tests, backend 2776 passed / 4 skipped.",
     "NEX-142": "MERGED into ai-dev as 0ea7b55 (PR #68). THEMIS APPROVE_WITH_NOTES at 96c38d0, 0 remediation cycles, 2 LOW. Backend 3049 collected / exit 0; frontend 404 tests.",
-    "NEX-143": "VERIFIED: merged to ai-dev as squash e464348 (PR #70); CI run 46976783271 green at reviewed head 974d8a3; pytest exit 0 on a clean and a polluted shell; 6 new tests, 3 fail under the fixture mutation; nexus_merge VERIFIED."
+    "NEX-143": "VERIFIED: merged to ai-dev as squash e464348 (PR #70); CI run 46976783271 green at reviewed head 974d8a3; pytest exit 0 on a clean and a polluted shell; 6 new tests, 3 fail under the fixture mutation; nexus_merge VERIFIED.",
+    "NEX-144": "VERIFIED: merged to ai-dev as squash c86c48b (PR #67); first review at 4813131 found one MEDIUM and one LOW, both fixed at 8f31fdf; CI green on runs 46980274788 and 46980284667; full pytest suite exit 0 at the reviewed SHA; nexus_merge VERIFIED."
   },
   "timestamp": "2026-12-02T14:15:00+00:00",
   "tracking_issue": "#2 open (admin platform) and #7 open (blocked on a vendor contract). #69 closed by PR #70. #62 (Ask Bluestaq) is partially delivered by #66/#68 and needs re-slicing. The remaining #2 console candidate is unit/team delete, which needs a product decision.",
   "uncommitted_work": "state-record docs commit pending (this file, DECISIONS, EXECUTION_LOG, STATE, BACKLOG, reviews.json)",
   "validation": {
-    "ci": "4/4 green at 974d8a3 (run 46976783271)",
-    "mypy": "no issues in 202 source files",
-    "pytest": "exit 0 on a clean shell and on a polluted shell; 6 new isolation tests",
+    "ci": "4/4 green at 8f31fdf (runs 46980274788, 46980284667)",
+    "mypy": "no issues in 201 source files",
+    "pytest": "full suite exit 0 at 8f31fdf in a worktree pinned to that SHA",
     "ruff_check": "all passed",
-    "ruff_format": "466 files already formatted"
+    "ruff_format": "458 files already formatted"
   },
   "validation_status": "green"
 }

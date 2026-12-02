@@ -15212,3 +15212,37 @@ Squash-merged to `ai-dev` as `e464348`; `nexus_merge` returned `VERIFIED`, `main
 **Next task.** PR #67 (CAC/PKI authentication) is the next unreviewed in-flight slice; it is
 security-sensitive and large, so it gets a full THEMIS review rather than a fast path. Issue #62
 (Ask Bluestaq) is partially delivered by #66/#68 and should be re-sliced against what landed.
+
+## NEX-144 — CAC/PKI login for existing accounts (PR #67, `c86c48b`)
+
+**What it delivers.** An opt-in CAC login path for accounts that already exist. A TLS ingress
+requests the client certificate, validates it, and forwards it plus a shared secret over the
+internal channel; `CacCertificateValidator` re-validates chain, validity, clientAuth EKU and
+revocation; `CacIdentityProvider` requires the trusted address *and* the secret, derives a
+peppered opaque subject, and resolves it to an existing, active member with tenant access. A valid
+certificate is not an entitlement: nothing is provisioned. `EstablishSessionForPrincipal` mints the
+same session cookie the OIDC callback uses, so expiry, revocation and authorization are shared.
+`GET /auth/methods` is unauthenticated discovery; `GET /auth/cac/login` is the ingress redirect
+target; `POST /organizations/{org}/members/{user}/cac-identity` is the admin association, gated by
+the existing identity-link use case. Any CAC assertion header is authoritative in the routing
+provider, so a forged one fails closed instead of falling through to demo authentication.
+
+**Review and remediation.** THEMIS reviewed `4813131` and found a MEDIUM: revocation was applied by
+serial without checking that the CRL's issuer matched the certificate or that its signature
+verified. With a multi-CA bundle that silently under-checks; a replaced file with the right issuer
+name and the wrong key was trusted as "not revoked". It also found `cac_clock_skew_seconds` was
+unbounded, so a large value would silently extend every certificate's validity. Both were fixed in
+`8f31fdf` (remediation cycle 1): revocation now runs after chain verification, refuses an issuer
+mismatch as unavailable, verifies the signature against the issuing CA, and the skew is bounded to
+0–300. Two new tests fail without the change; the skew bound has its own test. D-107 records the
+decision.
+
+**Evidence.** At `8f31fdf`: ruff format --check (458 files), ruff check and mypy (201 files) clean;
+full pytest suite exit 0 in a worktree pinned to that SHA; CI green on runs `46980274788` (push)
+and `46980284667` (pull_request), backend and frontend. THEMIS `APPROVE_WITH_NOTES` with two LOW
+findings (duplicate assertion headers collapse to the last value; anonymous rate limiting keys on
+the ingress address so all CAC logins share one bucket), 1 remediation cycle. Squash-merged to
+`ai-dev` as `c86c48b`; `nexus_merge` `VERIFIED`, `main` unchanged at `48ef6fc`.
+
+**Next.** PR #64 (System One) conflicts with `ai-dev` and needs a rebase before review; issue #62
+(Ask Bluestaq) should be re-sliced against what #66/#68 delivered.
