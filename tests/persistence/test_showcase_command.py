@@ -12,13 +12,14 @@ with it.
 
 from __future__ import annotations
 
-import os
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from notes_service import cli
+from notes_service.infrastructure.db.showcase_seed import SHOWCASE_TABLES
 
 
 @pytest.fixture
@@ -41,7 +42,7 @@ def test_a_first_run_reports_the_rows_it_wrote(
     assert "wrote 7 users, 26 folders, 36 notes, 57 shares, 50 stars" in out
 
 
-def test_a_second_run_reports_that_it_wrote_nothing(
+def test_a_second_run_reports_that_it_added_nothing(
     database: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert cli.main(["init-db"]) == 0
@@ -56,9 +57,21 @@ def test_a_second_run_reports_that_it_wrote_nothing(
     assert "36 notes" not in out
 
 
-def test_the_run_leaves_the_database_usable(database: Path) -> None:
+def test_a_second_run_does_not_duplicate_rows(database: Path) -> None:
     assert cli.main(["init-db"]) == 0
     assert cli.main(["showcase", "--now", "2026-12-01T12:00:00+00:00"]) == 0
+    assert cli.main(["showcase", "--now", "2026-12-01T12:00:00+00:00"]) == 0
 
-    assert database.exists()
-    assert os.path.getsize(database) > 0
+    with sqlite3.connect(database) as connection:
+        counted = {
+            table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            for table in SHOWCASE_TABLES
+        }
+
+    assert counted == {
+        "users": 7,
+        "folders": 26,
+        "notes": 36,
+        "note_permissions": 57,
+        "note_stars": 50,
+    }
