@@ -495,6 +495,139 @@ never echoed in any response.
 
 ---
 
+## Ask Bluestaq
+
+Answers a question from the notes the caller can already read, and cites the
+passage behind every claim. Design and security model: `docs/ASK_BLUESTAQ.md`.
+
+The split between the two endpoints is the security story: `status` reads
+settings and nothing else, and `POST /ask` takes no identity, owner, or
+permission from the body — the caller is the authenticated principal, and every
+note the answer can quote is one that principal could already open through
+`GET /notes/{id}`.
+
+### `GET /api/v1/ask/status`
+
+```json
+{
+  "enabled": true,
+  "provider": {
+    "name": "stub",
+    "mode": "deterministic",
+    "model": null,
+    "judgment_enabled": false,
+    "scope": "none",
+    "is_live": false
+  },
+  "suggested_questions": ["What are the biggest unresolved issues across our engineering projects?"],
+  "max_question_length": 500,
+  "max_history_turns": 8
+}
+```
+
+`judgment_enabled` is what the process is *configured* to do; an answer reports
+what a provider *actually did* (see `provider.advisory` below). Keeping them
+separate stops a status page implying a judgement was applied when none was
+requested.
+
+### `POST /api/v1/ask`
+
+Request:
+
+```json
+{
+  "question": "What are the biggest unresolved issues across our engineering projects?",
+  "conversation_id": "40f8f4b7-…",
+  "history": ["What are the biggest unresolved issues across our engineering projects?"]
+}
+```
+
+`extra="forbid"`: there is no `user_id`, `owner_id`, or `permission` field. For a
+follow-up, `conversation_id` is echoed from the previous answer and `history`
+carries the prior questions, oldest first (max `max_history_turns`). Neither is
+trusted: the id is a correlation label, and the history only widens retrieval.
+**Evidence is re-discovered and re-authorized on every turn**, so a permission
+revoked between two questions takes effect on the second.
+
+Response (abridged):
+
+```json
+{
+  "conversation_id": "40f8f4b7-…",
+  "turn": 1,
+  "question": "…",
+  "mode": "grounded",
+  "headline": "4 documented themes stand out across 10 notes you can read. …",
+  "findings": [
+    {
+      "priority": 1,
+      "topic": "observability",
+      "title": "Observability gaps",
+      "summary": "2 notes you can read support this; … Most directly: \"We do not yet measure client-side failures…\" (System Reliability Goals / Gaps).",
+      "status": "documented_open",
+      "confidence": 0.62,
+      "rationale": "Ranked 1: 2 notes support it, the newest is updated 3 days ago, …",
+      "citations": [{"source_id": "s1", "quote": "We do not yet measure client-side failures…"}],
+      "caveats": []
+    }
+  ],
+  "sources": [
+    {
+      "id": "s1",
+      "note_id": "6f1c…",
+      "title": "System Reliability Goals",
+      "owner_display_name": "Alex Morgan",
+      "updated_at": "2026-11-20T15:55:00Z",
+      "section": "Gaps",
+      "excerpt": "We do not yet measure client-side failures…",
+      "topic": "observability"
+    }
+  ],
+  "caveats": ["These are documented statements from notes you can read. …"],
+  "provider": {
+    "name": "stub",
+    "mode": "deterministic",
+    "enabled": false,
+    "advisory": "disabled",
+    "scope": "none",
+    "decided_count": 0,
+    "abstained_count": 0,
+    "abstention_reasons": [],
+    "is_live": false
+  },
+  "diagnostics": {
+    "correlation_id": "40f8f4b7-…",
+    "turn": 1,
+    "history_turns": 0,
+    "candidate_count": 18,
+    "authorized_count": 18,
+    "evidence_count": 10,
+    "citation_count": 12,
+    "retrieval_ms": 31.2,
+    "advisory_ms": 0.0,
+    "composition_ms": 4.1,
+    "total_ms": 42.0,
+    "scan_truncated": false,
+    "composition_fallback": false
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `mode` | `grounded` (findings cite evidence) or `no_evidence` (an explicit abstention, not an error). |
+| `findings[].status` | `documented_open`, `conflicting`, `stale`, or `unknown`. `documented_open` means a note *said* the work was unfinished when written — not live issue-tracker state. |
+| `findings[].citations[].source_id` | Points into `sources[].id`. A citation always resolves within this payload. |
+| `sources[].note_id` | What `GET /notes/{id}` accepts. This is what makes a citation navigable through normal authorization rather than a privileged read path. |
+| `provider.advisory` | `applied` (at least one opinion was used), `unavailable` (asked, formed no usable opinion), or `disabled` (switched off, nothing asked) — what actually happened, per answer. Per-item detail is in `decided_count` / `abstained_count`. |
+| `diagnostics` | Counts and timings only. **No note content appears in any diagnostics field.** |
+
+Errors: `401` unauthenticated; `422` for an empty, oversized, or over-long
+history; `404` when `ASK_ENABLED=false` — the feature's absence is not a
+permission the caller could gain, so it is not a `403`.
+
+---
+
 ## Meta
 
 | Endpoint | Purpose |
