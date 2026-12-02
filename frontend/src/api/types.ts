@@ -389,6 +389,26 @@ export interface ExternalIdentityLinkInput {
 }
 
 /**
+ * Request body for associating a CAC with a member (`CacIdentityLinkRequest`).
+ *
+ * The EDIPI is sent once, at the administrative boundary, and is never returned
+ * by the API: the stored subject is an opaque, deployment-peppered hash.
+ */
+export interface CacIdentityLinkInput {
+  edipi: string;
+}
+
+/** `GET /api/v1/auth/methods` (`LoginMethodsResponse`). */
+export interface AuthMethods {
+  /** Whether the deployment accepts a CAC assertion from a trusted ingress. */
+  cac_enabled: boolean;
+  /** Whether browser OIDC login is configured. */
+  oidc_login_enabled: boolean;
+  /** Whether the development identity selector is available. */
+  demo_enabled: boolean;
+}
+
+/**
  * Result of unlinking. `sessions_revoked` is reported rather than assumed, so an
  * operator can see that a live login actually stopped.
  */

@@ -35,6 +35,8 @@ interface AdminConsoleProps {
   api: NotesApi;
   /** The current user's id, used to resolve member display names. */
   currentUserId: string | null;
+  /** Whether the deployment offers CAC login, enabling the association form. */
+  cacEnabled?: boolean | undefined;
   /** Resolve a user id to a display name (falls back to a short id). */
   userLabel: (userId: string) => string;
 }
@@ -57,7 +59,12 @@ type Tab = "members" | "structure" | "audit";
  * All reads are scoped server-side to organizations the caller belongs to; the
  * console never filters unauthorized data because it never receives any.
  */
-export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProps) {
+export function AdminConsole({
+  api,
+  currentUserId,
+  userLabel,
+  cacEnabled = false,
+}: AdminConsoleProps) {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loadingOrgs, setLoadingOrgs] = useState(true);
@@ -268,6 +275,20 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
         });
       } catch (error) {
         setActionError(describe(error, "Could not link that identity."));
+        throw error;
+      }
+    },
+    [api, selected],
+  );
+
+  const onLinkCacIdentity = useCallback(
+    async (membership: Membership, edipi: string) => {
+      if (!selected) throw new Error("No organization is selected.");
+      setActionError(null);
+      try {
+        return await api.linkMemberCacIdentity(selected.id, membership.user_id, { edipi });
+      } catch (error) {
+        setActionError(describe(error, "Could not associate that CAC."));
         throw error;
       }
     },
@@ -560,6 +581,8 @@ export function AdminConsole({ api, currentUserId, userLabel }: AdminConsoleProp
                   onManagerChange={onManagerChange}
                   onListIdentities={onListIdentities}
                   onLinkIdentity={onLinkIdentity}
+                  onLinkCacIdentity={onLinkCacIdentity}
+                  cacEnabled={cacEnabled}
                   onUnlinkIdentity={onUnlinkIdentity}
                   onInviteMember={onInviteMember}
                   loadInviteCandidates={loadInviteCandidates}

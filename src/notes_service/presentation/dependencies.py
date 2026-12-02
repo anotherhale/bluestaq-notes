@@ -36,7 +36,9 @@ def get_principal(request: Request, container: ContainerDep) -> Principal:
     """
     provider: IdentityProvider = container.identity_provider
     context = HeaderAuthenticationContext.from_headers(
-        dict(request.headers), cookie_name=container.settings.session_cookie_name
+        dict(request.headers),
+        cookie_name=container.settings.session_cookie_name,
+        client_address=request.client.host if request.client else None,
     )
     principal = provider.authenticate(context)
     request.state.user_id = str(principal.user_id)

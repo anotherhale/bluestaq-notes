@@ -579,6 +579,16 @@ class ExternalIdentityLinkRequest(StrictModel):
     subject: str = Field(min_length=1, max_length=512)
 
 
+class CacIdentityLinkRequest(StrictModel):
+    """Associate a CAC with a tenant member by its stable person identifier.
+
+    The EDIPI is accepted only at this boundary and immediately hashed; it is
+    never echoed in the response, stored in the clear, or written to a log.
+    """
+
+    edipi: str = Field(min_length=1, max_length=64)
+
+
 class ExternalIdentityResponse(ResponseModel):
     #: Only the issuer and subject are exposed. The local account is implied by
     #: the URL the response was read from, so echoing ``user_id`` adds nothing.

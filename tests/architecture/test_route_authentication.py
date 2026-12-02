@@ -67,6 +67,14 @@ EXPECTED_AUTH_ALIASES = frozenset(
 ANONYMOUS_ROUTES = {
     "auth::begin_login": "starts the authorization-code flow before a session exists",
     "auth::complete_login": "the identity-provider redirect target; establishes the session",
+    "auth::cac_login": (
+        "the trusted-ingress redirect target; re-validates a certificate assertion and "
+        "establishes the session, so no prior session can exist"
+    ),
+    "auth::login_methods": (
+        "unauthenticated capability discovery; the login screen must learn which "
+        "mechanisms exist before it can authenticate"
+    ),
     "auth::logout": "revokes the current session; safe to call with a stale or absent cookie",
     "demo::list_demo_identities": "unauthenticated discovery of development demo identities",
 }

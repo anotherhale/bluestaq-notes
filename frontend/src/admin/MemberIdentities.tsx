@@ -9,6 +9,7 @@ import type { ExternalIdentity, Membership } from "../api/types";
  */
 const MAX_IDENTITY_PROVIDER_LENGTH = 64;
 const MAX_IDENTITY_SUBJECT_LENGTH = 255;
+const MAX_EDIPI_LENGTH = 32;
 
 interface MemberIdentitiesPanelProps {
   member: Membership;
@@ -17,6 +18,9 @@ interface MemberIdentitiesPanelProps {
   canEdit: boolean;
   load: (member: Membership) => Promise<ExternalIdentity[]>;
   link: (member: Membership, provider: string, subject: string) => Promise<ExternalIdentity>;
+  /** Associate a CAC by its EDIPI. Present only when CAC is configured. */
+  linkCac?: ((member: Membership, edipi: string) => Promise<ExternalIdentity>) | undefined;
+  cacEnabled?: boolean | undefined;
   unlink: (member: Membership, identityId: string) => Promise<number>;
 }
 
@@ -35,12 +39,15 @@ export function MemberIdentitiesPanel({
   canEdit,
   load,
   link,
+  linkCac,
+  cacEnabled = false,
   unlink,
 }: MemberIdentitiesPanelProps) {
   const [identities, setIdentities] = useState<ExternalIdentity[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [provider, setProvider] = useState("");
   const [subject, setSubject] = useState("");
+  const [edipi, setEdipi] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeError, setNoticeError] = useState<string | null>(null);
@@ -82,6 +89,29 @@ export function MemberIdentitiesPanel({
       })
       .catch((error: unknown) => {
         setNoticeError(error instanceof Error ? error.message : "Could not link that identity.");
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const onLinkCac = () => {
+    const value = edipi.trim();
+    if (!linkCac || !value) return;
+    setBusy(true);
+    setNotice(null);
+    setNoticeError(null);
+    void linkCac(member, value)
+      .then((identity) => {
+        setIdentities((current) => {
+          const next = current ?? [];
+          return next.some((item) => item.id === identity.id) ? next : [...next, identity];
+        });
+        setEdipi("");
+        setNotice("Associated CAC identity.");
+      })
+      .catch((error: unknown) => {
+        setNoticeError(
+          error instanceof Error ? error.message : "Could not associate that CAC.",
+        );
       })
       .finally(() => setBusy(false));
   };
@@ -195,6 +225,30 @@ export function MemberIdentitiesPanel({
           {`You cannot change the identities of ${label}: the account outranks yours.`}
         </p>
       )}
+
+      {canEdit && cacEnabled && linkCac ? (
+        <form
+          className="admin__identity-form"
+          aria-label={`Associate a CAC with ${label}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            onLinkCac();
+          }}
+        >
+          <input
+            className="admin__input"
+            aria-label="CAC EDIPI"
+            placeholder="EDIPI (the certificate's person identifier)"
+            value={edipi}
+            maxLength={MAX_EDIPI_LENGTH}
+            disabled={busy}
+            onChange={(event) => setEdipi(event.target.value)}
+          />
+          <button type="submit" className="button" disabled={busy || !edipi.trim()}>
+            Associate CAC
+          </button>
+        </form>
+      ) : null}
 
       {notice ? (
         <p className="admin__muted" role="status">

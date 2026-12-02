@@ -70,6 +70,7 @@ from notes_service.application.use_cases.authentication import (
     BeginLogin,
     CompleteLogin,
     EndSession,
+    EstablishSessionForPrincipal,
     OidcUseCase,
     ResolveSession,
 )
@@ -181,6 +182,11 @@ from notes_service.infrastructure.decisioning.stub import StubDecisionProvider
 from notes_service.infrastructure.governance.policy_versions_db import (
     SqlAlchemyPolicyVersionRepository,
 )
+from notes_service.infrastructure.identity.cac import (
+    CacCertificateValidator,
+    CacIdentityHasher,
+    CacIdentityProvider,
+)
 from notes_service.infrastructure.identity.demo_provider import DemoIdentityProvider
 from notes_service.infrastructure.identity.oidc_provider import OidcIdentityProvider
 from notes_service.infrastructure.identity.oidc_relying_party import HttpOidcRelyingParty
@@ -229,6 +235,16 @@ class Container:
     begin_login: Callable[[], BeginLogin] | None
     complete_login: Callable[[], CompleteLogin] | None
     end_session: Callable[[], EndSession] | None
+    #: Turns an already-authenticated principal into a browser session. Used by
+    #: transports that authenticate out-of-band (CAC via the trusted ingress),
+    #: so they reuse the same session machinery as the OIDC callback.
+    establish_session: Callable[[], EstablishSessionForPrincipal] | None
+
+    # CAC/PKI authentication. ``None`` unless ``auth_cac_enabled`` is set. The
+    # hasher is exposed so the admin association endpoint can derive the same
+    # opaque subject the login path will look up; it never exposes the raw EDIPI.
+    cac_provider: CacIdentityProvider | None
+    cac_identity_hasher: CacIdentityHasher | None
 
     # Use-case factories: call with no arguments to obtain a fresh use case,
     # each backed by its own Unit of Work. Typed so callers get the concrete
@@ -485,14 +501,48 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         )
 
     clock = SystemClock()
+    idle_ttl = timedelta(seconds=settings.session_idle_ttl_seconds)
+    absolute_ttl = timedelta(seconds=settings.session_absolute_ttl_seconds)
 
-    # Browser login wiring. The relying party and the login use cases exist only
-    # when explicitly enabled; otherwise the router 404s, so a deployment that
-    # never configured an IdP cannot accidentally expose a login endpoint.
+    # CAC/PKI authentication. Constructed before routing so a CAC assertion is
+    # always handled by the CAC provider: a forged header must fail closed, never
+    # fall through to the demo mechanism.
+    cac_provider: CacIdentityProvider | None = None
+    cac_identity_hasher: CacIdentityHasher | None = None
+    if settings.auth_cac_enabled:
+        cac_identity_hasher = CacIdentityHasher(pepper=settings.cac_identity_pepper or "")
+        cac_validator = CacCertificateValidator(
+            trusted_ca_bundle_path=settings.cac_trusted_ca_bundle_path,
+            identity_source=settings.cac_identity_source,
+            edipi_pattern=settings.cac_edipi_pattern,
+            clock_skew_seconds=settings.cac_clock_skew_seconds,
+            require_client_auth_eku=settings.cac_require_client_auth_eku,
+            revocation_mode=settings.cac_revocation_mode,
+            revocation_failure_mode=settings.cac_revocation_failure_mode,
+            crl_path=settings.cac_crl_path,
+            revoked_serials=list(settings.cac_revoked_serials),
+            allow_development_certificate=settings.cac_allow_development_certificate,
+        )
+        cac_provider = CacIdentityProvider(
+            uow_factory=uow_factory,
+            validator=cac_validator,
+            hasher=cac_identity_hasher,
+            provider_name=settings.cac_provider_name,
+            trusted_ingress_addresses=list(settings.cac_trusted_ingress_addresses),
+            ingress_shared_secret=settings.cac_ingress_shared_secret or "",
+            ingress_secret_header=settings.cac_ingress_secret_header,
+            certificate_header=settings.cac_certificate_header,
+            certificate_verified_header=settings.cac_certificate_verified_header,
+        )
+
+    # Browser login wiring. The relying party and the OIDC login use cases exist
+    # only when explicitly enabled; otherwise the router 404s, so a deployment
+    # that never configured an IdP cannot accidentally expose a login endpoint.
     relying_party: HttpOidcRelyingParty | None = None
     begin_login: Callable[[], BeginLogin] | None = None
     complete_login: Callable[[], CompleteLogin] | None = None
     end_session: Callable[[], EndSession] | None = None
+    establish_session: Callable[[], EstablishSessionForPrincipal] | None = None
     session_provider: IdentityProvider | None = None
 
     if settings.auth_oidc_login_enabled:
@@ -509,8 +559,11 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
             algorithms=tuple(settings.oidc_algorithms),
             leeway_seconds=settings.oidc_leeway_seconds,
         )
-        idle_ttl = timedelta(seconds=settings.session_idle_ttl_seconds)
-        absolute_ttl = timedelta(seconds=settings.session_absolute_ttl_seconds)
+
+    # A browser session can be established by OIDC or by CAC. Session resolution
+    # and logout are needed by both; the OIDC-only use cases stay ``None`` when
+    # OIDC login is not configured.
+    if settings.auth_oidc_login_enabled or settings.auth_cac_enabled:
 
         def _login_use_case(use_case_type: type[LoginUseCaseT]) -> Callable[[], LoginUseCaseT]:
             def factory() -> LoginUseCaseT:
@@ -524,10 +577,21 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
 
             return factory
 
-        begin_login = _login_use_case(BeginLogin)
-        complete_login = _login_use_case(CompleteLogin)
+        if settings.auth_oidc_login_enabled:
+            begin_login = _login_use_case(BeginLogin)
+            complete_login = _login_use_case(CompleteLogin)
         end_session = _login_use_case(EndSession)
         resolve_session = _login_use_case(ResolveSession)
+
+        def _establish_session() -> EstablishSessionForPrincipal:
+            return EstablishSessionForPrincipal(
+                uow_factory=uow_factory,
+                clock=clock,
+                session_idle_ttl=idle_ttl,
+                session_absolute_ttl=absolute_ttl,
+            )
+
+        establish_session = _establish_session
 
         session_provider = SessionIdentityProvider(
             cookie_name=settings.session_cookie_name,
@@ -539,6 +603,12 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         oidc_provider=oidc_provider,
         demo_provider=demo_provider,
         session_provider=session_provider,
+        cac_provider=cac_provider,
+        cac_header_names=(
+            settings.cac_ingress_secret_header,
+            settings.cac_certificate_header,
+            settings.cac_certificate_verified_header,
+        ),
     )
     authorization_provider = DefaultAuthorizationProvider()
     # Administration authority is a separate policy from content access: an org
@@ -977,6 +1047,9 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         begin_login=begin_login,
         complete_login=complete_login,
         end_session=end_session,
+        establish_session=establish_session,
+        cac_provider=cac_provider,
+        cac_identity_hasher=cac_identity_hasher,
         get_current_user=make(GetCurrentUser),
         list_users=make(ListUsers),
         list_demo_identities=make(ListDemoIdentities),

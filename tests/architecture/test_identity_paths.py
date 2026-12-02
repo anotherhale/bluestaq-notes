@@ -56,6 +56,14 @@ NON_PROVIDER_MODULES = {
         "returns VerifiedIdToken. The principal is established by the login "
         "callback (EstablishSession._resolve_user), which applies the seam"
     ),
+    "certificate.py": (
+        "X.509 validation adapter; it turns a certificate into a verified identity "
+        "reference. It never resolves a user or a Principal"
+    ),
+    "subject.py": (
+        "EDIPI extraction and one-way hashing; it produces the opaque subject the "
+        "provider looks up. It never resolves a user or a Principal"
+    ),
 }
 
 #: Providers known to exist today. Discovery must find at least these, so a
@@ -63,6 +71,7 @@ NON_PROVIDER_MODULES = {
 #: finding nothing.
 EXPECTED_PROVIDERS = frozenset(
     {
+        "CacIdentityProvider",
         "DemoIdentityProvider",
         "OidcIdentityProvider",
         "RoutingIdentityProvider",
