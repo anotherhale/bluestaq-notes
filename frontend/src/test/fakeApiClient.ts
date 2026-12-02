@@ -358,6 +358,15 @@ export class FakeApiClient implements NotesApi {
   public askAvailable = true;
   /** When set, `askQuestion` throws this instead of answering. */
   public failAskWith: ApiError | null = null;
+  /**
+   * A malformed answer to return once, then clear.
+   *
+   * The fake computes answers that are internally consistent, which means the
+   * view's defences against an inconsistent one can never be exercised through it
+   * otherwise. A citation naming a source the answer does not carry is the case
+   * that matters: it must not render as a button that goes nowhere.
+   */
+  public nextAskAnswer: AskAnswer | null = null;
   /** Every accepted `askQuestion` call, for assertions about follow-ups. */
   public askCalls: { question: string; history: string[] }[] = [];
   private askTurns = 0;
@@ -1111,6 +1120,12 @@ export class FakeApiClient implements NotesApi {
     this.guard();
     const userId = this.currentUserId();
     if (this.failAskWith) throw this.failAskWith;
+    if (this.nextAskAnswer) {
+      const poisoned = this.nextAskAnswer;
+      this.nextAskAnswer = null;
+      this.askCalls.push({ question: input.question.trim(), history: [...(input.history ?? [])] });
+      return poisoned;
+    }
 
     const question = input.question.trim();
     if (!question) throw invalidInput("question must not be empty");

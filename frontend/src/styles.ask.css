@@ -307,6 +307,12 @@
   white-space: nowrap;
 }
 
+.ask-citation__unattributed {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  color: var(--warning, #8a5a00);
+}
+
 .ask-sources {
   margin: 0 0 16px;
   padding-top: 12px;

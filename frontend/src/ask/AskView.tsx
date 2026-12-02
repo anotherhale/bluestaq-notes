@@ -101,28 +101,42 @@ interface CitationListProps {
 }
 
 function CitationList({ finding, sources, onOpenNote }: CitationListProps) {
+  const resolved = finding.citations.flatMap((citation) => {
+    const entry = sources.get(citation.source_id);
+    return entry ? [{ citation, entry }] : [];
+  });
+
+  // A citation that names a source this answer does not carry cannot be opened,
+  // so it is dropped rather than rendered as a button that goes nowhere. Dropping
+  // it silently would leave a finding that reads as supported with nothing to
+  // check, so the absence is stated instead.
+  if (resolved.length === 0 && finding.citations.length > 0) {
+    return (
+      <p className="ask-citation__unattributed">
+        This finding cites sources that are not part of this answer. Treat it as unverified
+        and ask again.
+      </p>
+    );
+  }
+
   return (
     <ul className="ask-citations" aria-label={`Sources for ${finding.title}`}>
-      {finding.citations.map((citation) => {
-        const entry = sources.get(citation.source_id);
-        if (!entry) return null;
-        return (
-          <li key={citation.source_id}>
-            <button
-              type="button"
-              className="ask-citation"
-              title={citation.quote}
-              aria-label={`Citation ${entry.index}: ${entry.source.title}`}
-              onClick={() => onOpenNote(entry.source.note_id)}
-            >
-              <span className="ask-citation__index" aria-hidden="true">
-                {entry.index}
-              </span>
-              <span className="ask-citation__title">{entry.source.title}</span>
-            </button>
-          </li>
-        );
-      })}
+      {resolved.map(({ citation, entry }) => (
+        <li key={citation.source_id}>
+          <button
+            type="button"
+            className="ask-citation"
+            title={citation.quote}
+            aria-label={`Citation ${entry.index}: ${entry.source.title}`}
+            onClick={() => onOpenNote(entry.source.note_id)}
+          >
+            <span className="ask-citation__index" aria-hidden="true">
+              {entry.index}
+            </span>
+            <span className="ask-citation__title">{entry.source.title}</span>
+          </button>
+        </li>
+      ))}
     </ul>
   );
 }
