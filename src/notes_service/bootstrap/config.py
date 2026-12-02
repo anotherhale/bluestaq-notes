@@ -167,6 +167,22 @@ class Settings(BaseSettings):
     decisioning_mcp_tool_name: str | None = None
     decisioning_mcp_timeout_seconds: float = 5.0
 
+    # Which adapter to use, named explicitly. ``None`` keeps the historical
+    # endpoint-inferred selection (MCP, then HTTP, then the stub), so existing
+    # deployments are unchanged. Naming one is how a deployment opts into the
+    # *state-aware* System One provider, which is the only adapter shown approved
+    # context facts rather than a digest — a disclosure decision that must not be
+    # inferred from "an endpoint happened to be set".
+    decisioning_provider: str | None = None
+
+    # System One (OpenCode Console / TypeSafe Jev). The endpoint and model are
+    # public; only the key is secret. See docs/JEV_MCP_INTEGRATION.md.
+    decisioning_systemone_endpoint: str | None = None
+    decisioning_systemone_model: str = "jev-1.13-free"
+    decisioning_systemone_api_key: str | None = Field(default=None, repr=False)
+    decisioning_systemone_provider_name: str = "systemone"
+    decisioning_systemone_timeout_seconds: float = 10.0
+
     # -- operations -------------------------------------------------------
     # Who may read which process-wide operational view, as ``<user-id>:<scope>``
     # entries. EMPTY BY DEFAULT, and empty means *nobody*: every operational view
@@ -314,6 +330,101 @@ class Settings(BaseSettings):
         if not 0 < value <= 60:
             raise ValueError("decisioning_mcp_timeout_seconds must be in (0, 60]")
         return value
+
+    @field_validator("decisioning_provider")
+    @classmethod
+    def _validate_decisioning_provider(cls, value: str | None) -> str | None:
+        """Refuse an unknown provider at boot rather than falling back silently.
+
+        A typo (``system-one``, ``Jev``) that silently degraded to the stub would
+        leave a deployment that believes it is asking a vendor getting an
+        abstention on every request, with nothing to see but "no opinion".
+        """
+        if value is None:
+            return None
+        text = value.strip().lower()
+        if not text:
+            return None
+        allowed = {"stub", "http", "mcp", "systemone"}
+        if text not in allowed:
+            raise ValueError(f"decisioning_provider must be one of {sorted(allowed)}")
+        return text
+
+    @field_validator("decisioning_systemone_endpoint")
+    @classmethod
+    def _validate_decisioning_systemone_endpoint(cls, value: str | None) -> str | None:
+        """Require HTTPS at startup, exactly as the other endpoints do."""
+        if value is None:
+            return None
+        text = value.strip()
+        if not text:
+            return None
+        if not text.lower().startswith("https://"):
+            raise ValueError("decisioning_systemone_endpoint must be an https:// URL")
+        return text
+
+    @field_validator("decisioning_systemone_model")
+    @classmethod
+    def _validate_decisioning_systemone_model(cls, value: str) -> str:
+        """A model id is sent on the wire and displayed, so it is a bounded token."""
+        text = value.strip()
+        if not text or len(text) > 80:
+            raise ValueError("decisioning_systemone_model must be 1-80 characters")
+        if any(ch.isspace() or ord(ch) < 0x20 for ch in text):
+            raise ValueError("decisioning_systemone_model must not contain whitespace")
+        return text
+
+    @field_validator("decisioning_systemone_provider_name")
+    @classmethod
+    def _validate_decisioning_systemone_provider_name(cls, value: str) -> str:
+        text = value.strip().lower()
+        if not text or len(text) > 80:
+            raise ValueError("decisioning_systemone_provider_name must be 1-80 characters")
+        if not text[0].isalnum() or not all(ch.isalnum() or ch in "._-" for ch in text):
+            raise ValueError(
+                "decisioning_systemone_provider_name must be a lowercase identifier of [a-z0-9._-]"
+            )
+        return text
+
+    @field_validator("decisioning_systemone_timeout_seconds")
+    @classmethod
+    def _validate_decisioning_systemone_timeout(cls, value: float) -> float:
+        if not 0 < value <= 60:
+            raise ValueError("decisioning_systemone_timeout_seconds must be in (0, 60]")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_explicit_decision_provider(self) -> Settings:
+        """Make the provider choice and its configuration agree, at boot.
+
+        Three failures are refused here rather than at request time:
+
+        * a provider named without the configuration it cannot run without
+          (an MCP endpoint, an HTTP endpoint, a System One key) — a guaranteed
+          runtime failure belongs at boot;
+        * a System One endpoint configured but not selected, because selecting it
+          is the decision to disclose approved facts and must be explicit;
+        * an unknown provider name (handled by the field validator).
+        """
+        provider = self.decisioning_provider
+        if provider == "mcp" and self.decisioning_mcp_endpoint is None:
+            raise ValueError("decisioning_provider=mcp requires decisioning_mcp_endpoint")
+        if provider == "http" and self.decisioning_http_endpoint is None:
+            raise ValueError("decisioning_provider=http requires decisioning_http_endpoint")
+        if provider == "systemone":
+            if not self.decisioning_systemone_api_key:
+                # An unauthenticated System One call is a guaranteed 401. Failing
+                # here keeps the key's absence visible instead of turning every
+                # advisory into an unexplained provider error.
+                raise ValueError(
+                    "decisioning_provider=systemone requires decisioning_systemone_api_key"
+                )
+        elif self.decisioning_systemone_endpoint is not None:
+            raise ValueError(
+                "decisioning_systemone_endpoint is set but decisioning_provider is not "
+                "'systemone'; the state-aware provider must be selected explicitly"
+            )
+        return self
 
     @model_validator(mode="after")
     def _require_mcp_tool_name_with_endpoint(self) -> Settings:

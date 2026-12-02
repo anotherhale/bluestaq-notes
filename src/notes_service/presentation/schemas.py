@@ -17,6 +17,10 @@ from notes_service.application.ports.withholding import WithholdingSnapshot
 from notes_service.application.use_cases.agent_runs import RunAdvance
 from notes_service.application.use_cases.agents import IssuedToken, ResolvedToken
 from notes_service.application.use_cases.approval_advisory import ApprovalAdvisory
+from notes_service.application.use_cases.decisioning_demo import (
+    ScenarioQuestionResult,
+    ScenarioResult,
+)
 from notes_service.application.use_cases.operator_access_report import OperatorAccessSnapshot
 from notes_service.application.use_cases.operator_access_retention import (
     OperatorAccessPurgeResult,
@@ -943,6 +947,113 @@ class ApprovalAdvisoryResponse(ResponseModel):
             latency_ms=advisory.latency_ms,
             advisory_available=advisory.is_advisory_available,
         )
+
+
+class DecisioningProbabilityResponse(ResponseModel):
+    """One option and its probability, as the provider reported it."""
+
+    label: str
+    probability: float
+
+
+class DecisioningScenarioQuestionResponse(ResponseModel):
+    """One question, its answer, and why the application used it or did not.
+
+    Every field is advisory metadata. There is no ``approved``, ``granted`` or
+    ``allowed`` field, and there is no field naming a capability or a principal —
+    a consumer of this response has nothing to mistake for authority.
+    """
+
+    question: str
+    prompt: str
+    kind: str
+    outcome: str
+    accepted: bool
+    confidence: float
+    score: float | None = None
+    choice: str | None = None
+    probabilities: list[DecisioningProbabilityResponse] = Field(default_factory=list)
+    abstention_reason: AbstentionReason | None = None
+    threshold: float
+    explanation: str
+    context_hash: str
+    latency_ms: float
+
+    @classmethod
+    def from_domain(cls, result: ScenarioQuestionResult) -> DecisioningScenarioQuestionResponse:
+        return cls(
+            question=result.question,
+            prompt=result.prompt,
+            kind=result.kind,
+            outcome=result.outcome,
+            accepted=result.accepted,
+            confidence=result.confidence,
+            score=result.score,
+            choice=result.choice,
+            probabilities=[
+                DecisioningProbabilityResponse(label=label, probability=value)
+                for label, value in result.probabilities
+            ],
+            abstention_reason=result.abstention_reason,
+            threshold=result.threshold,
+            explanation=result.explanation,
+            context_hash=result.context_hash,
+            latency_ms=result.latency_ms,
+        )
+
+
+class DecisioningScenarioResponse(ResponseModel):
+    """A scenario's questions, plus the exact approved state that was sent.
+
+    ``advisory_only`` is always ``true`` and is stated in the payload rather than
+    left to the client to remember: this response is evidence of an opinion, not
+    an authorization.
+    """
+
+    scenario: str
+    title: str
+    #: The caller who ran it, echoed back as attribution. Never used to filter
+    #: anything: the scenario reads no record.
+    requested_by: str
+    advisory_only: bool = True
+    provider_name: str
+    model: str | None = None
+    enabled: bool
+    state: str
+    state_fields: list[str]
+    excluded_context_fields: list[str] = Field(default_factory=list)
+    over_cap_context_fields: list[str] = Field(default_factory=list)
+    questions: list[DecisioningScenarioQuestionResponse]
+
+    @classmethod
+    def from_domain(cls, result: ScenarioResult) -> DecisioningScenarioResponse:
+        return cls(
+            scenario=result.scenario,
+            title=result.title,
+            requested_by=result.requested_by,
+            provider_name=result.provider_name,
+            model=result.model,
+            enabled=result.enabled,
+            state=result.state,
+            state_fields=list(result.state_fields),
+            excluded_context_fields=list(result.excluded_context_fields),
+            over_cap_context_fields=list(result.over_cap_context_fields),
+            questions=[
+                DecisioningScenarioQuestionResponse.from_domain(question)
+                for question in result.questions
+            ],
+        )
+
+
+class DecisioningStatusResponse(ResponseModel):
+    """What the process would do if asked for a judgment, and which model it would ask."""
+
+    enabled: bool
+    provider_name: str
+    model: str | None = None
+    min_confidence: float
+    advisory_only: bool = True
+    scenarios: list[str]
 
 
 class WithholdingReportResponse(ResponseModel):

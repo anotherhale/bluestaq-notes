@@ -76,49 +76,21 @@ from notes_service.infrastructure.decisioning.decision_wire import (
     decision_from_payload,
     request_body,
 )
+from notes_service.infrastructure.decisioning.http_bounds import (
+    declared_length,
+    read_bounded,
+)
 
 _DEFAULT_TIMEOUT_SECONDS = 5.0
 
 #: Kept as module-level aliases so existing references (and the tests that pin the
 #: cap) keep working. The single source of truth is :mod:`.decision_wire`, shared
-#: with the MCP transport so one definition of "a legal answer" serves both.
+#: with the MCP transport so one definition of "a legal answer" serves both; the
+#: reading itself lives in :mod:`.http_bounds`, shared with the System One adapter.
 _MAX_RESPONSE_BYTES = MAX_RESPONSE_BYTES
 _READ_CHUNK_BYTES = READ_CHUNK_BYTES
-
-
-def _declared_length(response: httpx.Response) -> int | None:
-    """The ``Content-Length`` the peer announced, if it announced a usable one.
-
-    Returns ``None`` when the header is absent, unparseable or negative, so the
-    caller falls back to enforcing the cap while reading. A declared length is a
-    hint, not a guarantee - a peer can lie low and stream more - which is why it
-    is only ever used to refuse early, never to size a read.
-    """
-    raw = response.headers.get("content-length")
-    if raw is None:
-        return None
-    try:
-        declared = int(raw.strip())
-    except ValueError:
-        return None
-    return declared if declared >= 0 else None
-
-
-def _read_bounded(response: httpx.Response) -> bytes | None:
-    """Consume the body, or ``None`` the moment it passes the cap.
-
-    Reading in chunks is what makes this a bound on *memory* rather than on what
-    is parsed afterwards: a body of a gigabyte is refused after roughly
-    ``_MAX_RESPONSE_BYTES + _READ_CHUNK_BYTES`` have been held, and the stream is
-    abandoned rather than drained. The accumulator never exceeds the cap by more
-    than one chunk, so the overshoot is bounded and small.
-    """
-    buffer = bytearray()
-    for chunk in response.iter_bytes(_READ_CHUNK_BYTES):
-        buffer.extend(chunk)
-        if len(buffer) > _MAX_RESPONSE_BYTES:
-            return None
-    return bytes(buffer)
+_declared_length = declared_length
+_read_bounded = read_bounded
 
 
 class HttpDecisionProvider:

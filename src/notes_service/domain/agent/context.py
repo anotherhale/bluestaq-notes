@@ -63,6 +63,14 @@ MAX_FIELD_VALUE_LENGTH = 200
 #: smell that raw content is being smuggled in under many small names.
 MAX_FIELDS = 32
 
+#: Hard bound on the rendered approved state a state-aware provider is shown.
+#: This is a *derived* bound: it must stay above the largest legal envelope
+#: (``MAX_FIELDS`` fields of ``MAX_FIELD_VALUE_LENGTH`` characters plus names and
+#: separators, ~8.6 KB), so it can never reject a legal envelope today. It exists
+#: so that raising either of those limits cannot silently turn the outbound state
+#: into an unbounded payload — a test pins that the derived bound still fits.
+MAX_APPROVED_STATE_LENGTH = 16 * 1024
+
 
 class DataClassification(StrEnum):
     """How far a piece of context may travel.
@@ -229,6 +237,64 @@ class ContextHash(str):
         return str.__str__(self)
 
 
+#: Control characters are normalised to spaces in the rendered state. A value
+#: is a bounded string but not a *single-line* one, so a newline inside a value
+#: would let it impersonate the next ``name: value`` line and blur which field a
+#: model was shown. Normalising keeps one line per field, which is what makes the
+#: rendering readable as a set of labelled facts.
+_STATE_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+class ApprovedState(str):
+    """The rendered, outbound form of an envelope's *included* fields.
+
+    A state-aware judgment service (one that evaluates prose rather than a hash)
+    needs the facts themselves, not a digest. Handing it "the context" is exactly
+    the declassification ADR-012 keeps in one place, so the rendering is minted by
+    :class:`ContextEnvelope` and by nothing else — the same construction guard as
+    :class:`ContextHash`, for the same reason.
+
+    Three properties make this safe to send:
+
+    * **It is derived from the included fields only.** A field above the ceiling
+      is absent from the digest *and* from the state, so the two cannot disagree
+      about what travelled.
+    * **It is bounded.** The envelope refuses to exist if the rendering exceeds
+      :data:`MAX_APPROVED_STATE_LENGTH`.
+    * **It is one line per field.** Control characters in a value become spaces,
+      so a value cannot forge a field boundary.
+
+    Honest limit: like :class:`ContextHash`, ``str.__new__`` can bypass the guard.
+    The guard makes the mistake unwritable, not a hostile in-process caller
+    impossible.
+    """
+
+    __slots__ = ()
+
+    def __new__(cls, text: str, *, _token: object | None = None) -> ApprovedState:
+        if _token is not _MINT:
+            raise ValidationError(
+                "an ApprovedState may only be minted by a ContextEnvelope; "
+                "construct the envelope and read its approved_state"
+            )
+        if not isinstance(text, str):
+            raise ValidationError("an approved state must be a string")
+        if len(text) > MAX_APPROVED_STATE_LENGTH:
+            raise ValidationError(
+                f"an approved state may be at most {MAX_APPROVED_STATE_LENGTH} characters"
+            )
+        return super().__new__(cls, text)
+
+    @classmethod
+    def _mint(cls, text: str) -> ApprovedState:
+        return cls(text, _token=_MINT)
+
+    @property
+    def text(self) -> str:
+        """The state as a plain ``str``, for explicit unwrapping at boundaries."""
+        return str.__str__(self)
+
+
 def _canonical(fields: tuple[ContextField, ...]) -> str:
     """Canonical JSON of the *included* fields.
 
@@ -287,6 +353,16 @@ class ContextEnvelope:
                 raise ValidationError(f"a field cannot be both included and withheld: {name!r}")
         if len(set(self.withheld_field_names)) != len(self.withheld_field_names):
             raise ValidationError("withheld field names must not repeat")
+        # Derived bound. Computing the rendering here is what keeps
+        # ``MAX_APPROVED_STATE_LENGTH`` a real ceiling rather than a comment: if a
+        # future change to MAX_FIELDS or MAX_FIELD_VALUE_LENGTH made the state
+        # unbounded, envelopes would fail to construct instead of shipping an
+        # unbounded payload to a provider.
+        if len(self._render_state()) > MAX_APPROVED_STATE_LENGTH:
+            raise ValidationError(
+                "the approved state of this envelope exceeds "
+                f"{MAX_APPROVED_STATE_LENGTH} characters"
+            )
 
     @classmethod
     def from_fields(
@@ -436,11 +512,38 @@ class ContextEnvelope:
         digest = hashlib.sha256(_canonical(self.included_fields).encode("utf-8")).hexdigest()
         return ContextHash._mint(digest)
 
+    def _render_state(self) -> str:
+        """``name: value`` lines for the included fields, sorted by name.
+
+        The same field set as :attr:`context_hash` and in the same order, so the
+        digest is a commitment to exactly what a state-aware provider is shown.
+        Sorted rather than caller-ordered so the rendering is deterministic: the
+        same envelope always produces a byte-identical state, which is what lets
+        a deterministic vendor answer the same question the same way.
+        """
+        return "\n".join(
+            f"{field.name}: {_STATE_CONTROL_CHARS.sub(' ', field.value)}"
+            for field in sorted(self.included_fields, key=_by_name)
+        )
+
+    @property
+    def approved_state(self) -> ApprovedState:
+        """The outbound facts for a provider that evaluates prose, not a digest.
+
+        Only the fields at or below the ceiling appear here, so this is the same
+        set the digest commits to. A provider is shown this only when it is
+        explicitly selected as state-aware (``DECISIONING_PROVIDER=systemone``);
+        the digest-only transports (HTTP, MCP) never receive it.
+        """
+        return ApprovedState._mint(self._render_state())
+
 
 __all__ = [
     "DEFAULT_CEILING",
+    "MAX_APPROVED_STATE_LENGTH",
     "MAX_FIELDS",
     "MAX_FIELD_VALUE_LENGTH",
+    "ApprovedState",
     "ContextEnvelope",
     "ContextField",
     "ContextHash",

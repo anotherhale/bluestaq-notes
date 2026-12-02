@@ -72,6 +72,7 @@ from notes_service.application.use_cases.authentication import (
 from notes_service.application.use_cases.authorization_policy import DefaultAuthorizationProvider
 from notes_service.application.use_cases.base import UseCase
 from notes_service.application.use_cases.decisioning import EvaluateDecision
+from notes_service.application.use_cases.decisioning_demo import RunDecisioningScenario
 from notes_service.application.use_cases.folders import (
     CreateFolder,
     DeleteFolder,
@@ -167,6 +168,10 @@ from notes_service.infrastructure.db.operator_grants import (
 from notes_service.infrastructure.db.uow import SqlAlchemyUnitOfWork
 from notes_service.infrastructure.decisioning.http_provider import HttpDecisionProvider
 from notes_service.infrastructure.decisioning.mcp_provider import McpDecisionProvider
+from notes_service.infrastructure.decisioning.stateful_factory import (
+    StatefulProviderConfig,
+    build_stateful_provider,
+)
 from notes_service.infrastructure.decisioning.stub import StubDecisionProvider
 from notes_service.infrastructure.governance.policy_versions_db import (
     SqlAlchemyPolicyVersionRepository,
@@ -328,6 +333,17 @@ class Container:
     # opinion about one pending approval; the answer is advisory and cannot
     # decide the request.
     recommend_approval_decision: Callable[[], RecommendApprovalDecision]
+    # The demonstration surface: synthetic, approved state through the same
+    # EvaluateDecision path every real advisory uses. It reads no records.
+    run_decisioning_scenario: Callable[[], RunDecisioningScenario]
+    # The vendor model id this process asks for, when it names one. Public
+    # configuration, shown beside an advisory; never a secret.
+    decision_model: str | None
+    # The adapter this process would ask. Exposed so a deployment can be checked
+    # for the adapter it actually selected: choosing the state-aware provider is
+    # a disclosure decision, and "which one is wired" must be answerable without
+    # reading a log line. Never a route to judgment — use the use cases.
+    decision_provider: DecisionProvider
     # Process-wide operational totals, gated on ``ops_operator_user_ids``.
     get_withholding_report: Callable[[], GetWithholdingReport]
     # Platform-wide audit-chain verification, gated on ``ops_operator_user_ids``.
@@ -524,6 +540,43 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
     # every call. Selecting the provider here rather than in each use case keeps
     # one answer to "which provider is this process using".
     def _build_decision_provider() -> DecisionProvider:
+        # ``DECISIONING_PROVIDER`` names the adapter explicitly; when it is unset
+        # the historical endpoint-inferred precedence applies (MCP, then HTTP,
+        # then the stub), so existing deployments keep working unchanged.
+        #
+        # System One is only ever reached through the explicit name: it is the one
+        # adapter shown approved context facts rather than a digest, and Settings
+        # refuses a System One endpoint that was not selected for that reason.
+        if settings.decisioning_provider == "systemone":
+            return build_stateful_provider(
+                StatefulProviderConfig(
+                    endpoint=settings.decisioning_systemone_endpoint,
+                    model=settings.decisioning_systemone_model,
+                    api_key=settings.decisioning_systemone_api_key,
+                    name=settings.decisioning_systemone_provider_name,
+                    timeout_seconds=settings.decisioning_systemone_timeout_seconds,
+                )
+            )
+        if settings.decisioning_provider == "stub":
+            return StubDecisionProvider()
+        if settings.decisioning_provider == "http":
+            assert settings.decisioning_http_endpoint is not None
+            return HttpDecisionProvider(
+                name=settings.decisioning_http_provider_name,
+                endpoint=settings.decisioning_http_endpoint,
+                api_key=settings.decisioning_http_api_key,
+                timeout_seconds=settings.decisioning_http_timeout_seconds,
+            )
+        if settings.decisioning_provider == "mcp":
+            assert settings.decisioning_mcp_endpoint is not None
+            assert settings.decisioning_mcp_tool_name is not None
+            return McpDecisionProvider(
+                name=settings.decisioning_mcp_provider_name,
+                endpoint=settings.decisioning_mcp_endpoint,
+                tool_name=settings.decisioning_mcp_tool_name,
+                api_key=settings.decisioning_mcp_api_key,
+                timeout_seconds=settings.decisioning_mcp_timeout_seconds,
+            )
         # MCP takes precedence when configured: it is the verifiable Jev/System
         # One integration path (see docs/JEV_MCP_INTEGRATION.md). Selecting a
         # transport here never changes what a valid answer *is* — both adapters
@@ -552,11 +605,26 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
 
     decision_provider: DecisionProvider = _build_decision_provider()
 
+    #: The vendor model the process asks for, when it names one. Public
+    #: configuration (never a secret), displayed beside an advisory so a reviewer
+    #: knows which model produced the number.
+    decision_model: str | None = (
+        settings.decisioning_systemone_model
+        if settings.decisioning_provider == "systemone"
+        else None
+    )
+
     def make_decision_evaluator() -> EvaluateDecision:
         return EvaluateDecision(
             provider=decision_provider,
             enabled=settings.decisioning_enabled,
             min_confidence=settings.decisioning_min_confidence,
+        )
+
+    def make_run_decisioning_scenario() -> RunDecisioningScenario:
+        return RunDecisioningScenario(
+            evaluate_decision=make_decision_evaluator(),
+            model=decision_model,
         )
 
     def make_recommend_approval_decision() -> RecommendApprovalDecision:
@@ -880,6 +948,9 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         abort_agent_run=make(AbortAgentRun),
         evaluate_decision=make_decision_evaluator,
         recommend_approval_decision=make_recommend_approval_decision,
+        run_decisioning_scenario=make_run_decisioning_scenario,
+        decision_model=decision_model,
+        decision_provider=decision_provider,
         get_withholding_report=make_get_withholding_report,
         sweep_audit_integrity=make_sweep_audit_integrity,
         get_operator_access_report=make_get_operator_access_report,
