@@ -1,0 +1,99 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { App } from "./App";
+import { FakeApiClient, FAKE_ALICE, FAKE_BOB } from "./test/fakeApiClient";
+
+/**
+ * The board's tray, end to end.
+ *
+ * Issue #59: the tray was given the list's current page, so on an account with
+ * more notes than one page the rest could not be placed on a board at all — and
+ * because the page carried the list's view, the tray also changed when the user
+ * changed list view.
+ */
+
+beforeEach(() => {
+  // Boards persist per user in localStorage; a board left by one test would
+  // replace the "No boards yet" state the next one expects.
+  window.localStorage.clear();
+});
+
+async function boot(api: FakeApiClient) {
+  const user = userEvent.setup();
+  render(<App api={api} />);
+  await screen.findByText("Alice Anderson");
+  await waitFor(() => expect(screen.getByRole("button", { name: "List" })).toBeInTheDocument());
+  return user;
+}
+
+async function openBoard(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Board" }));
+  await user.click(screen.getByRole("button", { name: "New board" }));
+  return screen.getByLabelText("Note tray");
+}
+
+describe("App — board tray dataset", () => {
+  it("offers notes past the first page of the list", async () => {
+    const api = new FakeApiClient();
+    for (let index = 1; index <= 33; index += 1) {
+      api.seedNote(FAKE_ALICE, `Note ${String(index).padStart(2, "0")}`);
+    }
+    const user = await boot(api);
+
+    // The list itself only has the first page.
+    expect(await screen.findByText("Showing 20 of 33 notes.")).toBeInTheDocument();
+
+    const tray = await openBoard(user);
+
+    // The last note is on page 2, which the list has not read.
+    await waitFor(() => {
+      expect(within(tray).getByRole("button", { name: "Add Note 33 to board" })).toBeInTheDocument();
+    });
+    const addButtons = within(tray).getAllByRole("button", { name: /^Add .* to board$/ });
+    expect(addButtons).toHaveLength(33);
+    const titles = addButtons.map((button) => button.getAttribute("aria-label"));
+    expect(new Set(titles).size).toBe(33);
+  });
+
+  it("offers a note shared with the user while the list is in Drive", async () => {
+    const api = new FakeApiClient();
+    api.seedNote(FAKE_ALICE, "Alice own note");
+    const shared = api.seedNote(FAKE_BOB, "Bob shares this");
+    api.selectIdentity(FAKE_BOB);
+    await api.grantPermission(shared.id, { user_id: FAKE_ALICE, permission: "read" });
+    api.selectIdentity(FAKE_ALICE);
+    const user = await boot(api);
+
+    // Drive is the default list view: Bob's note is not in the list.
+    expect(await screen.findByText("Alice own note")).toBeInTheDocument();
+    expect(screen.queryByText("Bob shares this")).not.toBeInTheDocument();
+
+    const tray = await openBoard(user);
+
+    await waitFor(() => {
+      expect(
+        within(tray).getByRole("button", { name: "Add Bob shares this to board" }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("keeps the list's own paging intact when the board reads its dataset", async () => {
+    const api = new FakeApiClient();
+    for (let index = 1; index <= 33; index += 1) {
+      api.seedNote(FAKE_ALICE, `Note ${String(index).padStart(2, "0")}`);
+    }
+    const user = await boot(api);
+
+    const tray = await openBoard(user);
+    await waitFor(() => {
+      expect(within(tray).getByRole("button", { name: "Add Note 33 to board" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "List" }));
+    // The list is still a page, and still offers the rest.
+    expect(screen.getByText("Showing 20 of 33 notes.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Load more" })).toBeInTheDocument();
+  });
+});

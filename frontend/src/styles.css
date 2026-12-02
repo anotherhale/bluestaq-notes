@@ -826,6 +826,29 @@ body {
   font-size: 13px;
 }
 
+.tray__loading,
+.tray__more {
+  margin: 8px 4px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.tray__error {
+  margin: 0 4px 8px;
+  color: var(--danger, #b42318);
+  font-size: 12px;
+}
+
+.tray__retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .tray__list {
   list-style: none;
   margin: 0;

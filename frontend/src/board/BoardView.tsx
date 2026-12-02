@@ -27,8 +27,20 @@ import {
 
 export interface BoardViewProps {
   boards: Boards;
-  /** Notes available to the user (from the workspace). */
+  /**
+   * The board's dataset: every note the caller can read.
+   *
+   * Not the list's page — the tray must offer any note a card can hold, and the
+   * list is both paged and filtered by its current view.
+   */
   notes: readonly BoardNote[];
+  /** Size of the whole accessible set, for the tray's prefix notice. */
+  notesTotal?: number;
+  notesLoading?: boolean;
+  /** False when the read stopped at its cap before reaching `notesTotal`. */
+  notesComplete?: boolean;
+  notesError?: string | null;
+  onRetryNotes?: () => void;
   noteDetail: (noteId: string) => BoardNoteDetail | undefined;
   /** Ask the workspace to load a note's content (for previews); idempotent. */
   requestNoteDetail: (noteId: string) => void;
@@ -53,6 +65,11 @@ const MAX_ZOOM = 2;
 export function BoardView({
   boards,
   notes,
+  notesTotal = 0,
+  notesLoading = false,
+  notesComplete = true,
+  notesError = null,
+  onRetryNotes,
   noteDetail,
   requestNoteDetail,
   folders,
@@ -310,6 +327,11 @@ export function BoardView({
           <div className="board-view__body">
             <NoteTray
               notes={notes}
+              notesTotal={notesTotal}
+              loading={notesLoading}
+              complete={notesComplete}
+              error={notesError}
+              onRetry={onRetryNotes}
               noteDetail={noteDetail}
               isOnBoard={boards.isOnBoard}
               onAddNote={(noteId) => {

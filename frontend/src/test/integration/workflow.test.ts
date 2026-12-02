@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { HttpNotesApi } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { collectBoardNotes } from "../../board/boardNotes";
 
 const BASE_URL = process.env.BACKEND_BASE_URL ?? "http://127.0.0.1:8211";
 
@@ -274,4 +275,34 @@ afterAll(() => {
   if (createdNoteId) {
     void alice.deleteNote(createdNoteId).catch(() => undefined);
   }
+});
+
+describe("integration: the board's dataset walk", () => {
+  /**
+   * The board tray needs every accessible note, so the client pages through
+   * `GET /notes` with its own offsets. This checks that arithmetic against the
+   * real server: the walk must reproduce, id for id, the order a different page
+   * size produces. A wrong offset or limit shows up here as a missing or
+   * repeated note, which unit tests against a hand-made server cannot catch.
+   */
+  it("reaches every accessible note, in the same order as any other page size", async () => {
+    const first = await alice.listNotes({ view: "all", limit: 1, offset: 0 });
+    const total = first.meta.total;
+
+    const reference: string[] = [];
+    const referencePageSize = 7;
+    for (let offset = 0; offset < total; offset += referencePageSize) {
+      const page = await alice.listNotes({ view: "all", limit: referencePageSize, offset });
+      reference.push(...page.items.map((note) => note.id));
+    }
+
+    const walked = await collectBoardNotes((offset, limit) =>
+      alice.listNotes({ view: "all", limit, offset }),
+    );
+
+    expect(walked.total).toBe(total);
+    expect(walked.complete).toBe(true);
+    expect(walked.items.map((note) => note.id)).toEqual(reference);
+    expect(new Set(walked.items.map((note) => note.id)).size).toBe(total);
+  });
 });
