@@ -103,6 +103,7 @@ export function App({ api }: AppProps) {
             notesTotal={workspace.boardNotesTotal}
             notesLoading={workspace.boardNotesLoading}
             notesComplete={workspace.boardNotesComplete}
+            notesLoaded={workspace.boardNotesLoaded}
             notesError={workspace.boardNotesError?.message ?? null}
             onRetryNotes={() => void workspace.loadBoardNotes()}
             noteDetail={workspace.noteDetail}

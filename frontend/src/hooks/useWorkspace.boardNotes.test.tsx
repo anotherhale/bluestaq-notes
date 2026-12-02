@@ -36,10 +36,15 @@ class GatedNotes extends FakeApiClient {
   gate = false;
   /** Make every later `/notes` read fail, as a backend outage would. */
   failListNotes = false;
+  /** Make only reads at or past this offset fail, as an outage mid-walk would. */
+  failFromOffset: number | null = null;
 
   override listNotes(query: NoteListQuery = {}): Promise<NoteList> {
     this.requests.push({ ...query });
     if (this.failListNotes) {
+      return Promise.reject(new ApiError({ message: "Could not reach the backend", status: 0 }));
+    }
+    if (this.failFromOffset !== null && (query.offset ?? 0) >= this.failFromOffset) {
       return Promise.reject(new ApiError({ message: "Could not reach the backend", status: 0 }));
     }
     // Snapshot the answer under the identity the caller asked as.
@@ -168,5 +173,49 @@ describe("useWorkspace — board notes", () => {
 
     await waitFor(() => expect(result.current.boardNotesError).toBeNull());
     expect(result.current.boardNotes).toHaveLength(2);
+  });
+
+  it("keeps the pages it read when a later page fails on a first load", async () => {
+    const api = new GatedNotes();
+    seedNotes(api, FAKE_ALICE, 33);
+    const result = await boot(api);
+    // The first page is readable; the walk's second request is refused.
+    api.failFromOffset = 20;
+
+    await act(async () => {
+      await result.current.loadBoardNotes();
+    });
+
+    // Readable notes are offered rather than withheld, and the tray can say so.
+    expect(result.current.boardNotes).toHaveLength(20);
+    expect(result.current.boardNotesTotal).toBe(33);
+    expect(result.current.boardNotesComplete).toBe(false);
+    expect(result.current.boardNotesError?.message).toBe("Could not reach the backend");
+    expect(result.current.boardNotesLoading).toBe(false);
+
+    api.failFromOffset = null;
+    await act(async () => {
+      await result.current.loadBoardNotes();
+    });
+
+    await waitFor(() => expect(result.current.boardNotes).toHaveLength(33));
+    expect(result.current.boardNotesError).toBeNull();
+    expect(result.current.boardNotesComplete).toBe(true);
+  });
+
+  it("reports the dataset as unread until a read is attempted", async () => {
+    const api = new GatedNotes();
+    seedNotes(api, FAKE_ALICE, 2);
+    const result = await boot(api);
+
+    // Before the board asks: an empty dataset that means "not yet", not "none".
+    expect(result.current.boardNotes).toEqual([]);
+    expect(result.current.boardNotesLoaded).toBe(false);
+
+    await act(async () => {
+      await result.current.loadBoardNotes();
+    });
+
+    expect(result.current.boardNotesLoaded).toBe(true);
   });
 });

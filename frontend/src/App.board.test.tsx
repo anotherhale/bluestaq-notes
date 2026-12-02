@@ -1,8 +1,9 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
+import { NOTES_PAGE_SIZE } from "./api/pagination";
 import { FakeApiClient, FAKE_ALICE, FAKE_BOB } from "./test/fakeApiClient";
 
 /**
@@ -55,6 +56,29 @@ describe("App — board tray dataset", () => {
     expect(addButtons).toHaveLength(33);
     const titles = addButtons.map((button) => button.getAttribute("aria-label"));
     expect(new Set(titles).size).toBe(33);
+  });
+
+  it("does not read every note's content just because the board opened", async () => {
+    const api = new FakeApiClient();
+    for (let index = 1; index <= 45; index += 1) {
+      api.seedNote(FAKE_ALICE, `Note ${String(index).padStart(2, "0")}`);
+    }
+    const getNote = vi.spyOn(api, "getNote");
+    const user = await boot(api);
+    await screen.findByText("Showing 20 of 45 notes.");
+    // Boot's own reads are not the board's cost.
+    getNote.mockClear();
+
+    const tray = await openBoard(user);
+
+    // The whole set is still offered…
+    await waitFor(() => {
+      expect(within(tray).getAllByRole("button", { name: /^Add .* to board$/ })).toHaveLength(45);
+    });
+    // …but previews stay bounded by one page rather than one read per note: the
+    // backend rate-limits per user, so an unbounded warm-up would 429 and blank
+    // the very previews it was fetching.
+    expect(getNote.mock.calls.length).toBeLessThanOrEqual(NOTES_PAGE_SIZE);
   });
 
   it("offers a note shared with the user while the list is in Drive", async () => {

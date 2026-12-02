@@ -54,6 +54,42 @@ describe("NoteTray", () => {
     expect(screen.queryByText("No notes available to place.")).not.toBeInTheDocument();
   });
 
+  it("says it is loading, not empty, before any read has been attempted", () => {
+    renderTray({ notes: [], loaded: false });
+
+    expect(screen.getByText("Loading notes…")).toBeInTheDocument();
+    expect(screen.queryByText("No notes available to place.")).not.toBeInTheDocument();
+  });
+
+  it("leaves an unread preview blank instead of calling the note empty", () => {
+    renderTray({ noteDetail: () => undefined });
+
+    const items = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(items[0]).not.toHaveTextContent("Empty note");
+  });
+
+  it("says a note is empty only once its content has been read", () => {
+    renderTray({
+      noteDetail: (noteId) => ({ ...note(noteId), content: "<p></p>" }),
+    });
+
+    const items = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Empty note");
+  });
+
+  it("asks for a note's content when the user reaches for it", async () => {
+    const user = userEvent.setup();
+    const onRequestPreview = vi.fn();
+    renderTray({ onRequestPreview });
+
+    // Nothing is asked for just by listing the notes.
+    expect(onRequestPreview).not.toHaveBeenCalled();
+
+    const items = within(screen.getByRole("list")).getAllByRole("listitem");
+    await user.hover(items[1] as HTMLElement);
+    expect(onRequestPreview).toHaveBeenCalledWith("b");
+  });
+
   it("reports a failed read and offers a retry, keeping the notes it already has", async () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();
@@ -78,6 +114,14 @@ describe("NoteTray", () => {
     renderTray({ complete: false, notesTotal: 60 });
 
     expect(screen.getByText("Showing the first 2 of 60 notes.")).toBeInTheDocument();
+  });
+
+  it("says how much of a half-read set arrived when the read stopped on an error", () => {
+    renderTray({ complete: false, notesTotal: 33, error: "Could not reach the backend" });
+
+    expect(
+      screen.getByText("Showing the 2 notes that could be read of 33."),
+    ).toBeInTheDocument();
   });
 
   it("says nothing about a prefix when the set is whole", () => {

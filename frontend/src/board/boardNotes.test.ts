@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { NoteList, NoteSummary } from "../api/types";
-import { BOARD_NOTES_PAGE_SIZE, collectBoardNotes } from "./boardNotes";
+import { NOTES_PAGE_SIZE } from "../api/pagination";
+import { collectBoardNotes } from "./boardNotes";
 
 /**
  * The board's dataset walk.
@@ -49,8 +50,8 @@ describe("collectBoardNotes", () => {
     expect(result.complete).toBe(true);
     expect(result.total).toBe(33);
     expect(requests).toEqual([
-      { offset: 0, limit: BOARD_NOTES_PAGE_SIZE },
-      { offset: 20, limit: BOARD_NOTES_PAGE_SIZE },
+      { offset: 0, limit: NOTES_PAGE_SIZE },
+      { offset: 20, limit: NOTES_PAGE_SIZE },
     ]);
   });
 
@@ -74,7 +75,7 @@ describe("collectBoardNotes", () => {
       const items = offset === 0 ? [summary("note-1")] : [];
       return Promise.resolve({
         items,
-        meta: { total: 5, limit: BOARD_NOTES_PAGE_SIZE, offset },
+        meta: { total: 5, limit: NOTES_PAGE_SIZE, offset },
       });
     });
 
@@ -100,7 +101,7 @@ describe("collectBoardNotes", () => {
       const index = offsets.length - 1;
       return Promise.resolve({
         items: pages[index] ?? [],
-        meta: { total: 4, limit: BOARD_NOTES_PAGE_SIZE, offset },
+        meta: { total: 4, limit: NOTES_PAGE_SIZE, offset },
       });
     });
 
@@ -116,13 +117,33 @@ describe("collectBoardNotes", () => {
     expect(result.items).toHaveLength(40);
     expect(result.total).toBe(60);
     expect(result.complete).toBe(false);
+    expect(result.error).toBeNull();
     expect(requests).toHaveLength(2);
   });
 
-  it("propagates a failed page to the caller", async () => {
-    await expect(
-      collectBoardNotes(() => Promise.reject(new Error("backend down"))),
-    ).rejects.toThrow("backend down");
+  it("keeps the pages it read when a later page fails", async () => {
+    const { requests, fetchPage } = server(33);
+
+    const result = await collectBoardNotes((offset, limit) => {
+      // The first page succeeds; the second is refused.
+      if (offset > 0) return Promise.reject(new Error("backend down"));
+      return fetchPage(offset, limit);
+    });
+
+    expect(requests).toHaveLength(1);
+    // The readable notes are offered, and the walk says it is not the whole set.
+    expect(result.items).toHaveLength(20);
+    expect(result.complete).toBe(false);
+    expect(result.total).toBe(33);
+    expect(result.error?.message).toBe("backend down");
+  });
+
+  it("reports a first-page failure as an error with nothing read", async () => {
+    const result = await collectBoardNotes(() => Promise.reject(new Error("backend down")));
+
+    expect(result.items).toEqual([]);
+    expect(result.complete).toBe(false);
+    expect(result.error?.message).toBe("backend down");
   });
 
   it("stops asking for pages once the walk is stale", async () => {
@@ -141,5 +162,6 @@ describe("collectBoardNotes", () => {
 
     expect(requests).toHaveLength(1);
     expect(result.complete).toBe(false);
+    expect(result.error).toBeNull();
   });
 });

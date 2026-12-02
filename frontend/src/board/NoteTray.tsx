@@ -6,8 +6,12 @@ import type { BoardNote, BoardNoteDetail } from "./types";
 
 interface TrayItemProps {
   note: BoardNoteDetail;
+  /** False when the content has not been read yet, so the preview is unknown. */
+  hasPreview: boolean;
   onBoard: boolean;
   onAdd: () => void;
+  /** Ask for this note's content, so its preview can be read. */
+  onRequestPreview: (noteId: string) => void;
 }
 
 /**
@@ -15,19 +19,28 @@ interface TrayItemProps {
  *
  * Dragging it onto the canvas places a card; clicking "Add" places one at the
  * next free slot without a drag (a keyboard/pointer-free path).
+ *
+ * The preview costs a full-note request, so the tray does not read it for every
+ * note it lists — only for the head of the list, and for whichever note the user
+ * reaches for. Until that read lands the preview is left blank rather than
+ * claiming the note is empty.
  */
-function TrayItem({ note, onBoard, onAdd }: TrayItemProps) {
+function TrayItem({ note, hasPreview, onBoard, onAdd, onRequestPreview }: TrayItemProps) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `tray:${note.id}`,
     data: { kind: "tray", noteId: note.id },
     disabled: onBoard,
   });
 
+  const warm = () => onRequestPreview(note.id);
+
   return (
     <li
       ref={setNodeRef}
       className={`tray__item${onBoard ? " tray__item--on-board" : ""}${isDragging ? " tray__item--dragging" : ""}`}
       data-note-id={note.id}
+      onPointerEnter={warm}
+      onFocus={warm}
     >
       <button
         type="button"
@@ -38,7 +51,7 @@ function TrayItem({ note, onBoard, onAdd }: TrayItemProps) {
         {...listeners}
       >
         <span className="tray__title">{noteDisplayTitle(note.title)}</span>
-        <span className="tray__preview">{cardPreview(note, 80) || "Empty note"}</span>
+        <span className="tray__preview">{hasPreview ? cardPreview(note, 80) || "Empty note" : ""}</span>
       </button>
       <button
         type="button"
@@ -61,11 +74,15 @@ export interface NoteTrayProps {
   loading?: boolean;
   /** False when the read stopped at its cap, so `notes` is a known prefix. */
   complete?: boolean;
+  /** False until a read has been attempted: "not yet", never "none". */
+  loaded?: boolean;
   /** A message when the read failed; the notes already read stay on screen. */
   error?: string | null;
   onRetry?: (() => void) | undefined;
   /** Full-note lookup for previews (content is not in the summary). */
   noteDetail: (noteId: string) => BoardNoteDetail | undefined;
+  /** Ask for one note's content, so its preview can be shown (idempotent). */
+  onRequestPreview?: ((noteId: string) => void) | undefined;
   isOnBoard: (noteId: string) => boolean;
   onAddNote: (noteId: string) => void;
   /** Optional folder filter; when set, only that folder's notes are shown. */
@@ -86,9 +103,11 @@ export function NoteTray({
   notesTotal = 0,
   loading = false,
   complete = true,
+  loaded = true,
   error = null,
   onRetry,
   noteDetail,
+  onRequestPreview,
   isOnBoard,
   onAddNote,
   folderFilter = null,
@@ -96,6 +115,10 @@ export function NoteTray({
   const visible = folderFilter
     ? notes.filter((note) => note.folder_id === folderFilter)
     : notes;
+  const requestPreview = onRequestPreview ?? (() => undefined);
+  // "Not read yet" is not "empty": before the first read returns, the tray has
+  // nothing to say about how many notes exist.
+  const reading = visible.length === 0 && (loading || !loaded);
 
   return (
     <aside className="tray" aria-label="Note tray">
@@ -114,9 +137,10 @@ export function NoteTray({
         </p>
       ) : null}
       {visible.length === 0 ? (
-        loading ? (
-          // An empty list while the read is in flight is "not yet", not "none".
-          <p className="tray__loading">Loading notes…</p>
+        reading ? (
+          <p className="tray__loading" role="status">
+            Loading notes…
+          </p>
         ) : error ? null : (
           <p className="tray__empty">No notes available to place.</p>
         )
@@ -124,21 +148,29 @@ export function NoteTray({
         <>
           <ul className="tray__list">
             {visible.map((note) => {
-              const detail: BoardNoteDetail = { ...note, ...noteDetail(note.id) };
+              const detail = noteDetail(note.id);
               return (
                 <TrayItem
                   key={note.id}
-                  note={detail}
+                  note={{ ...note, ...detail }}
+                  hasPreview={detail !== undefined}
                   onBoard={isOnBoard(note.id)}
                   onAdd={() => onAddNote(note.id)}
+                  onRequestPreview={requestPreview}
                 />
               );
             })}
           </ul>
-          {loading ? <p className="tray__loading">Loading more notes…</p> : null}
+          {loading ? (
+            <p className="tray__loading" role="status">
+              Loading more notes…
+            </p>
+          ) : null}
           {!complete && !loading ? (
-            <p className="tray__more">
-              Showing the first {notes.length} of {notesTotal} notes.
+            <p className="tray__more" role="status">
+              {error
+                ? `Showing the ${notes.length} notes that could be read of ${notesTotal}.`
+                : `Showing the first ${notes.length} of ${notesTotal} notes.`}
             </p>
           ) : null}
         </>

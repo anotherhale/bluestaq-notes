@@ -17,7 +17,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { NotesApi } from "../api/client";
-import { ApiError, isApiError } from "../api/errors";
+import { ApiError, toApiError } from "../api/errors";
+import { NOTES_PAGE_SIZE } from "../api/pagination";
 import type {
   CurrentUser,
   DemoIdentity,
@@ -47,15 +48,6 @@ export interface ConflictState {
 
 /** Delay before a keystroke becomes a search request. */
 const SEARCH_DEBOUNCE_MS = 250;
-
-/**
- * How many notes one list request asks for.
- *
- * Sent explicitly rather than inheriting the server default: the list is
- * paged, and a page size the client did not choose would silently decide how
- * many notes are reachable before the user has to ask for more.
- */
-const NOTES_PAGE_SIZE = 20;
 
 export interface Workspace {
   // Demo identity
@@ -107,6 +99,8 @@ export interface Workspace {
   boardNotesTotal: number;
   boardNotesLoading: boolean;
   boardNotesComplete: boolean;
+  /** False until a read has been attempted, so "no notes" is never assumed. */
+  boardNotesLoaded: boolean;
   boardNotesError: ApiError | null;
   loadBoardNotes: () => Promise<void>;
 
@@ -149,14 +143,6 @@ export interface Workspace {
   grantPermission: (userId: string, level: PermissionLevel) => Promise<boolean>;
   revokePermission: (userId: string) => Promise<boolean>;
   dismissError: () => void;
-}
-
-function toApiError(error: unknown): ApiError {
-  if (isApiError(error)) return error;
-  return new ApiError({
-    message: error instanceof Error ? error.message : "Unexpected error",
-    status: 0,
-  });
 }
 
 /**
@@ -229,6 +215,7 @@ export function useWorkspace(api: NotesApi): Workspace {
   const [boardNotesTotal, setBoardNotesTotal] = useState(0);
   const [boardNotesLoading, setBoardNotesLoading] = useState(false);
   const [boardNotesComplete, setBoardNotesComplete] = useState(true);
+  const [boardNotesLoaded, setBoardNotesLoaded] = useState(false);
   const [boardNotesError, setBoardNotesError] = useState<ApiError | null>(null);
 
   /**
@@ -442,12 +429,15 @@ export function useWorkspace(api: NotesApi): Workspace {
    * The list's cursor cannot serve this. It advances only when the user asks,
    * and it carries the list's view, folder and search — so `notes` is a prefix
    * of a query, not "the notes this user can read". `view=all` is the
-   * accessible set the server already defines (owned plus shared).
+   * accessible set the server already defines (owned plus shared). The list's
+   * `sort` is passed on purpose: the tray then shows the order the user chose,
+   * and it is the same total order the server pages by.
    *
    * Bounded and generation-guarded: the walk stops at `BOARD_NOTES_MAX_PAGES`
    * and says so, and an answer issued for another identity is dropped on
-   * arrival. A failure keeps the notes already on screen so the tray stays
-   * usable and the user can retry.
+   * arrival. A failed page keeps what the walk already read, so the tray stays
+   * usable and the user can retry; the old dataset is kept only when the walk
+   * read nothing at all, because replacing it with nothing would be worse.
    */
   const loadBoardNotes = useCallback(async (): Promise<void> => {
     const generation = (boardNotesGenerationRef.current += 1);
@@ -455,27 +445,28 @@ export function useWorkspace(api: NotesApi): Workspace {
       setBoardNotes([]);
       setBoardNotesTotal(0);
       setBoardNotesComplete(true);
+      setBoardNotesLoaded(false);
       setBoardNotesError(null);
       setBoardNotesLoading(false);
       return;
     }
     setBoardNotesLoading(true);
     setBoardNotesError(null);
-    try {
-      const result = await collectBoardNotes(
-        (offset, limit) => api.listNotes({ view: "all", sort, limit, offset }),
-        { isStale: () => generation !== boardNotesGenerationRef.current },
-      );
-      if (generation !== boardNotesGenerationRef.current) return;
+    const result = await collectBoardNotes(
+      (offset, limit) => api.listNotes({ view: "all", sort, limit, offset }),
+      { isStale: () => generation !== boardNotesGenerationRef.current },
+    );
+    if (generation !== boardNotesGenerationRef.current) return;
+    if (result.error && result.items.length === 0) {
+      setBoardNotesError(result.error);
+    } else {
       setBoardNotes(result.items);
       setBoardNotesTotal(result.total);
       setBoardNotesComplete(result.complete);
-    } catch (caught) {
-      if (generation !== boardNotesGenerationRef.current) return;
-      setBoardNotesError(toApiError(caught));
-    } finally {
-      if (generation === boardNotesGenerationRef.current) setBoardNotesLoading(false);
+      setBoardNotesError(result.error);
     }
+    setBoardNotesLoaded(true);
+    setBoardNotesLoading(false);
   }, [api, sort]);
 
   const loadFolders = useCallback(async () => {
@@ -608,6 +599,7 @@ export function useWorkspace(api: NotesApi): Workspace {
       setBoardNotes([]);
       setBoardNotesTotal(0);
       setBoardNotesComplete(true);
+      setBoardNotesLoaded(false);
       setBoardNotesError(null);
       setBoardNotesLoading(false);
       api.selectIdentity(userId);
@@ -1018,6 +1010,7 @@ export function useWorkspace(api: NotesApi): Workspace {
     boardNotesTotal,
     boardNotesLoading,
     boardNotesComplete,
+    boardNotesLoaded,
     boardNotesError,
     loadBoardNotes,
     permissions,
