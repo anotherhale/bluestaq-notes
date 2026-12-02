@@ -277,6 +277,77 @@ afterAll(() => {
   }
 });
 
+describe("integration: Ask Bluestaq over the real contract", () => {
+  /**
+   * Ask is the one feature whose correctness is mostly a *chain*: question →
+   * authorized evidence → composition → citations that resolve to notes the
+   * caller may actually open. A component test against the fake client proves
+   * the UI's half of that chain and nothing about the server's, so this walks
+   * the whole thing over HTTP.
+   */
+  it("answers a question, and every citation opens the note it names", async () => {
+    const status = await alice.getAskStatus();
+    expect(status).not.toBeNull();
+    expect(status?.enabled).toBe(true);
+
+    const answer = await alice.askQuestion({
+      question: "What are the biggest unresolved issues across our engineering projects?",
+    });
+
+    expect(answer.mode).toBe("grounded");
+    expect(answer.findings.length).toBeGreaterThan(0);
+    expect(answer.sources.length).toBeGreaterThan(0);
+
+    // The answer says who worded it and who judged it; both are part of the
+    // contract, and a demo that hides either is the misrepresentation the
+    // disclosure exists to prevent.
+    expect(answer.diagnostics.composer.length).toBeGreaterThan(0);
+    expect(typeof answer.diagnostics.composition_fallback).toBe("boolean");
+    expect(answer.provider.mode.length).toBeGreaterThan(0);
+
+    const byId = new Map(answer.sources.map((source) => [source.id, source]));
+    let opened = 0;
+    for (const finding of answer.findings) {
+      expect(finding.citations.length).toBeGreaterThan(0);
+      for (const citation of finding.citations) {
+        const source = byId.get(citation.source_id);
+        expect(source, `citation ${citation.source_id} has no source`).toBeDefined();
+        // The quoted text is copied from the note by the server, so the note the
+        // citation opens must contain it.
+        expect(source!.excerpt).toBe(citation.quote);
+
+        // Opening the citation is an ordinary authorized read, not a privileged
+        // one: it succeeds for the same identity, and the note's id is the id
+        // the note route uses.
+        const note = await alice.getNote(source!.note_id);
+        expect(note.id).toBe(source!.note_id);
+        opened += 1;
+      }
+    }
+    expect(opened).toBeGreaterThan(0);
+  });
+
+  it("carries a follow-up in the same conversation and re-derives its own evidence", async () => {
+    const first = await alice.askQuestion({
+      question: "What are the biggest unresolved issues across our engineering projects?",
+    });
+
+    const second = await alice.askQuestion({
+      question: "Which of those is about observability?",
+      conversation_id: first.conversation_id,
+      history: [first.question],
+    });
+
+    expect(second.conversation_id).toBe(first.conversation_id);
+    expect(second.turn).toBe(2);
+    // A follow-up builds its own authorized evidence set; it does not inherit
+    // the previous answer's citations as permission.
+    for (const source of second.sources) {
+      await expect(alice.getNote(source.note_id)).resolves.toBeDefined();
+    }
+  });
+});
+
 describe("integration: the board's dataset walk", () => {
   /**
    * The board tray needs every accessible note, so the client pages through
