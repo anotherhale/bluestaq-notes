@@ -191,7 +191,8 @@
     "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision",
     "PR #64 (System One) conflicts with ai-dev and must not be merged without a rebase and review",
-    "Two LOW CAC findings are open by design: duplicate assertion headers collapse to the last value (the ingress must overwrite), and anonymous rate limiting keys on the ingress address so CAC logins share one bucket."
+    "Two LOW CAC findings are open by design: duplicate assertion headers collapse to the last value (the ingress must overwrite), and anonymous rate limiting keys on the ingress address so CAC logins share one bucket.",
+    "Leftover worktrees from earlier runs exist outside the repo: /private/tmp/nex140trial (detached at 43b6481, the NEX-140 head, with a large staged Ask change set that ai-dev already contains via #66/#68 and is therefore a superseded draft), /private/tmp/nex142, /tmp/review-68 and /private/tmp/aidev. Do not merge from them; GitHub is authoritative."
   ],
   "run_id": "NEX-2026-12-02-01",
   "run_summary": "Cold start with no prior conversation history. Rebuilt the baseline from Git and GitHub, reviewed and merged PR #68 (0ea7b55) and PR #70 (e464348, NEX-143). Then reviewed PR #67 (CAC/PKI, 44 files): found a MEDIUM in revocation handling and an unbounded clock skew, remediated both at 8f31fdf with mutation-proven tests, recorded APPROVE_WITH_NOTES and merged as c86c48b. nexus_merge VERIFIED both merges; main unchanged at 48ef6fc.",
