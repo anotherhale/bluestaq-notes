@@ -7,6 +7,7 @@ caller proved their identity.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Protocol, runtime_checkable
 
 from notes_service.domain.identity.principal import Principal
@@ -22,6 +23,12 @@ class AuthenticationContext(Protocol):
     Adapters read only what they need (for example a bearer token or a
     development header). Keeping this minimal prevents auth code from reaching
     into unrelated request state.
+
+    ``client_address`` and ``headers`` are intentionally generic: a provider
+    that needs a transport detail it understands (such as an ingress assertion
+    or a forwarded certificate) reads it here without the application layer
+    learning what that detail means. A provider MUST ignore anything it does not
+    explicitly understand.
     """
 
     @property
@@ -32,6 +39,12 @@ class AuthenticationContext(Protocol):
 
     @property
     def session_cookie(self) -> str | None: ...
+
+    @property
+    def client_address(self) -> str | None: ...
+
+    @property
+    def headers(self) -> Mapping[str, str]: ...
 
 
 @runtime_checkable

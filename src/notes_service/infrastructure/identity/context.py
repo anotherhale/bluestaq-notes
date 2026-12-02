@@ -7,7 +7,8 @@ framework types and easy to unit test.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,10 +16,17 @@ class HeaderAuthenticationContext:
     authorization_header: str | None = None
     demo_user_id_header: str | None = None
     session_cookie: str | None = None
+    client_address: str | None = None
+    #: Lower-cased request headers, for adapters that understand a specific one.
+    headers: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_headers(
-        cls, headers: dict[str, str], *, cookie_name: str = "notes_session"
+        cls,
+        headers: Mapping[str, str],
+        *,
+        cookie_name: str = "notes_session",
+        client_address: str | None = None,
     ) -> HeaderAuthenticationContext:
         """Build a context from a case-insensitive header mapping."""
         lowered = {key.lower(): value for key, value in headers.items()}
@@ -26,6 +34,8 @@ class HeaderAuthenticationContext:
             authorization_header=lowered.get("authorization"),
             demo_user_id_header=lowered.get("x-demo-user-id"),
             session_cookie=_parse_cookie(lowered.get("cookie"), cookie_name),
+            client_address=client_address,
+            headers=lowered,
         )
 
 

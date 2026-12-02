@@ -2539,5 +2539,535 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "a reseed after an operator suspends the owner persona raises AccessDenied from the CLI; reset is the documented remedy"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "adding a non-member to a team answers 422, which confirms the user id exists to an admin caller; consistent with the repo domain-error mapping"
+      }
+    ],
+    "notes": [],
+    "pr": 61,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC1 one tenant with units, teams and members after seeding"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC2 roles follow the capability matrix"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC3 audit trail populated and attributed"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC4 seeding is idempotent and reset reproduces the dataset"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC5 demo documentation matches behaviour"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "e5dcd47948db0ac8e92272cb5bba6f804687c725",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "gh pr checks 61",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/cli.py::_cmd_showcase",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "a run that only rewrites a share still reports 'added nothing', because a row count cannot see an update"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/infrastructure/db/showcase_seed.py::count_rows",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "count_rows counts all 36 tables twice to report five; fine for a development-only command but the snapshot is whole-schema, not a report query"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/infrastructure/db/showcase_seed.py::row_delta",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "row_delta can return a negative number if a concurrent writer deletes rows; the docstring states the quiet-database assumption rather than defending against it"
+      }
+    ],
+    "notes": [
+      "Out of scope and still open: the NEX-139 review's LOW finding that showcase raises AccessDenied with a traceback when the owner persona is suspended and --reset was not passed. Separate change to the same command; next candidate.",
+      "The error surface for a missing schema shifts from the first INSERT to the first SELECT count; both are raw OperationalErrors, and init-db remains the documented prerequisite."
+    ],
+    "pr": 63,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-141 AC1 the command reports the rows it actually inserted, per table"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-141 AC2 a run with nothing to do says so, and says nothing was written"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-141 AC3 a partial reseed reports only the missing rows"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-141 AC4 the counts are measured from the database, not read off the dataset spec"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "9eab491545b8ba7dc4c09b3e34724b7b251519f1",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest (2828 passed, 4 skipped)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mutation: restoring the old report fails both command tests",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/EXECUTION_LOG.md::NEX-142",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the reconciliation's mutation evidence lives in the issue comment and the log rather than in a repo test; a future clamp of BOARD_NOTES_MAX_PAGES would be caught by the existing board tests, so this is a record-keeping gap only"
+      }
+    ],
+    "notes": [
+      "Docs-only: no product paths touched, so the reviewed SHA carries its own verdict and there is no one-commit lag for this PR."
+    ],
+    "pr": 65,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "Issue #59 reconciled against ai-dev rather than re-implemented"
+      },
+      {
+        "satisfied": true,
+        "text": "The already-delivered board walk is verified by running its tests and a mutation"
+      },
+      {
+        "satisfied": true,
+        "text": "The PR #61 LOW finding is reproduced or refuted with evidence before any code change"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "7bc56db9dee182beb55b0647d4ab67524a6a182d",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest (2828 passed, 4 skipped)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npx vitest run board tests (27 passed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mutation: walk clamped to one page fails 9 of 27",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/EXECUTION_LOG.md::NEX-142",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the reconciliation's mutation evidence lives in the issue comment and the log rather than in a repo test; a future clamp of BOARD_NOTES_MAX_PAGES would be caught by the existing board tests, so this is a record-keeping gap only"
+      }
+    ],
+    "notes": [
+      "Docs-only, and the verdict is recorded against this exact tip: the ledger entry is folded into the same commit, so there is no one-commit lag for this PR."
+    ],
+    "pr": 65,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "Issue #59 reconciled against ai-dev rather than re-implemented"
+      },
+      {
+        "satisfied": true,
+        "text": "The already-delivered board walk is verified by running its tests and a mutation"
+      },
+      {
+        "satisfied": true,
+        "text": "The PR #61 LOW finding is reproduced or refuted with evidence before any code change"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "64e52c1d183d266de50424c0cf0c8d5bc95f7add",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest (2828 passed, 4 skipped)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npx vitest run board tests (27 passed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mutation: walk clamped to one page fails 9 of 27",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/infrastructure/composition/composition_wire.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "model prose can assert a completion state that the derived status does not"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/application/use_cases/ask.py:537",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "_composer_name may return a non-string, which AskDiagnostics rejects outside the fallback"
+      }
+    ],
+    "notes": [
+      "Narrowing OPEN_MARKERS is a deliberate behaviour change to the deterministic composer, disclosed in the PR body and pinned by test_a_model_cannot_report_completed_work_as_open.",
+      "Independently re-ran the gates at the reviewed SHA: backend 3049 collected / exit 0, ruff and mypy clean; frontend typecheck, lint and 404 tests pass."
+    ],
+    "pr": 68,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "the model writes prose and groups sources; the application derives status, confidence, topic and every quotation"
+      },
+      {
+        "satisfied": true,
+        "text": "a fabricating or failing composer falls back to the deterministic composer and says so"
+      },
+      {
+        "satisfied": true,
+        "text": "model composition is selected explicitly; an endpoint without ASK_COMPOSER=model is refused at boot"
+      },
+      {
+        "satisfied": true,
+        "text": "the answer names the composer that worded it and the UI renders it"
+      },
+      {
+        "satisfied": true,
+        "text": "the outbound brief carries no note id, owner name, principal or correlation id; the response is read under the shared byte cap"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "96c38d0dd766df5da7c1db6c12c7f5c0004aea66",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest -q",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm test -- --run",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tests/support/settings_isolation.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "A subprocess that re-reads .env is outside the class-level toggle"
+      }
+    ],
+    "notes": [
+      "Reviewed at 974d8a3, the PR head; 5 files, 174 insertions, no production code.",
+      "Independently re-ran the gates at the reviewed SHA: ruff format --check, ruff check and mypy (202 files) clean; pytest exit 0. CI run 46976783271 on the same SHA is green.",
+      "The full suite also passes with DATABASE_PROVIDER, DATABASE_URL, ENVIRONMENT, ASK_COMPOSER, ASK_COMPOSER_ENDPOINT, CORS_ALLOW_ORIGINS, DEFAULT_PAGE_SIZE=3, ASK_MAX_SCAN=1 and OPS_OPERATOR_USER_IDS polluted. Before the fix ASK_MAX_SCAN=1 fails test_ask_api and DEFAULT_PAGE_SIZE=3 fails test_showcase_permissions, so the class of defect is real.",
+      "The issue's exact recipe no longer reproduces on ai-dev because the fixtures override those names or #68 hermeticised the ASK_COMPOSER tests. The PR says so instead of claiming the original reproduction, which is the honest framing.",
+      "Mutation check: disabling the fixture body fails 3 of the 6 new tests, including the subprocess proof."
+    ],
+    "pr": 70,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "the issue's documented environment cannot change a test outcome"
+      },
+      {
+        "satisfied": true,
+        "text": "any Settings field the fixtures do not override cannot change a test outcome"
+      },
+      {
+        "satisfied": true,
+        "text": "a stray .env in the working directory cannot change a test outcome"
+      },
+      {
+        "satisfied": true,
+        "text": "tests that exercise environment parsing still do so"
+      },
+      {
+        "satisfied": true,
+        "text": "no production code changes"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "974d8a329c256b29cd3e487a966aa3ce20c8abbf",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest -q",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest -q under the polluted shell",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/presentation/api/routers/auth.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "duplicate assertion headers collapse to the last value, so the ingress overwrite requirement is not enforced in the app"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/presentation/dependencies.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "anonymous rate limiting keys on the ingress address, so every CAC login shares one bucket"
+      }
+    ],
+    "notes": [
+      "Reviewed at 8f31fdf, the PR head after remediation cycle 1. The first review at 4813131 found a MEDIUM (the CRL was applied by serial without checking its issuer or signature) and a LOW (cac_clock_skew_seconds was unbounded); both are fixed in 8f31fdf with tests that fail without the change.",
+      "Gates re-run at the reviewed SHA in a worktree with PYTHONPATH pinned to it: ruff format --check (458 files), ruff check and mypy (201 files) clean; pytest full suite exit 0.",
+      "CI green at 8f31fdf: runs 46980274788 (push) and 46980284667 (pull_request), backend and frontend both pass.",
+      "Security properties verified in the diff and by the tests: a forged certificate header without the ingress secret is 401; a forged CAC header is authoritative and does not downgrade to demo; an unassociated certificate creates no user; inactive and suspended members are denied; the EDIPI is peppered and never echoed or logged; the session is the OIDC one; production refuses development certificates and wildcard ingress; a half-configured deployment fails at boot."
+    ],
+    "pr": 67,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "a valid certificate is not an entitlement: an unassociated certificate creates no user and is denied"
+      },
+      {
+        "satisfied": true,
+        "text": "a forged assertion without the ingress secret is rejected and never downgrades to demo"
+      },
+      {
+        "satisfied": true,
+        "text": "the certificate is re-validated: chain, validity, clientAuth EKU and revocation"
+      },
+      {
+        "satisfied": true,
+        "text": "CAC login creates the same session cookie as OIDC, so expiry, revocation and tenant checks are shared"
+      },
+      {
+        "satisfied": true,
+        "text": "CAC is off by default and a half-configured deployment fails at startup"
+      },
+      {
+        "satisfied": true,
+        "text": "production refuses development certificates and wildcard ingress addresses"
+      },
+      {
+        "satisfied": true,
+        "text": "the EDIPI is never stored, returned or logged in the clear"
+      },
+      {
+        "satisfied": true,
+        "text": "revocation data is only trusted when issued and signed by the certificate's CA"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "8f31fdfa4668ea6e20bf82d8e50548439e8b36bd",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest -q",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

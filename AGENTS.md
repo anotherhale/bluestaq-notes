@@ -42,6 +42,15 @@ things that are easy to get wrong and expensive to rediscover.
   run to `src tests` hides that: it passed locally, then CI failed on
   `docs/NEXUS/EXECUTION_LOG.md`. If you touch docs containing code blocks,
   format the doc file too.
+- **The suite is isolated from your shell.** `Settings` reads the process
+  environment and a `.env` in the cwd, so exporting the variables below and then
+  running pytest used to turn the suite red for reasons unrelated to the change
+  (issue #69). `tests/conftest.py` clears every `Settings` field's environment
+  variable and disables `.env` loading for every test; the names are derived from
+  `Settings.model_fields`, so a new setting is covered automatically. A test that
+  exercises environment parsing sets what it needs with `monkeypatch.setenv`.
+  `tests/bootstrap/test_settings_isolation.py` pins this, including a subprocess
+  run of a real test under a deliberately polluted environment.
 - Local run for the frontend:
   ```bash
   DATABASE_PROVIDER=sqlite DATABASE_URL="sqlite:///./notes.db" \

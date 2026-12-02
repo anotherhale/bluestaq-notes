@@ -25,12 +25,19 @@ import type {
   ApprovalRequestList,
   ApprovalRequestOpenInput,
   ApprovalStatus,
+  AskAnswer,
+  AskFinding,
+  AskInput,
+  AskSource,
+  AskStatus,
   AuditAction,
   AuditEvent,
   AuditEventList,
   AuditExportFile,
   AuditQuery,
   AuditResult,
+  AuthMethods,
+  CacIdentityLinkInput,
   CurrentUser,
   DemoIdentityList,
   ExternalIdentity,
@@ -199,6 +206,16 @@ function toWireIdentity(identity: FakeExternalIdentity): ExternalIdentity {
   };
 }
 
+/** Stable non-EDIPI stand-in for the server's peppered CAC subject hash. */
+function fakeCacSubject(edipi: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of edipi) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `cac:v1:${hash.toString(16).padStart(8, "0")}`;
+}
+
 /** A registered service principal, owned by one user. Mirrors `AgentRow`. */
 interface FakeAgent {
   id: string;
@@ -287,6 +304,19 @@ const SENSITIVE_CAPABILITIES: ReadonlySet<AgentCapability> = new Set([
 
 const ISO = "2026-11-14T12:00:00Z";
 
+/** The opening question the backend suggests, mirrored so tests can assert on it. */
+const ASK_SUGGESTED_QUESTION =
+  "What are the biggest unresolved issues across our engineering projects?";
+const ASK_MAX_QUESTION_LENGTH = 2000;
+
+/** Crude tag strip: enough to make an excerpt out of HTML note content. */
+function stripHtml(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * The server's `DEFAULT_PAGE_SIZE` for note lists.
  *
@@ -331,13 +361,50 @@ export class FakeApiClient implements NotesApi {
   private agents: FakeAgent[] = [];
   private approvals: FakeApproval[] = [];
   private selected: string | null = null;
+  private sessionUserId: string | null = null;
   private demoEnabled: boolean;
+  private cacEnabled: boolean;
 
   /** Set to true to simulate the backend being unreachable (status 0). */
   public failNetwork = false;
 
-  constructor(options: { demoEnabled?: boolean; users?: FakeUser[] } = {}) {
+  /** False simulates a backend that serves no Ask endpoint (a 404 on status). */
+  public askAvailable = true;
+  /** When set, `askQuestion` throws this instead of answering. */
+  public failAskWith: ApiError | null = null;
+  /**
+   * A malformed answer to return once, then clear.
+   *
+   * The fake computes answers that are internally consistent, which means the
+   * view's defences against an inconsistent one can never be exercised through it
+   * otherwise. A citation naming a source the answer does not carry is the case
+   * that matters: it must not render as a button that goes nowhere.
+   */
+  public nextAskAnswer: AskAnswer | null = null;
+  /**
+   * When set, the next generated answer reports this composer provenance.
+   *
+   * The fake always composes deterministically, so without a knob the view's
+   * "a model worded this" and "the model failed, the fixed procedure worded it"
+   * disclosures could never be exercised.
+   */
+  public nextComposer: { composer: string; composition_fallback: boolean } | null = null;
+  /** Every accepted `askQuestion` call, for assertions about follow-ups. */
+  public askCalls: { question: string; history: string[] }[] = [];
+  private askTurns = 0;
+
+  constructor(
+    options: {
+      demoEnabled?: boolean;
+      users?: FakeUser[];
+      /** Simulates an ambient OIDC/CAC session with no demo identity. */
+      sessionUserId?: string;
+      cacEnabled?: boolean;
+    } = {},
+  ) {
     this.demoEnabled = options.demoEnabled ?? true;
+    this.sessionUserId = options.sessionUserId ?? null;
+    this.cacEnabled = options.cacEnabled ?? false;
     this.users =
       options.users ??
       [
@@ -623,8 +690,9 @@ export class FakeApiClient implements NotesApi {
   }
 
   private currentUserId(): string {
-    if (!this.selected) throw unauthenticated();
-    return this.selected;
+    const id = this.selected ?? this.sessionUserId;
+    if (!id) throw unauthenticated();
+    return id;
   }
 
   private user(userId: string): FakeUser | null {
@@ -680,6 +748,25 @@ export class FakeApiClient implements NotesApi {
     return this.selected;
   }
 
+  async getAuthMethods(): Promise<AuthMethods> {
+    this.guard();
+    return {
+      cac_enabled: this.cacEnabled,
+      oidc_login_enabled: false,
+      demo_enabled: this.demoEnabled,
+    };
+  }
+
+  loginUrl(provider: "cac" | "oidc"): string {
+    return `/api/v1/auth/${provider}/login`;
+  }
+
+  async logout(): Promise<void> {
+    this.guard();
+    this.selected = null;
+    this.sessionUserId = null;
+  }
+
   async getDemoIdentities(): Promise<DemoIdentityList> {
     this.guard();
     if (!this.demoEnabled) {
@@ -698,8 +785,9 @@ export class FakeApiClient implements NotesApi {
 
   async getCurrentUser(): Promise<CurrentUser | null> {
     this.guard();
-    if (!this.selected) return null;
-    const user = this.user(this.selected);
+    const id = this.selected ?? this.sessionUserId;
+    if (!id) return null;
+    const user = this.user(id);
     if (!user) throw unauthenticated();
     return { id: user.id, email: user.email, display_name: user.display_name, status: user.status };
   }
@@ -1046,6 +1134,150 @@ export class FakeApiClient implements NotesApi {
       (permission) => !(permission.note_id === noteId && permission.user_id === userId),
     );
     if (this.permissions.length === before) throw notFound();
+  }
+
+  // -- Ask Bluestaq ------------------------------------------------------
+
+  async getAskStatus(): Promise<AskStatus | null> {
+    this.guard();
+    this.currentUserId();
+    if (!this.askAvailable) return null;
+    return {
+      enabled: true,
+      provider: {
+        name: "stub",
+        mode: "stub",
+        model: null,
+        judgment_enabled: false,
+        scope: "none",
+        is_live: false,
+      },
+      suggested_questions: [ASK_SUGGESTED_QUESTION],
+      max_question_length: ASK_MAX_QUESTION_LENGTH,
+      max_history_turns: 6,
+    };
+  }
+
+  /**
+   * Answer from the notes the *current* caller can read, right now.
+   *
+   * The fake deliberately recomputes readability per call rather than caching a
+   * transcript: that is the property the real endpoint has (a share revoked
+   * between two turns is gone on the second), and a double that remembered the
+   * first answer would let a UI bug depend on evidence outliving permission.
+   *
+   * It is not a second composer — findings are one per matched note, unranked
+   * beyond match count — because the UI is what these tests exercise.
+   */
+  async askQuestion(input: AskInput): Promise<AskAnswer> {
+    this.guard();
+    const userId = this.currentUserId();
+    if (this.failAskWith) throw this.failAskWith;
+    if (this.nextAskAnswer) {
+      const poisoned = this.nextAskAnswer;
+      this.nextAskAnswer = null;
+      this.askCalls.push({ question: input.question.trim(), history: [...(input.history ?? [])] });
+      return poisoned;
+    }
+
+    const question = input.question.trim();
+    if (!question) throw invalidInput("question must not be empty");
+    if (question.length > ASK_MAX_QUESTION_LENGTH) {
+      throw invalidInput("question is too long");
+    }
+    this.askCalls.push({ question, history: [...(input.history ?? [])] });
+
+    const terms = question
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((term) => term.length > 3);
+
+    const readable = this.notes.filter((note) => this.canRead(note.id, userId));
+    const matches = readable
+      .map((note) => {
+        const haystack = `${note.title} ${note.content}`.toLowerCase();
+        const score = terms.filter((term) => haystack.includes(term)).length;
+        return { note, score };
+      })
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score || a.note.title.localeCompare(b.note.title))
+      .slice(0, 4);
+
+    const sources: AskSource[] = matches.map((entry, index) => ({
+      id: `s${index + 1}`,
+      note_id: entry.note.id,
+      title: entry.note.title,
+      owner_display_name:
+        this.user(entry.note.owner_id)?.display_name ?? entry.note.owner_id.slice(0, 8),
+      updated_at: entry.note.updated_at,
+      section: null,
+      excerpt: stripHtml(entry.note.content).slice(0, 280),
+      topic: "general",
+    }));
+
+    const findings: AskFinding[] = sources.map((source, index) => ({
+      priority: index + 1,
+      topic: source.topic,
+      title: source.title,
+      summary: source.excerpt || `${source.title} records this work.`,
+      status: "unknown",
+      confidence: 0.5,
+      rationale: "This note matched the question's wording.",
+      citations: [{ source_id: source.id, quote: source.excerpt }],
+      caveats: [],
+    }));
+
+    const turn = (input.conversation_id ? this.askTurns + 1 : 1) as number;
+    this.askTurns = turn;
+    const conversationId = input.conversation_id ?? nextId("conv");
+    const provenance = this.nextComposer ?? {
+      composer: "deterministic",
+      composition_fallback: false,
+    };
+    this.nextComposer = null;
+
+    return {
+      conversation_id: conversationId,
+      turn,
+      question,
+      mode: "deterministic",
+      headline: findings.length
+        ? `${findings.length} note${findings.length === 1 ? "" : "s"} you can read document this.`
+        : "No notes you can read document this question.",
+      findings,
+      sources,
+      caveats: findings.length
+        ? ["This is a demonstration answer composed without a judgment service."]
+        : ["Nothing was found among the notes this account can open."],
+      provider: {
+        name: "stub",
+        mode: "stub",
+        model: null,
+        enabled: false,
+        advisory: "disabled",
+        scope: "none",
+        decided_count: 0,
+        abstained_count: 0,
+        abstention_reasons: [],
+        is_live: false,
+      },
+      diagnostics: {
+        correlation_id: nextId("corr"),
+        turn,
+        history_turns: input.history?.length ?? 0,
+        candidate_count: readable.length,
+        authorized_count: readable.length,
+        evidence_count: sources.length,
+        citation_count: findings.reduce((sum, finding) => sum + finding.citations.length, 0),
+        retrieval_ms: 1,
+        advisory_ms: 0,
+        composition_ms: 1,
+        total_ms: 2,
+        scan_truncated: false,
+        composition_fallback: provenance.composition_fallback,
+        composer: provenance.composer,
+      },
+    };
   }
 
   // -- organization administration --------------------------------------
@@ -1476,6 +1708,42 @@ export class FakeApiClient implements NotesApi {
       id: nextId("ident"),
       user_id: userId,
       provider,
+      subject,
+      created_at: ISO,
+      live_sessions: 0,
+    };
+    this.externalIdentities.push(identity);
+    return toWireIdentity(identity);
+  }
+
+  async linkMemberCacIdentity(
+    organizationId: string,
+    userId: string,
+    input: CacIdentityLinkInput,
+  ): Promise<ExternalIdentity> {
+    this.guard();
+    this.requireIdentityAdmin(organizationId, userId);
+    const edipi = input.edipi.trim();
+    // Mirrors the default server-side EDIPI policy: ten ASCII digits.
+    if (!/^[0-9]{10}$/.test(edipi)) {
+      throw invalidInput("invalid CAC identity reference");
+    }
+    // The real backend stores an opaque, peppered hash. The fake only needs a
+    // stable non-EDIPI stand-in so the UI never receives the identifier.
+    const subject = fakeCacSubject(edipi);
+    const existing = this.externalIdentities.find(
+      (identity) => identity.provider === "cac" && identity.subject === subject,
+    );
+    if (existing) {
+      if (existing.user_id === userId) {
+        return toWireIdentity(existing);
+      }
+      throw invalidInput("this CAC is already associated with another account");
+    }
+    const identity: FakeExternalIdentity = {
+      id: nextId("ident"),
+      user_id: userId,
+      provider: "cac",
       subject,
       created_at: ISO,
       live_sessions: 0,

@@ -43,6 +43,12 @@ interface AdminMembersProps {
     provider: string,
     subject: string,
   ) => Promise<ExternalIdentity>;
+  /** Associate a CAC with a member by EDIPI. `manage_memberships`, no rank gap. */
+  onLinkCacIdentity?:
+    | ((member: Membership, edipi: string) => Promise<ExternalIdentity>)
+    | undefined;
+  /** Whether CAC is configured, so the EDIPI association form is offered. */
+  cacEnabled?: boolean | undefined;
   /** Unlink an identity, returning the sessions revoked. */
   onUnlinkIdentity?: (member: Membership, identityId: string) => Promise<number>;
   /** Add an existing user to the organization. `manage_memberships`. */
@@ -71,6 +77,8 @@ export function AdminMembers({
   onManagerChange,
   onListIdentities,
   onLinkIdentity,
+  onLinkCacIdentity,
+  cacEnabled = false,
   onUnlinkIdentity,
   onInviteMember,
   loadInviteCandidates,
@@ -268,6 +276,8 @@ export function AdminMembers({
                         canEdit={canManageIdentityLinks(callerRole, member.role)}
                         load={onListIdentities}
                         link={onLinkIdentity}
+                        linkCac={onLinkCacIdentity}
+                        cacEnabled={cacEnabled}
                         unlink={onUnlinkIdentity}
                       />
                     </td>

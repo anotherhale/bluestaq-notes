@@ -594,3 +594,113 @@ skipped until the next reload; a snapshot cursor is the fix and it is not what t
 The fake client now pages by default (20, like the server) and reports the whole authorized set as
 `meta.total`, so a test cannot silently depend on a list shape the real route never returns.
 
+
+## D-105 — A model-backed composer writes prose, never facts, and the application keeps the status
+
+**Context.** Issue #62 asks for "bounded natural-language answer composition", and the composition
+port was written for it: `AnswerComposer` takes a brief of already-authorized, already-bounded
+evidence and returns a headline, findings, and caveats. Only the deterministic implementation
+existed, so the architecture anticipated a model and no model was wired. The tempting shape is to
+hand the model the evidence and accept its findings.
+
+**Decision.** `HttpAnswerComposer` accepts the model's headline, finding titles, summaries,
+rationales, and caveats — and derives everything else in the application:
+
+- a citation's quoted text is **copied from the evidence item** the model named, so a fabricated
+  quote has no path to the answer rather than a check that must catch it;
+- a finding's `status` and `confidence` come from `application/composition/assessment.py`, the same
+  fixed rules the deterministic composer uses;
+- a finding's `topic` is the majority topic of the sources it cites;
+- `priority` is the model's list order, because ranking is the judgement being bought.
+
+Any violation — unknown source id, empty finding, duplicate citation, wrong type, oversized body,
+non-200, timeout — raises, and the caller falls back to the deterministic composer and reports it.
+
+**Why not the alternatives.**
+
+- *Let the model choose `status`.* The status is the product's honesty guarantee: "documented open"
+  means the note said the work was unfinished. A model reading "we met the target and closed the
+  risk" and answering "still open" would reintroduce exactly the overstatement the marker list was
+  pruned to prevent — and no test could see it, because the enum value is legal.
+- *Let the model write the quote.* Then `composition_violations` becomes the only defence, and it
+  only proves the quote appears *somewhere* in the excerpt. Copying the excerpt is stronger and
+  cheaper: the failure mode is removed rather than detected.
+- *Treat a partly-bad composition as usable.* "The model's answer, minus the parts we disliked" is
+  an answer nobody wrote and nobody reviewed.
+- *Turn judgment (Jev) into the composer.* Jev answers a closed question with a bounded number; a
+  prose composer is a different port with a different disclosure story. Conflating them is how a
+  probability API gets described as a language model.
+
+**Cost, stated plainly.** The model cannot express "these two sources contradict each other" as a
+status — that is derived — and its own confidence is ignored, so its sense of uncertainty does not
+reach the reader. It also cannot add a source the brief lacked, which means a question whose
+evidence was retrieved poorly is worded well over poor evidence; retrieval, not composition, is the
+lever there. No vendor composer endpoint has been exercised: the adapter and its fallback are tested
+against a fake transport, and `diagnostics.composer` exists so the first live answer is checkable
+rather than assumed.
+
+## D-106 — A test's defaults come from the model, not from the shell that started pytest (NEX-143, `e464348`)
+
+**Context.** `Settings` is a `pydantic_settings` model with no env prefix, so every field resolves
+from the process environment and from a `.env` in the working directory. Tests construct it and
+assert defaults for the fields they did not override. Those were not defaults; they were whatever
+the developer had exported. Issue #69 recorded 52 failures and 1062 errors from the variables
+`AGENTS.md` tells a developer to export for a local run. On `ai-dev` that exact list no longer
+fails, because the shared fixtures override most of those names and #68 had already made the
+`ASK_COMPOSER*` settings tests hermetic — but the class of defect was intact: `ASK_MAX_SCAN=1`
+failed an Ask test and `DEFAULT_PAGE_SIZE=3` failed a showcase test. Same commit, same machine,
+different shell, different result.
+
+**Decision.** An autouse fixture clears every `Settings` field's environment variable and disables
+`.env` loading for every test. The names are derived from `Settings.model_fields` (matched
+case-insensitively), so a setting added later is covered automatically rather than depending on
+someone extending a list. Environment-parsing tests keep their coverage by setting what they need
+with `monkeypatch.setenv`, after the fixture has run.
+
+**Why not the alternatives.**
+
+- *Hand-maintain a list of the variables in the README.* It is correct until the next setting is
+  added, and the failure mode is silent: a new field leaks again and no test notices.
+- *Pass `_env_file=None` at every test call site.* It closes the file channel only where a test
+  constructs `Settings`; the CLI constructs it too, and tests drive the CLI in process. Disabling
+  the class-level default is the only place that covers both.
+- *Let each test clean up after itself.* The leak is in the setup, before the test body, so there
+  is nothing for the test to clean.
+
+**Cost, stated plainly.** A test that wants ambient configuration must now say so. That is the
+point, but it means a future test that silently relied on the developer's shell will fail — which
+is the defect being fixed, not a regression. The `.env` channel is closed in process; a subprocess
+that re-reads `.env` from its own cwd is outside a class-level toggle, and no current test spawns
+the service that way. The regression proof is a subprocess run of a real test under a polluted
+environment, so the guarantee is exercised the way a developer would break it.
+
+## D-107 — Revocation data is only meaningful for the authority that issued the certificate (NEX-144, `c86c48b`)
+
+**Context.** The CAC adapter shipped with a CRL mode that read an operator-supplied file and
+looked the leaf's serial number up in it. It never checked that the CRL's issuer matched the
+certificate's issuer, and it never verified the CRL's signature. Two consequences: a bundle that
+trusts several authorities would silently under-check every certificate whose issuer the one file
+did not cover, and a replaced file carrying the right issuer name but the wrong key would be read
+as "not revoked" — the most dangerous possible answer.
+
+**Decision.** Revocation runs after chain verification, because the check needs the issuing
+certificate. A CRL whose issuer does not match the certificate is treated as *unavailable* (so
+`fail_closed` refuses the login) rather than as evidence of non-revocation. A CRL whose signature
+does not verify against the issuing CA found in the forwarded chain or the trusted bundle is
+refused outright. One file still covers one issuer; a multi-CA deployment needs one CRL per issuer,
+and the failure mode is now explicit instead of silent.
+
+**Why not the alternatives.**
+
+- *Keep trusting the file because it is local configuration.* Then the CA bundle is
+  cryptographically anchored and the revocation file is not; a file-copy mistake is invisible.
+  Verifying the signature costs one call and makes the trust boundary uniform.
+- *Treat an issuer mismatch as "not revoked".* That is a claim the data cannot support. "Cannot
+  determine" is the honest answer, and it already has a configured policy.
+- *Fail open on an invalid signature.* An invalid signature is not a missing CRL; it is evidence
+  the file is not what it claims. `fail_open` remains available for genuine unavailability.
+
+**Cost, stated plainly.** A deployment with several issuing CAs must now supply a CRL that covers
+the certificate being presented; one file cannot do it. That is a real operational constraint, and
+it is better to discover it at login with a clear refusal than to believe revocation is being
+enforced when it is not.

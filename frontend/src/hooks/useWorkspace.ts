@@ -20,6 +20,7 @@ import type { NotesApi } from "../api/client";
 import { ApiError, toApiError } from "../api/errors";
 import { NOTES_PAGE_SIZE } from "../api/pagination";
 import type {
+  AuthMethods,
   CurrentUser,
   DemoIdentity,
   Folder,
@@ -50,6 +51,18 @@ export interface ConflictState {
 const SEARCH_DEBOUNCE_MS = 250;
 
 export interface Workspace {
+  // Authentication
+  /** Which login mechanisms the deployment offers. */
+  authMethods: AuthMethods;
+  /** True until both login discovery and demo discovery have settled. */
+  loadingAuth: boolean;
+  /** True when the current user came from an OIDC/CAC session, not a demo id. */
+  authenticatedViaSession: boolean;
+  /** End the browser session and return to the login screen. */
+  logout: () => Promise<void>;
+  /** Absolute URL for a full-page CAC or OIDC login navigation. */
+  loginUrl: (provider: "cac" | "oidc") => string;
+
   // Demo identity
   demoEnabled: boolean;
   demoHeader: string;
@@ -165,6 +178,13 @@ function mergeNotePages(current: NoteSummary[], incoming: NoteSummary[]): NoteSu
 }
 
 export function useWorkspace(api: NotesApi): Workspace {
+  const [authMethods, setAuthMethods] = useState<AuthMethods>({
+    cac_enabled: false,
+    oidc_login_enabled: false,
+    demo_enabled: false,
+  });
+  const [loadingAuth, setLoadingAuth] = useState(true);
+  const [authenticatedViaSession, setAuthenticatedViaSession] = useState(false);
   const [demoEnabled, setDemoEnabled] = useState(false);
   const [demoHeader, setDemoHeader] = useState("X-Demo-User-ID");
   const [identities, setIdentities] = useState<DemoIdentity[]>([]);
@@ -277,15 +297,25 @@ export function useWorkspace(api: NotesApi): Workspace {
 
   // -- bootstrap ----------------------------------------------------------
 
-  const loadIdentities = useCallback(async () => {
+  const loadAuth = useCallback(async () => {
     setLoadingIdentities(true);
+    setLoadingAuth(true);
     try {
-      const result = await api.getDemoIdentities();
-      setDemoEnabled(result.enabled);
-      setDemoHeader(result.header);
-      setIdentities(result.items);
-      if (result.enabled && result.items.length > 0) {
-        const first = result.items[0];
+      const [demo, methods] = await Promise.all([
+        api.getDemoIdentities(),
+        api.getAuthMethods(),
+      ]);
+      setDemoEnabled(demo.enabled);
+      setDemoHeader(demo.header);
+      setIdentities(demo.items);
+      setAuthMethods(methods);
+
+      // Auto-select a demo identity only when demo is the *only* way in. If a
+      // CAC or OIDC login is offered, choosing a demo identity for the visitor
+      // would bypass the login screen (and, on a CAC deployment, the hardware).
+      const browserLogin = methods.cac_enabled || methods.oidc_login_enabled;
+      if (demo.enabled && !browserLogin && demo.items.length > 0) {
+        const first = demo.items[0];
         if (first && api.selectedIdentity() === null) {
           api.selectIdentity(first.id);
         }
@@ -294,6 +324,7 @@ export function useWorkspace(api: NotesApi): Workspace {
       setError(toApiError(caught));
     } finally {
       setLoadingIdentities(false);
+      setLoadingAuth(false);
     }
   }, [api]);
 
@@ -301,8 +332,11 @@ export function useWorkspace(api: NotesApi): Workspace {
     try {
       const user = await api.getCurrentUser();
       setCurrentUser(user);
+      // A user resolved without a demo id came from an ambient session.
+      setAuthenticatedViaSession(user !== null && api.selectedIdentity() === null);
     } catch (caught) {
       setCurrentUser(null);
+      setAuthenticatedViaSession(false);
       setError(toApiError(caught));
     }
   }, [api]);
@@ -357,7 +391,7 @@ export function useWorkspace(api: NotesApi): Workspace {
       // A fresh load replaces the list, so it owns a new generation and any
       // load-more still in flight for the old one is now stale.
       const generation = (noteListGenerationRef.current += 1);
-      if (!api.selectedIdentity()) {
+      if (!currentUser) {
         setNotes([]);
         setNotesTotal(0);
         setNotePage({ offset: 0, exhausted: false });
@@ -383,7 +417,7 @@ export function useWorkspace(api: NotesApi): Workspace {
         if (generation === noteListGenerationRef.current) setLoadingNotes(false);
       }
     },
-    [api, buildQuery],
+    [api, buildQuery, currentUser],
   );
 
   /**
@@ -400,7 +434,7 @@ export function useWorkspace(api: NotesApi): Workspace {
    */
   const loadMoreNotes = useCallback(async (): Promise<void> => {
     if (loadingMoreRef.current || loadingNotes || !hasMoreNotes) return;
-    if (!api.selectedIdentity()) return;
+    if (!currentUser) return;
     const generation = noteListGenerationRef.current;
     loadingMoreRef.current = true;
     setLoadingMoreNotes(true);
@@ -421,7 +455,7 @@ export function useWorkspace(api: NotesApi): Workspace {
       loadingMoreRef.current = false;
       setLoadingMoreNotes(false);
     }
-  }, [api, buildQuery, hasMoreNotes, loadingNotes, notePage.offset]);
+  }, [api, buildQuery, currentUser, hasMoreNotes, loadingNotes, notePage.offset]);
 
   /**
    * Read the board's dataset: every note the caller may place on a board.
@@ -444,7 +478,7 @@ export function useWorkspace(api: NotesApi): Workspace {
    */
   const loadBoardNotes = useCallback(async (): Promise<void> => {
     const generation = (boardNotesGenerationRef.current += 1);
-    if (!api.selectedIdentity()) {
+    if (!currentUser) {
       setBoardNotes([]);
       setBoardNotesTotal(0);
       setBoardNotesComplete(true);
@@ -470,10 +504,10 @@ export function useWorkspace(api: NotesApi): Workspace {
     }
     setBoardNotesLoaded(true);
     setBoardNotesLoading(false);
-  }, [api]);
+  }, [api, currentUser]);
 
   const loadFolders = useCallback(async () => {
-    if (!api.selectedIdentity()) {
+    if (!currentUser) {
       setFolders([]);
       return;
     }
@@ -487,7 +521,7 @@ export function useWorkspace(api: NotesApi): Workspace {
     } finally {
       setLoadingFolders(false);
     }
-  }, [api]);
+  }, [api, currentUser]);
 
   const loadPermissions = useCallback(
     async (noteId: string) => {
@@ -552,8 +586,8 @@ export function useWorkspace(api: NotesApi): Workspace {
 
   // Initial bootstrap: discover demo identities and the current user.
   useEffect(() => {
-    void loadIdentities();
-  }, [loadIdentities]);
+    void loadAuth();
+  }, [loadAuth]);
 
   useEffect(() => {
     if (!loadingIdentities) {
@@ -588,44 +622,66 @@ export function useWorkspace(api: NotesApi): Workspace {
 
   // -- identity -----------------------------------------------------------
 
+  /**
+   * Drop every user-specific value.
+   *
+   * Bumping the list generation first is what makes this true for requests
+   * already in flight: their answers are dropped on arrival instead of being
+   * appended to the next user's list.
+   */
+  const clearUserState = useCallback(() => {
+    noteListGenerationRef.current += 1;
+    boardNotesGenerationRef.current += 1;
+    setSelectedNote(null);
+    setSelectedNoteId(null);
+    setDraft({ title: "", content: "" });
+    setPermissions([]);
+    setConflict(null);
+    setError(null);
+    setNotice(null);
+    setNotes([]);
+    setNotesTotal(0);
+    setFolders([]);
+    setSelectedFolderId(null);
+    setNoteCache({});
+    requestedDetailRef.current.clear();
+    setViewState("drive");
+    setSearchQueryState("");
+    setDebouncedQuery("");
+    setCurrentUser(null);
+    setAuthenticatedViaSession(false);
+    setBoardNotes([]);
+    setBoardNotesTotal(0);
+    setBoardNotesComplete(true);
+    setBoardNotesLoaded(false);
+    setBoardNotesError(null);
+    setBoardNotesLoading(false);
+  }, []);
+
   const selectIdentity = useCallback(
     (userId: string) => {
-      // Clear ALL user-specific state so nothing from the previous identity can
-      // linger on screen. Bumping the generation first is what makes that true
-      // for requests already in flight: their answers are dropped on arrival
-      // instead of being appended to the new user's list.
-      noteListGenerationRef.current += 1;
-      // The board's dataset is a second generation-guarded read of the same
-      // kind: bump it and clear it, or the previous identity's notes would
-      // survive the switch (and their in-flight walk would repopulate it).
-      boardNotesGenerationRef.current += 1;
-      setBoardNotes([]);
-      setBoardNotesTotal(0);
-      setBoardNotesComplete(true);
-      setBoardNotesLoaded(false);
-      setBoardNotesError(null);
-      setBoardNotesLoading(false);
+      clearUserState();
       api.selectIdentity(userId);
-      setSelectedNote(null);
-      setSelectedNoteId(null);
-      setDraft({ title: "", content: "" });
-      setPermissions([]);
-      setConflict(null);
-      setError(null);
-      setNotice(null);
-      setNotes([]);
-      setNotesTotal(0);
-      setFolders([]);
-      setSelectedFolderId(null);
-      setNoteCache({});
-      requestedDetailRef.current.clear();
-      setViewState("drive");
-      setSearchQueryState("");
-      setDebouncedQuery("");
-      setCurrentUser(null);
       void loadCurrentUser();
     },
-    [api, loadCurrentUser],
+    [api, clearUserState, loadCurrentUser],
+  );
+
+  const logout = useCallback(async () => {
+    clearUserState();
+    try {
+      await api.logout();
+    } catch (caught) {
+      // The local identity is gone regardless; report why the server call
+      // failed so the user is not told a session was revoked when it was not.
+      setError(toApiError(caught));
+    }
+    api.selectIdentity(null);
+  }, [api, clearUserState]);
+
+  const loginUrl = useCallback(
+    (provider: "cac" | "oidc") => api.loginUrl(provider),
+    [api],
   );
 
   const refresh = useCallback(() => {
@@ -989,6 +1045,11 @@ export function useWorkspace(api: NotesApi): Workspace {
   }, [notice]);
 
   return {
+    authMethods,
+    loadingAuth,
+    authenticatedViaSession,
+    logout,
+    loginUrl,
     demoEnabled,
     demoHeader,
     identities,

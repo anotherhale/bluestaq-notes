@@ -4,6 +4,15 @@ The default test database is a single shared in-memory SQLite database per test
 (``StaticPool`` keeps one connection so all sessions see the same schema). A
 ``--postgresql`` opt-in reuses the same fixtures against a real PostgreSQL
 server when ``TEST_POSTGRESQL_URL`` is set.
+
+Every test also runs with the application's settings isolated from the shell it
+was started from. ``Settings`` is a ``pydantic_settings`` model that reads the
+process environment *and* a ``.env`` in the working directory, so a developer
+who exported the variables the README tells them to export — or who has a
+``.env`` checked out — would otherwise be testing their environment rather than
+the code. ``isolate_settings_environment`` removes that influence for every test;
+a test that wants to exercise environment parsing sets the variable itself with
+``monkeypatch.setenv``.
 """
 
 from __future__ import annotations
@@ -21,12 +30,18 @@ from sqlalchemy.pool import StaticPool
 from notes_service.bootstrap.config import DatabaseProvider, Environment, Settings
 from notes_service.infrastructure.db.base import Base
 from notes_service.infrastructure.db.seed import DEMO_USERS, seed_demo_users
+from tests.support.settings_isolation import isolate_settings_environment
 
 # Stable demo user ids used throughout the tests and README.
 ALICE = DEMO_USERS[0].id
 BOB = DEMO_USERS[1].id
 CAROL = DEMO_USERS[2].id
 DAVE = DEMO_USERS[3].id  # suspended
+
+
+@pytest.fixture(autouse=True)
+def _isolated_settings_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    isolate_settings_environment(monkeypatch)
 
 
 def _sqlite_engine() -> Engine:
@@ -49,6 +64,7 @@ def _sqlite_engine() -> Engine:
 @pytest.fixture
 def settings() -> Settings:
     return Settings(
+        _env_file=None,
         environment=Environment.TESTING,
         database_provider=DatabaseProvider.SQLITE,
         database_url="sqlite://",

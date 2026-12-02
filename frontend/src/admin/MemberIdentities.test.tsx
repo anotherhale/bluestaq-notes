@@ -23,9 +23,14 @@ function seed(
   return { client, org };
 }
 
-async function renderConsole(client: FakeApiClient) {
+async function renderConsole(client: FakeApiClient, cacEnabled = false) {
   const result = render(
-    <AdminConsole api={client} currentUserId={ALICE} userLabel={labels()} />,
+    <AdminConsole
+      api={client}
+      currentUserId={ALICE}
+      cacEnabled={cacEnabled}
+      userLabel={labels()}
+    />,
   );
   await waitFor(() => {
     expect(screen.queryByText(/Loading organizations/)).not.toBeInTheDocument();
@@ -52,6 +57,38 @@ describe("member external identities", () => {
     const panel = await screen.findByLabelText("External identities for Bob");
     expect(within(panel).getByText("okta")).toBeInTheDocument();
     expect(within(panel).getByText("bob@idp")).toBeInTheDocument();
+  });
+
+  it("associates a CAC by EDIPI and never renders the EDIPI", async () => {
+    const { client, org } = seed([
+      { userId: ALICE, role: "org_owner" },
+      { userId: BOB, role: "org_member" },
+    ]);
+    const { user } = await renderConsole(client, true);
+
+    await user.click(await screen.findByLabelText("Identities for Bob"));
+    const panel = await screen.findByLabelText("External identities for Bob");
+    await user.type(within(panel).getByLabelText("CAC EDIPI"), "1234567890");
+    await user.click(within(panel).getByRole("button", { name: "Associate CAC" }));
+
+    expect(await within(panel).findByText("cac")).toBeInTheDocument();
+    expect(within(panel).queryByText("1234567890")).not.toBeInTheDocument();
+    const { items } = await client.listMemberIdentities(org.id, BOB);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.provider).toBe("cac");
+    expect(items[0]?.subject).not.toContain("1234567890");
+  });
+
+  it("hides the CAC form when the deployment has CAC disabled", async () => {
+    const { client } = seed([
+      { userId: ALICE, role: "org_owner" },
+      { userId: BOB, role: "org_member" },
+    ]);
+    const { user } = await renderConsole(client, false);
+
+    await user.click(await screen.findByLabelText("Identities for Bob"));
+    const panel = await screen.findByLabelText("External identities for Bob");
+    expect(within(panel).queryByLabelText("CAC EDIPI")).not.toBeInTheDocument();
   });
 
   it("links a new identity and shows it without a reload", async () => {

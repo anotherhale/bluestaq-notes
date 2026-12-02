@@ -389,6 +389,26 @@ export interface ExternalIdentityLinkInput {
 }
 
 /**
+ * Request body for associating a CAC with a member (`CacIdentityLinkRequest`).
+ *
+ * The EDIPI is sent once, at the administrative boundary, and is never returned
+ * by the API: the stored subject is an opaque, deployment-peppered hash.
+ */
+export interface CacIdentityLinkInput {
+  edipi: string;
+}
+
+/** `GET /api/v1/auth/methods` (`LoginMethodsResponse`). */
+export interface AuthMethods {
+  /** Whether the deployment accepts a CAC assertion from a trusted ingress. */
+  cac_enabled: boolean;
+  /** Whether browser OIDC login is configured. */
+  oidc_login_enabled: boolean;
+  /** Whether the development identity selector is available. */
+  demo_enabled: boolean;
+}
+
+/**
  * Result of unlinking. `sessions_revoked` is reported rather than assumed, so an
  * operator can see that a live login actually stopped.
  */
@@ -585,3 +605,135 @@ export interface ApprovalRequestOpenInput {
   capability: AgentCapability;
   resource_ref: string;
 }
+
+// -- Ask Bluestaq ---------------------------------------------------------
+//
+// Mirrors `presentation/schemas.py`'s Ask models. Two things here are load
+// bearing rather than decorative:
+//
+//  * `AskCitation.source_id` refers to an `AskSource.id` in the *same* answer,
+//    not to a note. The note is `AskSource.note_id`, and that is what the UI
+//    opens through `getNote` — so a citation never becomes a read path that
+//    bypasses authorization.
+//  * `AskProvider` describes what a judgment service *did* for this answer,
+//    while `AskProviderStatus` describes what the deployment *would* do. They
+//    are separate types because conflating them lets a status page imply that a
+//    judgment was applied when none was requested.
+
+/** A claim-to-passage link. `source_id` indexes the answer's own `sources`. */
+export interface AskCitation {
+  source_id: string;
+  quote: string;
+}
+
+/** One prioritised item, with the uncertainty that qualifies it. */
+export interface AskFinding {
+  priority: number;
+  /** A theme key from the backend's catalogue (e.g. "observability"). */
+  topic: string;
+  title: string;
+  summary: string;
+  /** "open" | "in_progress" | "resolved" | "unknown" as recorded in the notes. */
+  status: string;
+  /** 0..1, computed from how much evidence supports the item. */
+  confidence: number;
+  rationale: string;
+  citations: AskCitation[];
+  caveats: string[];
+}
+
+/** A note passage the answer used, with the provenance needed to check it. */
+export interface AskSource {
+  /** Opaque id local to this answer ("s1", "s2", ...). Cited by `AskCitation`. */
+  id: string;
+  /** The id `getNote` accepts. Opening it re-checks authorization. */
+  note_id: string;
+  title: string;
+  owner_display_name: string;
+  updated_at: string;
+  section: string | null;
+  excerpt: string;
+  topic: string;
+}
+
+/** Which judgment service was asked for this answer, and what it contributed. */
+export interface AskProvider {
+  name: string;
+  mode: string;
+  model: string | null;
+  enabled: boolean;
+  /** "disabled" | "advisory" — advisory means it may rank, never decide. */
+  advisory: string;
+  scope: string;
+  decided_count: number;
+  abstained_count: number;
+  abstention_reasons: string[];
+  is_live: boolean;
+}
+
+/** Operational facts about one turn. No note content appears in any field. */
+export interface AskDiagnostics {
+  correlation_id: string;
+  turn: number;
+  history_turns: number;
+  candidate_count: number;
+  authorized_count: number;
+  evidence_count: number;
+  citation_count: number;
+  retrieval_ms: number;
+  advisory_ms: number;
+  composition_ms: number;
+  total_ms: number;
+  scan_truncated: boolean;
+  composition_fallback: boolean;
+  /** Which composer wrote the prose: deterministic, or the wired adapter. */
+  composer: string;
+}
+
+/** A complete turn. */
+export interface AskAnswer {
+  conversation_id: string;
+  turn: number;
+  question: string;
+  mode: string;
+  headline: string;
+  findings: AskFinding[];
+  sources: AskSource[];
+  caveats: string[];
+  provider: AskProvider;
+  diagnostics: AskDiagnostics;
+}
+
+/** How this deployment is configured to judge, before any question is asked. */
+export interface AskProviderStatus {
+  name: string;
+  mode: string;
+  model: string | null;
+  judgment_enabled: boolean;
+  scope: string;
+  is_live: boolean;
+}
+
+/** `GET /api/v1/ask/status`. */
+export interface AskStatus {
+  enabled: boolean;
+  provider: AskProviderStatus;
+  suggested_questions: string[];
+  max_question_length: number;
+  max_history_turns: number;
+}
+
+/**
+ * One turn's request body.
+ *
+ * There is no user, owner or permission field: the caller is whoever the request
+ * authenticated as, and the server ignores anything else it might be sent.
+ */
+export interface AskInput {
+  question: string;
+  /** Echoed from the previous answer; a label, not a credential. */
+  conversation_id?: string | null;
+  /** Prior questions, oldest first. Their wording widens retrieval; nothing more. */
+  history?: string[];
+}
+

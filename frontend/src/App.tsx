@@ -2,12 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 
 import { HttpNotesApi, type NotesApi } from "./api/client";
 import { AppHeader } from "./components/AppHeader";
+import { LoginScreen } from "./components/LoginScreen";
 import { NoteWorkspace } from "./components/NoteWorkspace";
 import { BoardView } from "./board/BoardView";
 import { useBoards } from "./board/useBoards";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { AdminConsole } from "./admin/AdminConsole";
 import { AdminAgents } from "./admin/AdminAgents";
+import { AskView } from "./ask/AskView";
+import { useAskConversation } from "./ask/useAskConversation";
 
 interface AppProps {
   /** Injectable for tests; defaults to the real HTTP client. */
@@ -15,7 +18,7 @@ interface AppProps {
 }
 
 /** The top-level presentations: the notes list, the board, and the admin console. */
-export type AppView = "list" | "board" | "admin" | "agents";
+export type AppView = "list" | "board" | "admin" | "agents" | "ask";
 
 /**
  * The application root.
@@ -34,6 +37,11 @@ export function App({ api }: AppProps) {
     notes: workspace.boardNotes,
   });
 
+  // The transcript belongs to the identity that asked: the hook clears it when
+  // the user changes, so a citation from Alex's answer can never linger in Bob's
+  // session and then fail on click.
+  const ask = useAskConversation(client, workspace.currentUser?.id ?? null);
+
   // The board's tray needs every note the user can read, which the paged list
   // deliberately does not hold. Read it when the board is opened (and re-read on
   // a later open, so a note created in the list appears in the tray).
@@ -45,13 +53,41 @@ export function App({ api }: AppProps) {
   }, [view, loadBoardNotes, currentUserId]);
 
   const switchingDisabled =
-    workspace.loadingIdentities || workspace.loadingNote || workspace.saving;
+    workspace.loadingIdentities || workspace.loadingAuth || workspace.loadingNote || workspace.saving;
+
+  // Wait for discovery before deciding: a CAC/SSO button must not flicker in
+  // after a demo selector was rendered, and the workspace shell must not flash
+  // with a null user.
+  if ((workspace.loadingIdentities || workspace.loadingAuth) && !workspace.currentUser) {
+    return (
+      <div className="app">
+        <main className="app__main">
+          <p className="workspace__loading">Connecting to the backend…</p>
+        </main>
+      </div>
+    );
+  }
+
+  // Not signed in: the login screen is the whole page.
+  if (!workspace.currentUser) {
+    return (
+      <LoginScreen
+        authMethods={workspace.authMethods}
+        demoEnabled={workspace.demoEnabled}
+        identities={workspace.identities}
+        error={workspace.error}
+        loginUrl={workspace.loginUrl}
+        onSelectIdentity={workspace.selectIdentity}
+        onDismissError={workspace.dismissError}
+      />
+    );
+  }
 
   return (
     <div className="app">
       <AppHeader
         currentUser={workspace.currentUser}
-        demoEnabled={workspace.demoEnabled}
+        demoEnabled={workspace.demoEnabled && !workspace.authenticatedViaSession}
         demoHeader={workspace.demoHeader}
         identities={workspace.identities}
         searchQuery={workspace.searchQuery}
@@ -64,25 +100,18 @@ export function App({ api }: AppProps) {
         onSortChange={workspace.setSort}
         onSelectIdentity={workspace.selectIdentity}
         onRefresh={workspace.refresh}
+        onLogout={workspace.authenticatedViaSession ? workspace.logout : undefined}
         switchingDisabled={switchingDisabled}
       />
 
-      {!workspace.loadingIdentities && !workspace.demoEnabled ? (
-        <div className="app__notice">
-          <p>
-            This client expects the development demo authentication mode. Start the backend
-            with <code>AUTH_DEMO_ENABLED=true</code> and <code>ENVIRONMENT=development</code>.
-          </p>
-        </div>
-      ) : null}
-
       <main className="app__main">
-        {workspace.loadingIdentities ? (
+        {workspace.loadingIdentities || workspace.loadingAuth ? (
           <p className="workspace__loading">Connecting to the backend…</p>
         ) : view === "admin" ? (
           <AdminConsole
             api={client}
             currentUserId={workspace.currentUser?.id ?? null}
+            cacEnabled={workspace.authMethods.cac_enabled}
             userLabel={(userId) =>
               workspace.shareCandidates.find((u) => u.id === userId)?.display_name ??
               userId.slice(0, 8)
@@ -109,6 +138,14 @@ export function App({ api }: AppProps) {
             noteDetail={workspace.noteDetail}
             requestNoteDetail={workspace.requestNoteDetail}
             folders={workspace.folders}
+            onOpenNote={(noteId) => {
+              setView("list");
+              workspace.selectNote(noteId);
+            }}
+          />
+        ) : view === "ask" ? (
+          <AskView
+            conversation={ask}
             onOpenNote={(noteId) => {
               setView("list");
               workspace.selectNote(noteId);

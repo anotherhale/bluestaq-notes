@@ -143,6 +143,41 @@ concrete dependency exactly once and returns an immutable `Container` stored on
 Work while sharing the process-wide engine, providers, and rate limiter. There
 is no service locator and no global mutable state.
 
+## Ask Bluestaq (question answering)
+
+`domain/ask/` holds the rules (text extraction, excerpt selection, the theme
+catalogue, answer invariants); `application/use_cases/ask.py` is the turn;
+`application/ports/answer_composition.py` is the composition port;
+`application/composition/` holds its implementations and the assessment rules;
+`infrastructure/composition/` holds the model-backed adapter;
+`presentation/api/routers/ask.py` exposes two endpoints.
+
+Two composers implement the port: `DeterministicAnswerComposer` (default, offline,
+also the fallback) and `HttpAnswerComposer` (wired only when `ASK_COMPOSER=model`).
+The second is narrower than "ask a model for an answer": it writes prose, and the
+application copies every quotation from the evidence and derives every finding's
+status and confidence (`application/composition/assessment.py`). See
+`docs/ASK_BLUESTAQ.md#composition` and D-105.
+
+The boundary that matters: **composition is a port, and its input is a closed
+brief.** A composer receives the question, the already-authorized and
+already-bounded evidence, the conflicts found in it, and nothing else — no
+repository, no principal, no authorization provider, no clock lookup. It
+therefore cannot widen its own evidence; it can only rearrange what it was
+handed. `Finding`/`Citation` reject a citation naming a source the brief did not
+contain, so a composer that tried would fail rather than leak.
+
+Evidence discovery goes through `UseCase._can_read_note`, the non-raising form of
+the same check `GET /notes/{id}` uses. `tests/architecture/test_note_authorization_boundaries.py`
+allows a note-authorization `decide` call in exactly one module (`use_cases/base.py`),
+so a second module cannot ask the readability question differently.
+
+The judgment service is optional and advisory: it is a separate port
+(`application/ports/decisioning.py`), off by default, and its opinion can only
+raise a source's relevance. It cannot decide authorization, status, or what a
+note says. Full design, security model, and demo walkthrough:
+`docs/ASK_BLUESTAQ.md`.
+
 ## Testing the architecture
 
 `tests/architecture/test_layering.py` parses every module with `ast` and asserts:

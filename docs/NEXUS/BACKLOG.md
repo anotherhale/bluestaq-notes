@@ -5164,3 +5164,116 @@ Full suite 2820 passed / 4 skipped; ruff and mypy clean; CI 4/4 green at
 non-member to a team answers `422`, which confirms the user id exists to an
 admin caller.
 
+## NEX-141 — The seed reports what it wrote, not what it would have written
+
+**Status:** in progress (PR #63).
+
+**Found by** the NEX-139 review: `notes-service showcase` printed
+`len(dataset.users)` and friends under the heading *"seeded showcase dataset"*.
+Seeding is idempotent, so a second run inserted nothing and still reported seven
+users, 26 folders, 36 notes, 57 shares and 50 stars. The same defect the NEX-139
+self-review had just fixed one line above, for audit events, survived in the line
+that reports the notes: a **derived value standing in for a measured one**.
+
+**Why it matters:** the report is the only feedback a demo operator gets. An
+operator who runs the command twice to confirm a rebuild read "seeded 36 notes"
+both times, and could not tell a no-op from a write.
+
+**Acceptance criteria**
+
+1. The command reports the rows it actually inserted, per table.
+2. A run with nothing to do says so, and says nothing was written.
+3. A partial reseed reports only the missing rows.
+4. The counts are measured from the database, not read off the dataset spec.
+
+**Slice:** `count_rows` / `row_delta` in `infrastructure/db/showcase_seed.py`
+(the counterpart to `reset_demo_data`); the CLI snapshots before/after and
+reports the difference; `docs/DEMO_DATA.md` shows both transcripts.
+
+**Tests:** four persistence cases (first seed, second seed, partial reseed,
+mismatched snapshot) plus three command-level cases that drive the real
+`cli.main` against a real SQLite file — because the defect was in the *report*,
+a fake would have agreed with it. Mutation check: restoring the old report fails
+both command tests.
+
+## NEX-142 — Reconcile before building (#59 already delivered; one finding falsified)
+
+**Status:** in progress (docs-only PR).
+
+**Why it is a task at all:** the survey found Issue #59 open and actionable-looking,
+PR #64 in flight, and an unchecked LOW finding in the PR #61 ledger. Two of the
+three would have produced duplicate or unjustified work.
+
+**Outcome 1 — Issue #59 is already fixed.** NEX-138 (PR #60, `86eb5ec`) added
+`collectBoardNotes` / `loadBoardNotes` and wired the board to them with a
+three-valued state (loaded / complete / error). Verified with the board's own
+tests (27 passed) and a mutation that clamps the walk to one page (9 failures).
+Closed with that evidence.
+
+**Outcome 2 — the PR #61 finding "a reseed after the owner persona is suspended
+raises `AccessDenied`" does not reproduce.** Three databases, three shapes: a
+plain reseed, a repairing reseed of one deleted note, and an organization-only
+seed. All three exit 0. Recorded as not reproducible; no code change made on the
+strength of it.
+
+**Deliverable:** STATE.md (PR #63 marked merged at `454d78b`), this log entry, and
+this backlog entry. No product paths touched.
+
+## NEX-143 — The test suite no longer reads the developer's shell (issue #69, PR #70)
+
+**Status:** VERIFIED / MERGED (`e464348`).
+
+**Problem.** `Settings` is a `pydantic_settings` model with no env prefix: every field resolves
+from the process environment and a `.env` in the working directory. Tests constructed it and
+asserted defaults for the fields they did not override, so they asserted whatever the developer
+had exported. Issue #69 recorded 52 failures / 1062 errors from the variables `AGENTS.md` tells a
+developer to export for a local run.
+
+**What was actually reproducible.** The issue's exact recipe no longer failed on `ai-dev` (the
+shared fixtures override those names; #68 hermeticised the `ASK_COMPOSER*` tests). The class of
+defect was intact: `ASK_MAX_SCAN=1` failed
+`test_showcase_question_is_answered_from_authorized_notes` and `DEFAULT_PAGE_SIZE=3` failed
+`test_identities_endpoint_lists_the_seven_personas`.
+
+**Fix.** `tests/support/settings_isolation.py` derives every field name from
+`Settings.model_fields`; an autouse fixture in `tests/conftest.py` deletes those variables from the
+environment and sets `Settings.model_config["env_file"] = None` for every test. The class-level
+toggle also covers `Settings()` constructed inside the CLI, which a per-call-site `_env_file=None`
+cannot. Environment-parsing tests keep their coverage with `monkeypatch.setenv`.
+
+**Evidence.** Six tests in `tests/bootstrap/test_settings_isolation.py`, including a subprocess run
+of a real test through the real conftest under a polluted environment. Disabling the fixture body
+fails three of the six. Gates at `974d8a3`: ruff format/check, mypy (202 files) clean; `pytest -q`
+exit 0 on a clean shell and on a shell polluted with the issue's six variables plus
+`DEFAULT_PAGE_SIZE=3`, `ASK_MAX_SCAN=1` and `OPS_OPERATOR_USER_IDS`. CI run `46976783271` green.
+THEMIS `APPROVE_WITH_NOTES`, one LOW (the `.env` channel is closed in process, not across a
+subprocess boundary), 0 remediation cycles. `nexus_merge` `VERIFIED`, `main` unchanged.
+
+## NEX-144 — CAC/PKI login for existing accounts (PR #67)
+
+**Status:** VERIFIED / MERGED (`c86c48b`).
+
+**Problem.** The product had no path for a CAC holder to reach an existing account. A valid
+certificate must not become an entitlement, so the slice had to authenticate without provisioning,
+without changing permissions, and without growing a second session mechanism.
+
+**Delivered.** A trusted ingress validates the client certificate and forwards it plus a shared
+secret; `CacCertificateValidator` re-validates chain, validity, clientAuth EKU and revocation;
+`CacIdentityProvider` requires the trusted address *and* the secret, derives a peppered opaque
+subject, and resolves it to an existing active member with tenant access. `EstablishSessionForPrincipal`
+mints the OIDC session cookie. `GET /auth/methods` is discovery, `GET /auth/cac/login` is the
+ingress target, `POST /organizations/{org}/members/{user}/cac-identity` is the admin association
+through the existing identity-link use case. Any CAC assertion header is authoritative, so a forged
+one fails closed instead of downgrading to demo. Disabled by default; a half-configured deployment
+fails at boot; production refuses development certificates and wildcard ingress.
+
+**Review and remediation.** THEMIS found a MEDIUM at `4813131`: revocation was applied by serial
+without checking that the CRL covered the certificate's issuer or that its signature verified, so a
+multi-CA bundle silently under-checked and a replaced file was read as "not revoked". It also found
+`cac_clock_skew_seconds` unbounded. Both fixed at `8f31fdf` (remediation cycle 1) with tests that
+fail without the change; D-107 records the decision.
+
+**Evidence.** ruff format/check and mypy (201 files) clean; full pytest suite exit 0 at `8f31fdf`;
+CI green on runs `46980274788` and `46980284667`; THEMIS `APPROVE_WITH_NOTES` with two LOW
+(duplicate headers collapse to the last value; anonymous rate limiting keys on the ingress
+address), 1 remediation cycle; `nexus_merge` `VERIFIED`, `main` unchanged.

@@ -15081,3 +15081,168 @@ Survey again. Blocked work is unchanged: Issue #7 (vendor contract), PR #10
 (unit/team delete) still needs the product decision about a team's members and a
 unit's children, so it stays an owner question.
 
+## NEX-141 — The seed reports what it wrote (PR #63)
+
+**Selected because** the NEX-139 review left it behind: the same
+predicted-instead-of-measured defect that self-review had just fixed for audit
+events survived one line above, in the line that reports the notes.
+
+**Problem.** `notes-service showcase` printed `len(dataset.users)` and friends
+under "seeded showcase dataset". Seeding is idempotent, so a second run inserted
+nothing and still claimed seven users, 26 folders, 36 notes, 57 shares and 50
+stars. Reproduced by mutation before the fix: the old code prints
+`seeded showcase dataset: 7 users, 26 folders, 36 notes, 57 shares, 50 stars`
+on a run whose organization line says `already present` and `0 audit events`.
+
+**Change.** `count_rows(session)` snapshots every application table and
+`row_delta(before, after)` diffs two snapshots — the counterpart to the existing
+`reset_demo_data` counts. `_cmd_showcase` takes a snapshot before seeding and
+after committing, and reports the difference: `wrote 7 users, …` on a first run,
+`added nothing: the showcase dataset is already present` when there is nothing to
+do. Nothing in the domain, the ports or the repositories changed.
+
+**Tests.** Four persistence cases (`TestSeedReport`) — a first seed reports the
+documented rows, a second reports zeros, a partial reseed reports only the
+missing note, and a mismatched snapshot cannot lose a table — plus three
+command-level cases that drive the real `cli.main` against a real SQLite file and
+assert the transcript. The command tests are the load-bearing ones: the defect
+lived in the report, so a fake seed would have agreed with it. **Mutation check:**
+restoring the old report fails both command tests.
+
+**Gates.** ruff format 421 files · ruff check clean · mypy no issues in 176 files
+· full suite **2827 passed, 4 skipped** (from 2820).
+
+**Next best action.** Survey again: Issue #7 and PR #10 are owner decisions,
+Issue #18 is tracked but not a prerequisite, and the unit/team delete candidate
+still needs the product decision about a team's members and a unit's children.
+
+## NEX-142 — Reconcile: #59 was already delivered, and one review finding was wrong
+
+**Selected because** the survey, not the backlog order, decided it. Three things
+were true at once on `ai-dev` and only a reconciliation could tell them apart:
+Issue #59 was open and looked actionable, PR #64 (NEX-140) was open and already
+being worked on, and the PR #61 ledger carried a LOW finding that had never been
+checked.
+
+**Issue #59 — the board's tray cannot reach notes past the loaded page — was
+already fixed.** NEX-138 (PR #60, `86eb5ec`) landed `collectBoardNotes` and
+`useWorkspace.loadBoardNotes` before the issue was read; `App.tsx` loads that
+dataset on entering the board and passes `notes`, `notesTotal`, `notesLoading`,
+`notesComplete`, `notesLoaded`, `notesError` and a retry to `BoardView`. Verified
+rather than assumed: `npx vitest run src/board/boardNotes.test.ts
+src/hooks/useWorkspace.boardNotes.test.tsx src/board/BoardView.test.tsx` → 27
+passed, and clamping the walk to a single page fails **9** of them. Closed with
+that evidence. Re-implementing it would have been a duplicate PR against working
+code, which is the failure mode the survey step exists to prevent.
+
+**The PR #61 LOW finding "a reseed after an operator suspends the owner persona
+raises `AccessDenied` from the CLI" does not reproduce.** Three attempts, each a
+real database driven through the real command:
+
+1. Seed, suspend the owner persona, reseed — reports `added nothing`, exit 0. No
+   use case runs, because every row is already present.
+2. Seed, suspend the owner, delete one of that owner's notes (so the reseed has
+   work to do), reseed — the note is recreated, exit 0.
+3. Seed the notes only (no organization), suspend the owner, run the command so
+   the **organization** seeding — the half that runs through use cases — is the
+   only work — `showcase organization (created)`, 27 audit events, exit 0.
+
+The note path writes through repositories and the organization path runs its use
+cases as the owner persona; neither refuses a suspended actor here. The finding
+is recorded as **not reproducible** rather than fixed, and the ledger note says
+so, so the next reader does not chase it again. A finding that cannot be
+reproduced is not the same as a finding that is wrong — it may describe a state
+nobody has reproduced — but it cannot justify a code change on its own.
+
+**Gates.** Documentation only; no product paths touched. `ruff format --check`
+421 files, `ruff check` clean, `mypy` clean, `python -m pytest` 2828 passed / 4
+skipped (run on the branch, unchanged from `ai-dev`).
+
+**Next best action.** Issue #62 (Ask Bluestaq) is a large feature that needs
+slicing before it can be implemented; PR #64 is in flight and must not be
+duplicated; #7 is blocked on a vendor contract and #2's remaining console
+candidate (unit/team delete) still needs the owner's product decision about a
+team's members and a unit's children. The next cycle should slice #62 into its
+first dependency-ready vertical slice.
+
+## NEX-143 — The test suite no longer reads the developer's shell (PR #70, `e464348`)
+
+**Cold start.** This run began with no previous conversation history. The baseline was rebuilt from
+Git and GitHub, which are authoritative: local `ai-dev` was five commits behind `origin/ai-dev`
+(`a54faa0` vs `0ea7b55`) and `docs/NEXUS/CHECKPOINT.json` still described `622b0ac`. Resolved live
+state with `git fetch`, `gh pr list --base ai-dev` and `gh issue list`: open PRs #68 (Ask model
+composer), #67 (CAC/PKI), #64 (System One, conflicting), #10 (targets `main`); open issues #69 and
+#62. No PR was reviewed, so `nexus_review check` reported `BLOCKED` for #68 and #67.
+
+**PR #68 (NEX-142, model-backed answer composition) — reviewed and merged.** THEMIS reviewed the
+exact head `96c38d0` in an isolated worktree: full backend gates (`ruff format --check`,
+`ruff check`, `mypy` over 198 files, `pytest` 3049 collected / exit 0) and the frontend (32 files,
+404 tests) all passed. Verdict `APPROVE_WITH_NOTES`, two LOW findings (model prose can assert a
+completion state the derived status does not; `_composer_name` may return a non-string). Recorded
+in the ledger, then merged to `ai-dev` as `0ea7b55`; `nexus_merge` returned `VERIFIED` with `main`
+unchanged at `48ef6fc` and CI green.
+
+**NEX-143 (issue #69) — the test suite read the developer's shell.** Issue #69 reported 52
+failures and 1062 errors from the variables `AGENTS.md` tells a developer to export. The exact
+recipe did **not** reproduce on `ai-dev`: the shared fixtures override those names and #68 had
+already hermeticised the `ASK_COMPOSER*` tests. The class of defect was intact and was reproduced
+with settings the fixtures do not override — `ASK_MAX_SCAN=1` failed
+`test_showcase_question_is_answered_from_authorized_notes`, and `DEFAULT_PAGE_SIZE=3` failed
+`test_identities_endpoint_lists_the_seven_personas`. Same commit, same machine, different shell,
+different result.
+
+**The fix** is structural, not a list of exclusions. `tests/support/settings_isolation.py` derives
+every `Settings` field name from `Settings.model_fields`; an autouse fixture in `tests/conftest.py`
+deletes those variables from the environment and disables `.env` loading
+(`Settings.model_config["env_file"] = None`) for every test. The class-level toggle is deliberate:
+`Settings()` is also constructed inside the CLI, which tests drive in process, so per-call-site
+`_env_file=None` would not cover it. `tests/bootstrap/test_settings_isolation.py` adds six tests,
+including a subprocess run of a real test through the real conftest with `OPS_OPERATOR_USER_IDS`,
+`DEFAULT_PAGE_SIZE`, `ASK_MAX_SCAN`, `ASK_COMPOSER` and `ASK_COMPOSER_ENDPOINT` polluted. A
+mutation check disabled the fixture body and failed three of the six, including the subprocess
+proof.
+
+**Validation at `974d8a3` (the reviewed head).** `ruff format --check`, `ruff check`, `mypy`
+(202 files) clean; `pytest -q` exit 0; `pytest -q` again exit 0 with the polluted shell above;
+CI run `46976783271` green on the same SHA. THEMIS `APPROVE_WITH_NOTES` with one LOW finding (the
+`.env` channel is closed in process but not across a subprocess boundary), 0 remediation cycles.
+Squash-merged to `ai-dev` as `e464348`; `nexus_merge` returned `VERIFIED`, `main` unchanged. Issue
+#69 closed with the evidence and the correction about its recipe.
+
+**Next task.** PR #67 (CAC/PKI authentication) is the next unreviewed in-flight slice; it is
+security-sensitive and large, so it gets a full THEMIS review rather than a fast path. Issue #62
+(Ask Bluestaq) is partially delivered by #66/#68 and should be re-sliced against what landed.
+
+## NEX-144 — CAC/PKI login for existing accounts (PR #67, `c86c48b`)
+
+**What it delivers.** An opt-in CAC login path for accounts that already exist. A TLS ingress
+requests the client certificate, validates it, and forwards it plus a shared secret over the
+internal channel; `CacCertificateValidator` re-validates chain, validity, clientAuth EKU and
+revocation; `CacIdentityProvider` requires the trusted address *and* the secret, derives a
+peppered opaque subject, and resolves it to an existing, active member with tenant access. A valid
+certificate is not an entitlement: nothing is provisioned. `EstablishSessionForPrincipal` mints the
+same session cookie the OIDC callback uses, so expiry, revocation and authorization are shared.
+`GET /auth/methods` is unauthenticated discovery; `GET /auth/cac/login` is the ingress redirect
+target; `POST /organizations/{org}/members/{user}/cac-identity` is the admin association, gated by
+the existing identity-link use case. Any CAC assertion header is authoritative in the routing
+provider, so a forged one fails closed instead of falling through to demo authentication.
+
+**Review and remediation.** THEMIS reviewed `4813131` and found a MEDIUM: revocation was applied by
+serial without checking that the CRL's issuer matched the certificate or that its signature
+verified. With a multi-CA bundle that silently under-checks; a replaced file with the right issuer
+name and the wrong key was trusted as "not revoked". It also found `cac_clock_skew_seconds` was
+unbounded, so a large value would silently extend every certificate's validity. Both were fixed in
+`8f31fdf` (remediation cycle 1): revocation now runs after chain verification, refuses an issuer
+mismatch as unavailable, verifies the signature against the issuing CA, and the skew is bounded to
+0–300. Two new tests fail without the change; the skew bound has its own test. D-107 records the
+decision.
+
+**Evidence.** At `8f31fdf`: ruff format --check (458 files), ruff check and mypy (201 files) clean;
+full pytest suite exit 0 in a worktree pinned to that SHA; CI green on runs `46980274788` (push)
+and `46980284667` (pull_request), backend and frontend. THEMIS `APPROVE_WITH_NOTES` with two LOW
+findings (duplicate assertion headers collapse to the last value; anonymous rate limiting keys on
+the ingress address so all CAC logins share one bucket), 1 remediation cycle. Squash-merged to
+`ai-dev` as `c86c48b`; `nexus_merge` `VERIFIED`, `main` unchanged at `48ef6fc`.
+
+**Next.** PR #64 (System One) conflicts with `ai-dev` and needs a rebase before review; issue #62
+(Ask Bluestaq) should be re-sliced against what #66/#68 delivered.

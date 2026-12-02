@@ -83,7 +83,7 @@ class OidcUseCase:
         *,
         uow_factory: UnitOfWorkFactory,
         clock: Clock,
-        relying_party: OidcRelyingParty,
+        relying_party: OidcRelyingParty | None = None,
         session_idle_ttl: timedelta = DEFAULT_SESSION_IDLE_TTL,
         session_absolute_ttl: timedelta = DEFAULT_SESSION_ABSOLUTE_TTL,
     ) -> None:
@@ -92,6 +92,12 @@ class OidcUseCase:
         self._relying_party = relying_party
         self._session_idle_ttl = session_idle_ttl
         self._session_absolute_ttl = session_absolute_ttl
+
+    def _party(self) -> OidcRelyingParty:
+        """Return the relying party, refusing a use case that needs one without it."""
+        if self._relying_party is None:
+            raise AuthenticationError("OIDC relying party is not configured")
+        return self._relying_party
 
     def _principal_for(
         self,
@@ -117,14 +123,15 @@ class BeginLogin(OidcUseCase):
 
     def run(self, *, login_hint: str | None = None) -> AuthorizationRequest:
         now = self._clock.now()
-        transaction = LoginTransaction.begin(redirect_uri=self._relying_party.redirect_uri, now=now)
+        party = self._party()
+        transaction = LoginTransaction.begin(redirect_uri=party.redirect_uri, now=now)
         with self._uow_factory() as uow:
             # Opportunistic cleanup keeps the table bounded without a cron job.
             uow.login_transactions.purge_expired(before=now)
             uow.login_transactions.add(transaction)
             uow.commit()
 
-        url = self._relying_party.authorization_url(
+        url = party.authorization_url(
             state=transaction.state,
             nonce=transaction.nonce,
             code_challenge=transaction.code_challenge,
@@ -158,7 +165,7 @@ class CompleteLogin(OidcUseCase):
             uow.login_transactions.save(transaction)
             uow.commit()
 
-        id_token = self._relying_party.exchange_code(
+        id_token = self._party().exchange_code(
             code=code,
             code_verifier=transaction.code_verifier,
             expected_nonce=transaction.nonce,
@@ -169,7 +176,7 @@ class CompleteLogin(OidcUseCase):
         token = generate_session_token()
         session = UserSession.establish(
             user_id=user.id,
-            provider=self._relying_party.provider_name,
+            provider=self._party().provider_name,
             subject=id_token.subject,
             token=token,
             idle_ttl=self._session_idle_ttl,
@@ -183,7 +190,7 @@ class CompleteLogin(OidcUseCase):
 
         principal = self._principal_for(
             user,
-            provider=self._relying_party.provider_name,
+            provider=self._party().provider_name,
             subject=id_token.subject,
             assurance=session.assurance,
         )
@@ -197,7 +204,7 @@ class CompleteLogin(OidcUseCase):
         """
         if not subject:
             raise AuthenticationError("identity token has no subject")
-        provider = self._relying_party.provider_name
+        provider = self._party().provider_name
         with self._uow_factory() as uow:
             identity = uow.external_identities.find_by_provider_subject(
                 ProviderSubject(provider=provider, subject=subject)
@@ -212,6 +219,57 @@ class CompleteLogin(OidcUseCase):
             # or deprovisioned membership must not be able to start a session.
             ensure_tenant_access(uow, user_id=str(user.id))
             return user
+
+
+class EstablishSessionForPrincipal:
+    """Establish a browser session for a principal authenticated elsewhere.
+
+    Some transports authenticate before the session exists: an mTLS ingress has
+    already verified a CAC and the identity adapter has resolved it to a local
+    principal. This use case is the one place that turns such a principal into
+    the *same* kind of session the OIDC callback creates, so CAC logins reuse
+    the cookie, expiry, revocation and tenant-access machinery rather than
+    growing a parallel one.
+
+    It re-checks that the account is active and still holds tenant access inside
+    the same transaction that stores the session. That makes the check true for
+    every caller, even one that authenticated a moment earlier.
+    """
+
+    def __init__(
+        self,
+        *,
+        uow_factory: UnitOfWorkFactory,
+        clock: Clock,
+        session_idle_ttl: timedelta = DEFAULT_SESSION_IDLE_TTL,
+        session_absolute_ttl: timedelta = DEFAULT_SESSION_ABSOLUTE_TTL,
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._clock = clock
+        self._session_idle_ttl = session_idle_ttl
+        self._session_absolute_ttl = session_absolute_ttl
+
+    def run(self, principal: Principal) -> EstablishedSession:
+        now = self._clock.now()
+        token = generate_session_token()
+        session = UserSession.establish(
+            user_id=principal.user_id,
+            provider=principal.provider,
+            subject=principal.subject,
+            token=token,
+            idle_ttl=self._session_idle_ttl,
+            absolute_ttl=self._session_absolute_ttl,
+            now=now,
+            assurance=principal.assurance,
+        )
+        with self._uow_factory() as uow:
+            user = uow.users.get(principal.user_id)
+            if user is None or not user.is_active:
+                raise AuthenticationError("account is missing or inactive")
+            ensure_tenant_access(uow, user_id=str(user.id))
+            uow.sessions.add(session)
+            uow.commit()
+        return EstablishedSession(session_token=token, session=session, principal=principal)
 
 
 class ResolveSession(OidcUseCase):
@@ -267,6 +325,7 @@ __all__ = [
     "BeginLogin",
     "CompleteLogin",
     "EndSession",
+    "EstablishSessionForPrincipal",
     "EstablishedSession",
     "OidcUseCase",
     "ResolveSession",

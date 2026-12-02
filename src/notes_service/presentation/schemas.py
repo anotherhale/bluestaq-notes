@@ -50,6 +50,8 @@ from notes_service.domain.agent.value_objects import (
     DelegationStatus,
     TokenAudience,
 )
+from notes_service.domain.ask.answer import AskAnswer
+from notes_service.domain.ask.question import MAX_HISTORY_TURNS, MAX_QUESTION_LENGTH
 from notes_service.domain.governance.policy import PolicyVersion
 from notes_service.domain.identity.entities import ExternalIdentity, User
 from notes_service.domain.identity.operator_grant import MAX_RATIONALE_LENGTH, OperatorGrant
@@ -575,6 +577,16 @@ class ExternalIdentityLinkRequest(StrictModel):
 
     provider: str = Field(min_length=1, max_length=64)
     subject: str = Field(min_length=1, max_length=512)
+
+
+class CacIdentityLinkRequest(StrictModel):
+    """Associate a CAC with a tenant member by its stable person identifier.
+
+    The EDIPI is accepted only at this boundary and immediately hashed; it is
+    never echoed in the response, stored in the clear, or written to a log.
+    """
+
+    edipi: str = Field(min_length=1, max_length=64)
 
 
 class ExternalIdentityResponse(ResponseModel):
@@ -2049,3 +2061,219 @@ class ErrorResponse(BaseModel):
 
     error: ErrorBody
     request_id: str | None = None
+
+
+# -- ask -------------------------------------------------------------------
+
+
+class AskRequest(BaseModel):
+    """One turn of an Ask Bluestaq conversation.
+
+    ``extra="forbid"`` like every other request body. There is deliberately no
+    ``user_id``, ``owner_id``, or ``permission`` field: the caller is whoever the
+    request authenticated as, and a client cannot influence which notes are
+    eligible by anything it puts in the body.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
+    #: Echoed from a previous answer to keep a conversation together. It is a
+    #: correlation label, not a credential: it authorizes nothing and a client that
+    #: invents one only changes the label on its own turns.
+    conversation_id: str | None = None
+    #: Prior questions in the conversation, oldest first. Only their *wording* is
+    #: used, to widen retrieval for a short follow-up. They are not evidence and are
+    #: never treated as authorization.
+    history: list[str] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
+
+
+class AskCitationResponse(ResponseModel):
+    """A link from a claim to the source passage that supports it."""
+
+    source_id: str
+    quote: str
+
+
+class AskFindingResponse(ResponseModel):
+    """One prioritised item with its evidence and its uncertainty."""
+
+    priority: int
+    topic: str
+    title: str
+    summary: str
+    status: str
+    confidence: float
+    rationale: str
+    citations: list[AskCitationResponse]
+    caveats: list[str]
+
+
+class AskSourceResponse(ResponseModel):
+    """A note passage the answer used, with the provenance to check it.
+
+    ``note_id`` is the identifier ``GET /notes/{id}`` accepts, which is what makes
+    a citation navigable through the application's own authorization rather than
+    through a privileged read path.
+    """
+
+    id: str
+    note_id: uuid.UUID
+    title: str
+    owner_display_name: str
+    updated_at: datetime
+    section: str | None
+    excerpt: str
+    topic: str
+
+
+class AskProviderResponse(ResponseModel):
+    """Which judgment service was asked, and what it actually contributed."""
+
+    name: str
+    mode: str
+    model: str | None
+    enabled: bool
+    advisory: str
+    scope: str
+    decided_count: int
+    abstained_count: int
+    abstention_reasons: list[str]
+    is_live: bool
+
+
+class AskDiagnosticsResponse(ResponseModel):
+    """Operational facts about one turn. No note content appears in any field."""
+
+    correlation_id: str
+    turn: int
+    history_turns: int
+    candidate_count: int
+    authorized_count: int
+    evidence_count: int
+    citation_count: int
+    retrieval_ms: float
+    advisory_ms: float
+    composition_ms: float
+    total_ms: float
+    scan_truncated: bool
+    composition_fallback: bool
+    #: Which composer wrote the prose (deterministic or a wired adapter).
+    composer: str
+
+
+class AskAnswerResponse(ResponseModel):
+    """A complete turn: headline, findings, sources, caveats, and disclosure."""
+
+    conversation_id: str
+    turn: int
+    question: str
+    mode: str
+    headline: str
+    findings: list[AskFindingResponse]
+    sources: list[AskSourceResponse]
+    caveats: list[str]
+    provider: AskProviderResponse
+    diagnostics: AskDiagnosticsResponse
+
+    @classmethod
+    def from_domain(cls, answer: AskAnswer) -> AskAnswerResponse:
+        provider = answer.provider
+        diagnostics = answer.diagnostics
+        return cls(
+            conversation_id=answer.conversation_id,
+            turn=answer.turn,
+            question=answer.question,
+            mode=answer.mode.value,
+            headline=answer.headline,
+            findings=[
+                AskFindingResponse(
+                    priority=finding.priority,
+                    topic=finding.topic.value,
+                    title=finding.title,
+                    summary=finding.summary,
+                    status=finding.status.value,
+                    confidence=finding.confidence,
+                    rationale=finding.rationale,
+                    citations=[
+                        AskCitationResponse(source_id=citation.source_id, quote=citation.quote)
+                        for citation in finding.citations
+                    ],
+                    caveats=list(finding.caveats),
+                )
+                for finding in answer.findings
+            ],
+            sources=[
+                AskSourceResponse(
+                    id=source.id,
+                    note_id=uuid.UUID(source.note_id),
+                    title=source.title,
+                    owner_display_name=source.owner_display_name,
+                    updated_at=source.updated_at,
+                    section=source.section,
+                    excerpt=source.excerpt,
+                    topic=source.topic.value,
+                )
+                for source in answer.sources
+            ],
+            caveats=list(answer.caveats),
+            provider=AskProviderResponse(
+                name=provider.name,
+                mode=provider.mode,
+                model=provider.model,
+                enabled=provider.enabled,
+                advisory=provider.advisory.value,
+                scope=provider.scope,
+                decided_count=provider.decided_count,
+                abstained_count=provider.abstained_count,
+                abstention_reasons=list(provider.abstention_reasons),
+                is_live=provider.is_live,
+            ),
+            diagnostics=AskDiagnosticsResponse(
+                correlation_id=diagnostics.correlation_id,
+                turn=diagnostics.turn,
+                history_turns=diagnostics.history_turns,
+                candidate_count=diagnostics.candidate_count,
+                authorized_count=diagnostics.authorized_count,
+                evidence_count=diagnostics.evidence_count,
+                citation_count=diagnostics.citation_count,
+                retrieval_ms=diagnostics.retrieval_ms,
+                advisory_ms=diagnostics.advisory_ms,
+                composition_ms=diagnostics.composition_ms,
+                total_ms=diagnostics.total_ms,
+                scan_truncated=diagnostics.scan_truncated,
+                composition_fallback=diagnostics.composition_fallback,
+                composer=diagnostics.composer,
+            ),
+        )
+
+
+class AskProviderStatusResponse(ResponseModel):
+    """How this process is configured to judge — before any question is asked.
+
+    Separate from :class:`AskProviderResponse`, which reports what a provider
+    *actually did* for one answer. Mixing the two would let a status page imply a
+    judgment had been applied when none had been requested.
+    """
+
+    name: str
+    mode: str
+    model: str | None
+    judgment_enabled: bool
+    scope: str
+    is_live: bool
+
+
+class AskStatusResponse(ResponseModel):
+    """Whether Ask is available, what it would ask, and how to use it.
+
+    Returned by ``GET /ask/status`` so the UI can decide whether to show the entry
+    point, which provider to disclose, and which opening question to suggest —
+    without hardcoding any of it in the client.
+    """
+
+    enabled: bool
+    provider: AskProviderStatusResponse
+    suggested_questions: list[str]
+    max_question_length: int
+    max_history_turns: int

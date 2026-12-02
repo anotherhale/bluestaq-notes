@@ -21,6 +21,8 @@ from typing import TypeVar
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from notes_service.application.composition.deterministic import DeterministicAnswerComposer
+from notes_service.application.ports.answer_composition import AnswerComposer
 from notes_service.application.ports.authorization import AuthorizationProvider
 from notes_service.application.ports.decisioning import DecisionProvider
 from notes_service.application.ports.identity import IdentityProvider
@@ -61,11 +63,14 @@ from notes_service.application.use_cases.agents import (
     VerifyToolInvocationChain,
 )
 from notes_service.application.use_cases.approval_advisory import RecommendApprovalDecision
+from notes_service.application.use_cases.ask import AskBluestaq, GetAskStatus
+from notes_service.application.use_cases.ask_evidence import EvidenceDiscovery
 from notes_service.application.use_cases.audit_sweep import SweepAuditIntegrity
 from notes_service.application.use_cases.authentication import (
     BeginLogin,
     CompleteLogin,
     EndSession,
+    EstablishSessionForPrincipal,
     OidcUseCase,
     ResolveSession,
 )
@@ -158,6 +163,7 @@ from notes_service.bootstrap.config import Settings
 from notes_service.domain.governance.retention import OperatorAccessRetentionPolicy
 from notes_service.domain.identity.operator_grant import OperatorGrant
 from notes_service.domain.identity.value_objects import UserId
+from notes_service.infrastructure.composition.http_composer import HttpAnswerComposer
 from notes_service.infrastructure.db.engine import create_db_engine, create_session_factory
 from notes_service.infrastructure.db.operator_access_log import (
     SqlAlchemyOperatorAccessLog,
@@ -175,6 +181,11 @@ from notes_service.infrastructure.decisioning.stateful_factory import (
 from notes_service.infrastructure.decisioning.stub import StubDecisionProvider
 from notes_service.infrastructure.governance.policy_versions_db import (
     SqlAlchemyPolicyVersionRepository,
+)
+from notes_service.infrastructure.identity.cac import (
+    CacCertificateValidator,
+    CacIdentityHasher,
+    CacIdentityProvider,
 )
 from notes_service.infrastructure.identity.demo_provider import DemoIdentityProvider
 from notes_service.infrastructure.identity.oidc_provider import OidcIdentityProvider
@@ -224,6 +235,16 @@ class Container:
     begin_login: Callable[[], BeginLogin] | None
     complete_login: Callable[[], CompleteLogin] | None
     end_session: Callable[[], EndSession] | None
+    #: Turns an already-authenticated principal into a browser session. Used by
+    #: transports that authenticate out-of-band (CAC via the trusted ingress),
+    #: so they reuse the same session machinery as the OIDC callback.
+    establish_session: Callable[[], EstablishSessionForPrincipal] | None
+
+    # CAC/PKI authentication. ``None`` unless ``auth_cac_enabled`` is set. The
+    # hasher is exposed so the admin association endpoint can derive the same
+    # opaque subject the login path will look up; it never exposes the raw EDIPI.
+    cac_provider: CacIdentityProvider | None
+    cac_identity_hasher: CacIdentityHasher | None
 
     # Use-case factories: call with no arguments to obtain a fresh use case,
     # each backed by its own Unit of Work. Typed so callers get the concrete
@@ -336,6 +357,12 @@ class Container:
     # The demonstration surface: synthetic, approved state through the same
     # EvaluateDecision path every real advisory uses. It reads no records.
     run_decisioning_scenario: Callable[[], RunDecisioningScenario]
+    # Ask Bluestaq: evidence-backed answers over the caller's authorized notes.
+    # Every candidate goes through the same authorization provider as the note
+    # routes, and the composer only ever quotes what survived it.
+    ask_bluestaq: Callable[[], AskBluestaq]
+    # What Ask would do, without reading a note or asking a provider.
+    get_ask_status: Callable[[], GetAskStatus]
     # The vendor model id this process asks for, when it names one. Public
     # configuration, shown beside an advisory; never a secret.
     decision_model: str | None
@@ -408,6 +435,39 @@ def _seed_operator_grants(
     )
 
 
+def _build_answer_composers(settings: Settings) -> tuple[AnswerComposer, AnswerComposer]:
+    """The composer used for answers, and the one used when it fails.
+
+    Named rather than inlined so a deployment — or a test — can substitute a
+    composer without also replacing the fallback. Wiring one object to both roles
+    would make a failing composer fail twice, turning the documented degradation
+    into a 500.
+
+    ``deterministic`` (the default) returns the same object twice, so the chain in
+    :meth:`AskBluestaq._compose` collapses to a single attempt and no fallback is
+    reported. ``model`` puts the model-backed composer first and keeps the
+    deterministic one behind it, which is the only arrangement in which "the model
+    was wrong" degrades into "the deterministic answer" instead of an error.
+    """
+    deterministic = DeterministicAnswerComposer()
+    if settings.ask_composer != "model":
+        return deterministic, deterministic
+
+    # Settings has already refused ``model`` without an endpoint, so the endpoint
+    # is present; the assertion is a narrowing for the type checker.
+    assert settings.ask_composer_endpoint is not None
+    return (
+        HttpAnswerComposer(
+            name=settings.ask_composer_provider_name,
+            endpoint=settings.ask_composer_endpoint,
+            api_key=settings.ask_composer_api_key,
+            model=settings.ask_composer_model,
+            timeout_seconds=settings.ask_composer_timeout_seconds,
+        ),
+        deterministic,
+    )
+
+
 def build_container(settings: Settings, engine: Engine | None = None) -> Container:
     """Construct the full dependency graph from validated settings.
 
@@ -441,14 +501,48 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         )
 
     clock = SystemClock()
+    idle_ttl = timedelta(seconds=settings.session_idle_ttl_seconds)
+    absolute_ttl = timedelta(seconds=settings.session_absolute_ttl_seconds)
 
-    # Browser login wiring. The relying party and the login use cases exist only
-    # when explicitly enabled; otherwise the router 404s, so a deployment that
-    # never configured an IdP cannot accidentally expose a login endpoint.
+    # CAC/PKI authentication. Constructed before routing so a CAC assertion is
+    # always handled by the CAC provider: a forged header must fail closed, never
+    # fall through to the demo mechanism.
+    cac_provider: CacIdentityProvider | None = None
+    cac_identity_hasher: CacIdentityHasher | None = None
+    if settings.auth_cac_enabled:
+        cac_identity_hasher = CacIdentityHasher(pepper=settings.cac_identity_pepper or "")
+        cac_validator = CacCertificateValidator(
+            trusted_ca_bundle_path=settings.cac_trusted_ca_bundle_path,
+            identity_source=settings.cac_identity_source,
+            edipi_pattern=settings.cac_edipi_pattern,
+            clock_skew_seconds=settings.cac_clock_skew_seconds,
+            require_client_auth_eku=settings.cac_require_client_auth_eku,
+            revocation_mode=settings.cac_revocation_mode,
+            revocation_failure_mode=settings.cac_revocation_failure_mode,
+            crl_path=settings.cac_crl_path,
+            revoked_serials=list(settings.cac_revoked_serials),
+            allow_development_certificate=settings.cac_allow_development_certificate,
+        )
+        cac_provider = CacIdentityProvider(
+            uow_factory=uow_factory,
+            validator=cac_validator,
+            hasher=cac_identity_hasher,
+            provider_name=settings.cac_provider_name,
+            trusted_ingress_addresses=list(settings.cac_trusted_ingress_addresses),
+            ingress_shared_secret=settings.cac_ingress_shared_secret or "",
+            ingress_secret_header=settings.cac_ingress_secret_header,
+            certificate_header=settings.cac_certificate_header,
+            certificate_verified_header=settings.cac_certificate_verified_header,
+        )
+
+    # Browser login wiring. The relying party and the OIDC login use cases exist
+    # only when explicitly enabled; otherwise the router 404s, so a deployment
+    # that never configured an IdP cannot accidentally expose a login endpoint.
     relying_party: HttpOidcRelyingParty | None = None
     begin_login: Callable[[], BeginLogin] | None = None
     complete_login: Callable[[], CompleteLogin] | None = None
     end_session: Callable[[], EndSession] | None = None
+    establish_session: Callable[[], EstablishSessionForPrincipal] | None = None
     session_provider: IdentityProvider | None = None
 
     if settings.auth_oidc_login_enabled:
@@ -465,8 +559,11 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
             algorithms=tuple(settings.oidc_algorithms),
             leeway_seconds=settings.oidc_leeway_seconds,
         )
-        idle_ttl = timedelta(seconds=settings.session_idle_ttl_seconds)
-        absolute_ttl = timedelta(seconds=settings.session_absolute_ttl_seconds)
+
+    # A browser session can be established by OIDC or by CAC. Session resolution
+    # and logout are needed by both; the OIDC-only use cases stay ``None`` when
+    # OIDC login is not configured.
+    if settings.auth_oidc_login_enabled or settings.auth_cac_enabled:
 
         def _login_use_case(use_case_type: type[LoginUseCaseT]) -> Callable[[], LoginUseCaseT]:
             def factory() -> LoginUseCaseT:
@@ -480,10 +577,21 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
 
             return factory
 
-        begin_login = _login_use_case(BeginLogin)
-        complete_login = _login_use_case(CompleteLogin)
+        if settings.auth_oidc_login_enabled:
+            begin_login = _login_use_case(BeginLogin)
+            complete_login = _login_use_case(CompleteLogin)
         end_session = _login_use_case(EndSession)
         resolve_session = _login_use_case(ResolveSession)
+
+        def _establish_session() -> EstablishSessionForPrincipal:
+            return EstablishSessionForPrincipal(
+                uow_factory=uow_factory,
+                clock=clock,
+                session_idle_ttl=idle_ttl,
+                session_absolute_ttl=absolute_ttl,
+            )
+
+        establish_session = _establish_session
 
         session_provider = SessionIdentityProvider(
             cookie_name=settings.session_cookie_name,
@@ -495,6 +603,12 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         oidc_provider=oidc_provider,
         demo_provider=demo_provider,
         session_provider=session_provider,
+        cac_provider=cac_provider,
+        cac_header_names=(
+            settings.cac_ingress_secret_header,
+            settings.cac_certificate_header,
+            settings.cac_certificate_verified_header,
+        ),
     )
     authorization_provider = DefaultAuthorizationProvider()
     # Administration authority is a separate policy from content access: an org
@@ -605,6 +719,22 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
 
     decision_provider: DecisionProvider = _build_decision_provider()
 
+    #: The *kind* of adapter selected, as a stable identifier. Derived from the
+    #: same precedence as the provider itself so the two cannot disagree, and used
+    #: only for disclosure: an answer says ``stub`` when the offline adapter
+    #: answered, because "a provider is configured" and "a vendor answered" are
+    #: different claims and only the second one earns the word live.
+    def _decision_provider_mode() -> str:
+        if settings.decisioning_provider is not None:
+            return settings.decisioning_provider
+        if settings.decisioning_mcp_endpoint is not None:
+            return "mcp"
+        if settings.decisioning_http_endpoint is not None:
+            return "http"
+        return "stub"
+
+    decision_provider_mode: str = _decision_provider_mode()
+
     #: The vendor model the process asks for, when it names one. Public
     #: configuration (never a secret), displayed beside an advisory so a reviewer
     #: knows which model produced the number.
@@ -634,6 +764,45 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
             clock=clock,
             evaluate_decision=make_decision_evaluator(),
             withholding_recorder=withholding_recorder,
+        )
+
+    # Ask Bluestaq. The deterministic composer is both the shipped default and the
+    # fallback: a deployment that wires a model-backed composer keeps this one as
+    # the fallback, so a malformed or timed-out composition degrades to a quoted,
+    # checkable answer rather than a failed request.
+    answer_composer, fallback_composer = _build_answer_composers(settings)
+
+    def make_ask_bluestaq() -> AskBluestaq:
+        return AskBluestaq(
+            uow_factory=uow_factory,
+            authorization=authorization_provider,
+            clock=clock,
+            discovery=EvidenceDiscovery(
+                uow_factory=uow_factory,
+                authorization=authorization_provider,
+                clock=clock,
+                max_scan=settings.ask_max_scan,
+                evidence_limit=settings.ask_evidence_limit,
+            ),
+            evaluate_decision=make_decision_evaluator(),
+            composer=answer_composer,
+            fallback_composer=fallback_composer,
+            judgment_scope=settings.ask_judgment_scope,
+            provider_mode=decision_provider_mode,
+            provider_model=decision_model,
+        )
+
+    def make_get_ask_status() -> GetAskStatus:
+        return GetAskStatus(
+            uow_factory=uow_factory,
+            authorization=authorization_provider,
+            clock=clock,
+            enabled=settings.ask_enabled,
+            judgment_enabled=settings.decisioning_enabled,
+            provider_name=decision_provider.name,
+            provider_mode=decision_provider_mode,
+            provider_model=decision_model,
+            judgment_scope=settings.ask_judgment_scope,
         )
 
     # One gate for every platform-wide operational view. Parsed here, inside
@@ -878,6 +1047,9 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         begin_login=begin_login,
         complete_login=complete_login,
         end_session=end_session,
+        establish_session=establish_session,
+        cac_provider=cac_provider,
+        cac_identity_hasher=cac_identity_hasher,
         get_current_user=make(GetCurrentUser),
         list_users=make(ListUsers),
         list_demo_identities=make(ListDemoIdentities),
@@ -949,6 +1121,8 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         evaluate_decision=make_decision_evaluator,
         recommend_approval_decision=make_recommend_approval_decision,
         run_decisioning_scenario=make_run_decisioning_scenario,
+        ask_bluestaq=make_ask_bluestaq,
+        get_ask_status=make_get_ask_status,
         decision_model=decision_model,
         decision_provider=decision_provider,
         get_withholding_report=make_get_withholding_report,

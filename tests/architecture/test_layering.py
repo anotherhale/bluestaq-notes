@@ -20,6 +20,7 @@ FRAMEWORK_MODULES = {
     "sqlalchemy",
     "alembic",
     "jwt",
+    "cryptography",
     "uvicorn",
     "pydantic_settings",
 }
