@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { HttpNotesApi, type NotesApi } from "./api/client";
 import { AppHeader } from "./components/AppHeader";
@@ -31,8 +31,18 @@ export function App({ api }: AppProps) {
 
   const boards = useBoards({
     userKey: workspace.currentUser?.id ?? null,
-    notes: workspace.notes,
+    notes: workspace.boardNotes,
   });
+
+  // The board's tray needs every note the user can read, which the paged list
+  // deliberately does not hold. Read it when the board is opened (and re-read on
+  // a later open, so a note created in the list appears in the tray).
+  const loadBoardNotes = workspace.loadBoardNotes;
+  const currentUserId = workspace.currentUser?.id ?? null;
+  useEffect(() => {
+    if (view !== "board") return;
+    void loadBoardNotes();
+  }, [view, loadBoardNotes, currentUserId]);
 
   const switchingDisabled =
     workspace.loadingIdentities || workspace.loadingNote || workspace.saving;
@@ -89,7 +99,13 @@ export function App({ api }: AppProps) {
         ) : view === "board" ? (
           <BoardView
             boards={boards}
-            notes={workspace.notes}
+            notes={workspace.boardNotes}
+            notesTotal={workspace.boardNotesTotal}
+            notesLoading={workspace.boardNotesLoading}
+            notesComplete={workspace.boardNotesComplete}
+            notesLoaded={workspace.boardNotesLoaded}
+            notesError={workspace.boardNotesError?.message ?? null}
+            onRetryNotes={() => void workspace.loadBoardNotes()}
             noteDetail={workspace.noteDetail}
             requestNoteDetail={workspace.requestNoteDetail}
             folders={workspace.folders}

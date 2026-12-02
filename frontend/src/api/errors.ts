@@ -78,3 +78,17 @@ export class ApiError extends Error {
 export function isApiError(value: unknown): value is ApiError {
   return value instanceof ApiError;
 }
+
+/**
+ * Convert any thrown value into an {@link ApiError}.
+ *
+ * Non-API failures (a transport error, a bad payload) become `status: 0` so a
+ * caller can render one shape of message for every failure.
+ */
+export function toApiError(error: unknown): ApiError {
+  if (isApiError(error)) return error;
+  return new ApiError({
+    message: error instanceof Error ? error.message : "Unexpected error",
+    status: 0,
+  });
+}
