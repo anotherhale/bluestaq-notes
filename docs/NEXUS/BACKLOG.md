@@ -5166,7 +5166,7 @@ admin caller.
 
 ## NEX-141 — The seed reports what it wrote, not what it would have written
 
-**Status:** in progress (PR #62).
+**Status:** in progress (PR #63).
 
 **Found by** the NEX-139 review: `notes-service showcase` printed
 `len(dataset.users)` and friends under the heading *"seeded showcase dataset"*.

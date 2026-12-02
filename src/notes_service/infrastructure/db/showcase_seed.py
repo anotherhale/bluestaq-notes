@@ -127,6 +127,10 @@ def count_rows(session: Session) -> dict[str, int]:
     :func:`row_delta` reports what a seed *wrote*, rather than what its dataset
     says it would write: seeding is idempotent, so a second run inserts nothing
     while the authored dataset still describes a full one.
+
+    The delta is only meaningful while nothing else writes: this is a
+    development-only command, and a concurrent writer would land in the
+    difference.
     """
     return {
         table.name: int(session.execute(select(func.count()).select_from(table)).scalar_one())
