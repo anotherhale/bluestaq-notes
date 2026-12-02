@@ -33,8 +33,10 @@ from datetime import datetime
 from functools import partial
 
 from notes_service.application.ports.answer_composition import TopicConflict
-from notes_service.application.ports.authorization import Action, AuthorizationProvider
+from notes_service.application.ports.authorization import AuthorizationProvider
+from notes_service.application.ports.clock import Clock
 from notes_service.application.ports.repositories import UnitOfWork
+from notes_service.application.use_cases.base import UnitOfWorkFactory, UseCase
 from notes_service.domain.ask.evidence import MAX_EVIDENCE_ITEMS, EvidenceItem
 from notes_service.domain.ask.excerpt import select_excerpt, terms_for_note
 from notes_service.domain.ask.intent import is_survey
@@ -95,21 +97,29 @@ class DiscoveryResult:
     scan_truncated: bool
 
 
-class EvidenceDiscovery:
-    """Turns a question into a bounded set of authorized, quoted evidence."""
+class EvidenceDiscovery(UseCase):
+    """Turns a question into a bounded set of authorized, quoted evidence.
+
+    A ``UseCase`` rather than a free function so that the readability question is
+    answered by the shared helper, not by a second copy of the policy call. It
+    takes a ``uow`` per call instead of opening one: the caller owns the
+    transaction, and discovery must finish before any provider is asked.
+    """
 
     def __init__(
         self,
         *,
+        uow_factory: UnitOfWorkFactory,
         authorization: AuthorizationProvider,
+        clock: Clock,
         max_scan: int = MAX_SCAN_LIMIT,
         evidence_limit: int = MAX_EVIDENCE_ITEMS,
     ) -> None:
+        super().__init__(uow_factory=uow_factory, authorization=authorization, clock=clock)
         if max_scan < 1:
             raise ValueError("max_scan must be positive")
         if not 1 <= evidence_limit <= MAX_EVIDENCE_ITEMS:
             raise ValueError(f"evidence_limit must be between 1 and {MAX_EVIDENCE_ITEMS}")
-        self._authorization = authorization
         self._max_scan = max_scan
         self._evidence_limit = evidence_limit
 
@@ -136,10 +146,7 @@ class EvidenceDiscovery:
 
         authorized: list[Note] = []
         for note in candidates:
-            decision = self._authorization.decide(
-                principal=principal, action=Action.READ, note=note
-            )
-            if decision.allowed:
+            if self._can_read_note(principal=principal, note=note):
                 authorized.append(note)
 
         owners: dict[UserId, str] = {}

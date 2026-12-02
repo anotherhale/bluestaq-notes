@@ -675,7 +675,9 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
             authorization=authorization_provider,
             clock=clock,
             discovery=EvidenceDiscovery(
+                uow_factory=uow_factory,
                 authorization=authorization_provider,
+                clock=clock,
                 max_scan=settings.ask_max_scan,
                 evidence_limit=settings.ask_evidence_limit,
             ),
