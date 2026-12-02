@@ -15115,3 +15115,52 @@ restoring the old report fails both command tests.
 **Next best action.** Survey again: Issue #7 and PR #10 are owner decisions,
 Issue #18 is tracked but not a prerequisite, and the unit/team delete candidate
 still needs the product decision about a team's members and a unit's children.
+
+## NEX-142 — Reconcile: #59 was already delivered, and one review finding was wrong
+
+**Selected because** the survey, not the backlog order, decided it. Three things
+were true at once on `ai-dev` and only a reconciliation could tell them apart:
+Issue #59 was open and looked actionable, PR #64 (NEX-140) was open and already
+being worked on, and the PR #61 ledger carried a LOW finding that had never been
+checked.
+
+**Issue #59 — the board's tray cannot reach notes past the loaded page — was
+already fixed.** NEX-138 (PR #60, `86eb5ec`) landed `collectBoardNotes` and
+`useWorkspace.loadBoardNotes` before the issue was read; `App.tsx` loads that
+dataset on entering the board and passes `notes`, `notesTotal`, `notesLoading`,
+`notesComplete`, `notesLoaded`, `notesError` and a retry to `BoardView`. Verified
+rather than assumed: `npx vitest run src/board/boardNotes.test.ts
+src/hooks/useWorkspace.boardNotes.test.tsx src/board/BoardView.test.tsx` → 27
+passed, and clamping the walk to a single page fails **9** of them. Closed with
+that evidence. Re-implementing it would have been a duplicate PR against working
+code, which is the failure mode the survey step exists to prevent.
+
+**The PR #61 LOW finding "a reseed after an operator suspends the owner persona
+raises `AccessDenied` from the CLI" does not reproduce.** Three attempts, each a
+real database driven through the real command:
+
+1. Seed, suspend the owner persona, reseed — reports `added nothing`, exit 0. No
+   use case runs, because every row is already present.
+2. Seed, suspend the owner, delete one of that owner's notes (so the reseed has
+   work to do), reseed — the note is recreated, exit 0.
+3. Seed the notes only (no organization), suspend the owner, run the command so
+   the **organization** seeding — the half that runs through use cases — is the
+   only work — `showcase organization (created)`, 27 audit events, exit 0.
+
+The note path writes through repositories and the organization path runs its use
+cases as the owner persona; neither refuses a suspended actor here. The finding
+is recorded as **not reproducible** rather than fixed, and the ledger note says
+so, so the next reader does not chase it again. A finding that cannot be
+reproduced is not the same as a finding that is wrong — it may describe a state
+nobody has reproduced — but it cannot justify a code change on its own.
+
+**Gates.** Documentation only; no product paths touched. `ruff format --check`
+421 files, `ruff check` clean, `mypy` clean, `python -m pytest` 2828 passed / 4
+skipped (run on the branch, unchanged from `ai-dev`).
+
+**Next best action.** Issue #62 (Ask Bluestaq) is a large feature that needs
+slicing before it can be implemented; PR #64 is in flight and must not be
+duplicated; #7 is blocked on a vendor contract and #2's remaining console
+candidate (unit/team delete) still needs the owner's product decision about a
+team's members and a unit's children. The next cycle should slice #62 into its
+first dependency-ready vertical slice.
