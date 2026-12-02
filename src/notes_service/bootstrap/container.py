@@ -21,6 +21,8 @@ from typing import TypeVar
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from notes_service.application.composition.deterministic import DeterministicAnswerComposer
+from notes_service.application.ports.answer_composition import AnswerComposer
 from notes_service.application.ports.authorization import AuthorizationProvider
 from notes_service.application.ports.decisioning import DecisionProvider
 from notes_service.application.ports.identity import IdentityProvider
@@ -61,6 +63,8 @@ from notes_service.application.use_cases.agents import (
     VerifyToolInvocationChain,
 )
 from notes_service.application.use_cases.approval_advisory import RecommendApprovalDecision
+from notes_service.application.use_cases.ask import AskBluestaq, GetAskStatus
+from notes_service.application.use_cases.ask_evidence import EvidenceDiscovery
 from notes_service.application.use_cases.audit_sweep import SweepAuditIntegrity
 from notes_service.application.use_cases.authentication import (
     BeginLogin,
@@ -336,6 +340,12 @@ class Container:
     # The demonstration surface: synthetic, approved state through the same
     # EvaluateDecision path every real advisory uses. It reads no records.
     run_decisioning_scenario: Callable[[], RunDecisioningScenario]
+    # Ask Bluestaq: evidence-backed answers over the caller's authorized notes.
+    # Every candidate goes through the same authorization provider as the note
+    # routes, and the composer only ever quotes what survived it.
+    ask_bluestaq: Callable[[], AskBluestaq]
+    # What Ask would do, without reading a note or asking a provider.
+    get_ask_status: Callable[[], GetAskStatus]
     # The vendor model id this process asks for, when it names one. Public
     # configuration, shown beside an advisory; never a secret.
     decision_model: str | None
@@ -605,6 +615,22 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
 
     decision_provider: DecisionProvider = _build_decision_provider()
 
+    #: The *kind* of adapter selected, as a stable identifier. Derived from the
+    #: same precedence as the provider itself so the two cannot disagree, and used
+    #: only for disclosure: an answer says ``stub`` when the offline adapter
+    #: answered, because "a provider is configured" and "a vendor answered" are
+    #: different claims and only the second one earns the word live.
+    def _decision_provider_mode() -> str:
+        if settings.decisioning_provider is not None:
+            return settings.decisioning_provider
+        if settings.decisioning_mcp_endpoint is not None:
+            return "mcp"
+        if settings.decisioning_http_endpoint is not None:
+            return "http"
+        return "stub"
+
+    decision_provider_mode: str = _decision_provider_mode()
+
     #: The vendor model the process asks for, when it names one. Public
     #: configuration (never a secret), displayed beside an advisory so a reviewer
     #: knows which model produced the number.
@@ -634,6 +660,44 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
             clock=clock,
             evaluate_decision=make_decision_evaluator(),
             withholding_recorder=withholding_recorder,
+        )
+
+    # Ask Bluestaq. The deterministic composer is both the shipped default and the
+    # fallback: a deployment that wires a model-backed composer keeps this one as
+    # the fallback, so a malformed or timed-out composition degrades to a quoted,
+    # checkable answer rather than a failed request.
+    deterministic_composer = DeterministicAnswerComposer()
+    answer_composer: AnswerComposer = deterministic_composer
+
+    def make_ask_bluestaq() -> AskBluestaq:
+        return AskBluestaq(
+            uow_factory=uow_factory,
+            authorization=authorization_provider,
+            clock=clock,
+            discovery=EvidenceDiscovery(
+                authorization=authorization_provider,
+                max_scan=settings.ask_max_scan,
+                evidence_limit=settings.ask_evidence_limit,
+            ),
+            evaluate_decision=make_decision_evaluator(),
+            composer=answer_composer,
+            fallback_composer=deterministic_composer,
+            judgment_scope=settings.ask_judgment_scope,
+            provider_mode=decision_provider_mode,
+            provider_model=decision_model,
+        )
+
+    def make_get_ask_status() -> GetAskStatus:
+        return GetAskStatus(
+            uow_factory=uow_factory,
+            authorization=authorization_provider,
+            clock=clock,
+            enabled=settings.ask_enabled,
+            judgment_enabled=settings.decisioning_enabled,
+            provider_name=decision_provider.name,
+            provider_mode=decision_provider_mode,
+            provider_model=decision_model,
+            judgment_scope=settings.ask_judgment_scope,
         )
 
     # One gate for every platform-wide operational view. Parsed here, inside
@@ -949,6 +1013,8 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         evaluate_decision=make_decision_evaluator,
         recommend_approval_decision=make_recommend_approval_decision,
         run_decisioning_scenario=make_run_decisioning_scenario,
+        ask_bluestaq=make_ask_bluestaq,
+        get_ask_status=make_get_ask_status,
         decision_model=decision_model,
         decision_provider=decision_provider,
         get_withholding_report=make_get_withholding_report,

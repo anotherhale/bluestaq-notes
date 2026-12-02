@@ -16,6 +16,7 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from notes_service.domain.ask.evidence import MAX_EVIDENCE_ITEMS
 from notes_service.domain.identity.value_objects import UserId
 
 OPERATOR_WILDCARD = "*"
@@ -183,6 +184,23 @@ class Settings(BaseSettings):
     decisioning_systemone_provider_name: str = "systemone"
     decisioning_systemone_timeout_seconds: float = 10.0
 
+    # -- ask ---------------------------------------------------------------
+    # Ask Bluestaq: evidence-backed answers over notes the caller may read. On by
+    # default because it grants nothing — every candidate is put through the same
+    # authorization provider as ``GET /notes/{id}``, and an answer only ever quotes
+    # notes the caller could already open.
+    ask_enabled: bool = True
+    #: How many of the caller's newest notes one question may examine. Bounds both
+    #: the work a single request can cause and the breadth of the answer.
+    ask_max_scan: int = 200
+    #: How many quoted passages one answer may rest on.
+    ask_evidence_limit: int = 12
+    #: What a judgment service may be shown. ``none`` (the default) sends no note
+    #: text: the provider is not called, because an opinion about facts it cannot
+    #: see is an opinion about nothing. ``excerpts`` sends the bounded excerpt of
+    #: each item, which is a disclosure decision an operator has to make explicitly.
+    ask_judgment_scope: str = "none"
+
     # -- operations -------------------------------------------------------
     # Who may read which process-wide operational view, as ``<user-id>:<scope>``
     # entries. EMPTY BY DEFAULT, and empty means *nobody*: every operational view
@@ -273,6 +291,37 @@ class Settings(BaseSettings):
             user_id, scope = _parse_operator_grant(entry)
             scopes.setdefault(user_id, set()).add(scope)
         return {user_id: frozenset(ops) for user_id, ops in scopes.items()}
+
+    @field_validator("ask_judgment_scope")
+    @classmethod
+    def _validate_ask_judgment_scope(cls, value: str) -> str:
+        """Reject an unknown scope at startup.
+
+        The scope is a disclosure decision, so a typo must not degrade to a
+        default. Failing at boot names the value; failing at request time would
+        either send note text an operator did not intend to send or silently
+        withhold it while the answer claimed judgment was applied.
+        """
+        allowed = {"none", "excerpts"}
+        if value not in allowed:
+            raise ValueError(f"ask_judgment_scope must be one of {sorted(allowed)}, got {value!r}")
+        return value
+
+    @field_validator("ask_max_scan")
+    @classmethod
+    def _validate_ask_max_scan(cls, value: int) -> int:
+        """Keep the scan bound inside the range the discovery service accepts."""
+        if not 1 <= value <= 1_000:
+            raise ValueError("ask_max_scan must be between 1 and 1000")
+        return value
+
+    @field_validator("ask_evidence_limit")
+    @classmethod
+    def _validate_ask_evidence_limit(cls, value: int) -> int:
+        """Keep the evidence bound inside the range the domain type accepts."""
+        if not 1 <= value <= MAX_EVIDENCE_ITEMS:
+            raise ValueError(f"ask_evidence_limit must be between 1 and {MAX_EVIDENCE_ITEMS}")
+        return value
 
     @field_validator("decisioning_http_endpoint")
     @classmethod
