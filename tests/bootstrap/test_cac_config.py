@@ -79,6 +79,12 @@ class TestCacRequiredConfiguration:
         with pytest.raises(ValueError, match="cac_identity_pepper"):
             make(cac_identity_pepper="short")
 
+    @pytest.mark.parametrize("value", [-1, 301])
+    def test_clock_skew_is_bounded(self, value: int) -> None:
+        # A large tolerance silently extends every certificate's validity.
+        with pytest.raises(ValueError, match="cac_clock_skew_seconds"):
+            make(cac_clock_skew_seconds=value)
+
     def test_crl_mode_requires_a_crl_path(self) -> None:
         with pytest.raises(ValueError, match="cac_crl_path"):
             make(cac_revocation_mode="crl")

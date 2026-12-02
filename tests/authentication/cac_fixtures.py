@@ -174,7 +174,9 @@ class TestCA:
         *,
         next_update_in_days: int = 1,
         last_update_days_ago: int = 0,
+        signer: TestCA | None = None,
     ) -> str:
+        """Build a CRL. ``signer`` forges one with the right issuer and wrong key."""
         now = datetime.now(UTC)
         builder = (
             x509.CertificateRevocationListBuilder()
@@ -188,7 +190,7 @@ class TestCA:
             )
             builder = builder.add_revoked_certificate(revoked)
         return (
-            builder.sign(self.key, hashes.SHA256())
+            builder.sign((signer or self).key, hashes.SHA256())
             .public_bytes(serialization.Encoding.PEM)
             .decode("ascii")
         )

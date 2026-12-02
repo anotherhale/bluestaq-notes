@@ -21,6 +21,7 @@ from typing import Literal
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from cryptography.x509.verification import PolicyBuilder, Store, VerificationError
 
@@ -28,6 +29,12 @@ from notes_service.domain.errors import ValidationError
 from notes_service.infrastructure.identity.cac.subject import extract_identity_reference
 
 _LOGGER = logging.getLogger("notes_service.identity.cac")
+
+#: Key types a CA can use to sign a CRL. ``public_key()`` also admits key-exchange
+#: keys, which cannot have signed anything.
+_SigningPublicKey = (
+    rsa.RSAPublicKey | ec.EllipticCurvePublicKey | ed25519.Ed25519PublicKey | ed448.Ed448PublicKey
+)
 
 #: Microsoft UPN ``otherName`` OID, used by DoD certificates to carry the
 #: principal name in the subject alternative name extension.
@@ -120,7 +127,6 @@ class CacCertificateValidator:
 
         self._assert_validity(leaf, moment)
         self._assert_purpose(leaf)
-        self._assert_not_revoked(leaf, moment)
 
         if self._chain_check_enabled:
             store = Store(self._trusted_cas)
@@ -132,6 +138,11 @@ class CacCertificateValidator:
         elif not self._allow_development_certificate:
             # Defence in depth: construction already refuses this combination.
             raise CacCertificateError("no trusted certificate authorities are configured")
+
+        # Revocation runs after chain verification because the check needs the
+        # issuing certificate: a CRL is only meaningful for the authority that
+        # issued this certificate, and its signature must verify against it.
+        self._assert_not_revoked(leaf, intermediates, moment)
 
         identity = self._extract_identity(leaf)
         return VerifiedClientCertificate(
@@ -170,25 +181,72 @@ class CacCertificateValidator:
         if not key_usage.digital_signature:
             raise CacCertificateError("certificate key usage does not permit client authentication")
 
-    def _assert_not_revoked(self, leaf: x509.Certificate, now: datetime) -> None:
+    def _assert_not_revoked(
+        self,
+        leaf: x509.Certificate,
+        intermediates: list[x509.Certificate],
+        now: datetime,
+    ) -> None:
         if leaf.serial_number in self._revoked_serials:
             raise CacCertificateError("certificate has been revoked")
 
         if self._revocation_mode != "crl":
             return
 
-        if self._crl is None:
+        crl = self._crl
+        if crl is None:
             self._revocation_unavailable("revocation data is unavailable")
             return
 
-        next_update = self._crl.next_update_utc
+        next_update = crl.next_update_utc
         if next_update is not None and now > next_update + self._clock_skew:
             self._revocation_unavailable("revocation data is stale")
             return
 
-        revoked = self._crl.get_revoked_certificate_by_serial_number(leaf.serial_number)
+        if crl.issuer != leaf.issuer:
+            # One file cannot cover every authority in a multi-CA bundle. A CRL
+            # from another issuer says nothing about this certificate, so treating
+            # it as "not revoked" would silently under-check the deployment.
+            self._revocation_unavailable("revocation data does not cover this certificate's issuer")
+            return
+
+        issuer = self._issuer_certificate(leaf, intermediates)
+        if issuer is None:
+            self._revocation_unavailable("revocation data cannot be attributed to a trusted issuer")
+            return
+        if not crl.is_signature_valid(self._signing_key(issuer)):
+            # A CRL whose signature does not verify is not revocation data.
+            raise CacCertificateError("revocation data is not signed by the certificate issuer")
+
+        revoked = crl.get_revoked_certificate_by_serial_number(leaf.serial_number)
         if revoked is not None:
             raise CacCertificateError("certificate has been revoked")
+
+    def _signing_key(self, issuer: x509.Certificate) -> _SigningPublicKey:
+        """Return the issuer's key, refusing one that cannot have signed a CRL."""
+        key = issuer.public_key()
+        if not isinstance(
+            key,
+            (
+                rsa.RSAPublicKey,
+                ec.EllipticCurvePublicKey,
+                ed25519.Ed25519PublicKey,
+                ed448.Ed448PublicKey,
+            ),
+        ):
+            raise CacCertificateError("revocation data is signed with an unsupported key type")
+        return key
+
+    def _issuer_certificate(
+        self, leaf: x509.Certificate, intermediates: list[x509.Certificate]
+    ) -> x509.Certificate | None:
+        candidates = [*intermediates, *self._trusted_cas]
+        if leaf.issuer == leaf.subject:
+            candidates.insert(0, leaf)
+        for candidate in candidates:
+            if candidate.subject == leaf.issuer:
+                return candidate
+        return None
 
     def _revocation_unavailable(self, reason: str) -> None:
         if self._revocation_failure_mode == "fail_closed":

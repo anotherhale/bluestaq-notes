@@ -617,6 +617,19 @@ class Settings(BaseSettings):
             raise ValueError(f"cac_provider_name {text!r} collides with a built-in provider")
         return text
 
+    @field_validator("cac_clock_skew_seconds")
+    @classmethod
+    def _validate_cac_clock_skew(cls, value: int) -> int:
+        """Keep the validity tolerance small enough to remain a tolerance.
+
+        The skew exists for clock drift between the ingress and this service. A
+        large value silently extends every certificate's life, which is exactly
+        the property expiry is supposed to provide.
+        """
+        if value < 0 or value > 300:
+            raise ValueError("cac_clock_skew_seconds must be between 0 and 300")
+        return value
+
     @model_validator(mode="after")
     def _validate_cac_configuration(self) -> Settings:
         """Refuse a half-configured CAC deployment at boot.

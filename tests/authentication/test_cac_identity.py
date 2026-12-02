@@ -142,6 +142,30 @@ class TestCertificateValidation:
         with pytest.raises(CacCertificateError, match="revoked"):
             validator.validate(issued.pem)
 
+    def test_crl_from_another_issuer_does_not_cover_the_certificate(
+        self, ca: TestCA, other_ca: TestCA, bundle: str, tmp_path
+    ) -> None:  # type: ignore[no-untyped-def]
+        issued = ca.issue(common_name=f"DOE.JOHN.{EDIPI}")
+        crl_path = write_text(
+            str(tmp_path / "other-issuer.crl"), other_ca.crl([issued.serial_number])
+        )
+        validator = make_validator(bundle, revocation_mode="crl", crl_path=crl_path)
+        # A serial collision in another authority's CRL must not revoke this
+        # certificate, and must not be read as proof that it is still valid.
+        with pytest.raises(CacCertificateError, match="does not cover"):
+            validator.validate(issued.pem)
+
+    def test_crl_with_an_invalid_signature_is_refused(
+        self, ca: TestCA, other_ca: TestCA, bundle: str, tmp_path
+    ) -> None:  # type: ignore[no-untyped-def]
+        issued = ca.issue(common_name=f"DOE.JOHN.{EDIPI}")
+        # Right issuer name, wrong key: a replaced file must not be accepted as
+        # revocation data for this CA.
+        crl_path = write_text(str(tmp_path / "forged.crl"), ca.crl([], signer=other_ca))
+        validator = make_validator(bundle, revocation_mode="crl", crl_path=crl_path)
+        with pytest.raises(CacCertificateError, match="not signed"):
+            validator.validate(issued.pem)
+
     def test_stale_crl_fails_closed(self, ca: TestCA, bundle: str, tmp_path) -> None:  # type: ignore[no-untyped-def]
         issued = ca.issue(common_name=f"DOE.JOHN.{EDIPI}")
         crl_path = write_text(

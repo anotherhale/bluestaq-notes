@@ -88,11 +88,11 @@ unless `AUTH_CAC_ENABLED=true`.
 | `CAC_IDENTITY_PEPPER` | unset | Secret used to derive the opaque subject. At least 32 characters. |
 | `CAC_IDENTITY_SOURCE` | `subject_cn` | `subject_cn`, `san_other_name`, `san_upn`, or `subject_dn`. |
 | `CAC_EDIPI_PATTERN` | `(\d{10})` | Regex with exactly one capture group selecting the EDIPI. |
-| `CAC_CLOCK_SKEW_SECONDS` | `60` | Tolerance for certificate time checks. |
+| `CAC_CLOCK_SKEW_SECONDS` | `60` | Tolerance for certificate time checks. Bounded to 0–300. |
 | `CAC_REQUIRE_CLIENT_AUTH_EKU` | `true` | Require the clientAuth EKU and digitalSignature usage. |
 | `CAC_REVOCATION_MODE` | `none` | `none` or `crl`. |
 | `CAC_REVOCATION_FAILURE_MODE` | `fail_closed` | What to do when revocation cannot be determined. |
-| `CAC_CRL_PATH` | unset | PEM CRL file. Required when `CAC_REVOCATION_MODE=crl`. |
+| `CAC_CRL_PATH` | unset | PEM CRL file. Required when `CAC_REVOCATION_MODE=crl`. Must be issued by the CA that issued the client certificate; the signature is verified against that CA. |
 | `CAC_REVOKED_SERIALS` | empty | JSON/comma list of hex serials to reject. Useful for demos/tests. |
 | `CAC_ALLOW_DEVELOPMENT_CERTIFICATE` | `false` | Accept a self-signed certificate and skip the CA bundle requirement. **Refused in production.** |
 | `SESSION_COOKIE_NAME` | `notes_session` | Session cookie name. |
@@ -293,9 +293,11 @@ Use this when a physical CAC, reader, and DoD middleware are available.
   re-association; plan it as a migration.
 - A CRL is a snapshot. If you enable `CAC_REVOCATION_MODE=crl`, refresh the file
   out of band and keep `CAC_REVOCATION_FAILURE_MODE=fail_closed` unless you have
-  an explicit, documented reason not to. The CRL file is trusted local
-  configuration: protect it like the CA bundle, because a replaced CRL would
-  change which certificates are considered revoked.
+  an explicit, documented reason not to. The CRL must be issued by the CA that
+  issued the client certificate: a CRL from another authority does not cover the
+  certificate and, with `fail_closed`, refuses the login. Its signature is
+  verified against that CA, so a replaced file carrying the right issuer name but
+  the wrong key is refused rather than trusted as "not revoked".
 - The ingress must overwrite identity headers, not append them. Never expose the
   API directly to a network where a client can reach it without passing through
   the trusted ingress.
