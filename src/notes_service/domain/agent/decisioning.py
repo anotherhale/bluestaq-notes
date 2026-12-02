@@ -38,7 +38,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-from notes_service.domain.agent.context import ContextEnvelope, ContextHash
+from notes_service.domain.agent.context import ApprovedState, ContextEnvelope, ContextHash
 from notes_service.domain.errors import ValidationError
 
 # Bounds. A judgment service is a third party; every shape it can influence is
@@ -98,6 +98,12 @@ class DecisionKind(StrEnum):
     RELEVANCE = "relevance"
     COMPLETENESS = "completeness"
     APPROVAL_RECOMMENDATION = "approval_recommendation"
+    #: The probability that a stated proposition holds, in ``[0.0, 1.0]`` where
+    #: ``1.0`` means "the proposition is certainly true". A *score*, not a
+    #: boolean, because a bare yes/no would be an affordance a caller could read
+    #: as a grant; a probability is a number and stays advice. Added for a
+    #: vendor whose native yes/no primitive returns exactly this probability.
+    ASSERTION_PROBABILITY = "assertion_probability"
 
     @property
     def is_choice(self) -> bool:
@@ -127,8 +133,151 @@ _SCORE_KINDS: frozenset[DecisionKind] = frozenset(
         # a caller to mistake for a grant. The human approval workflow remains
         # the only thing that can approve an action.
         DecisionKind.APPROVAL_RECOMMENDATION,
+        DecisionKind.ASSERTION_PROBABILITY,
     }
 )
+
+
+class DecisionQuestion(StrEnum):
+    """A closed catalogue of specific questions the platform may ask.
+
+    :class:`DecisionKind` names an answer *shape*; it does not say what is being
+    asked. A vendor that evaluates prose needs the actual question, and the one
+    thing this module must not grow is a free-text instruction channel: a caller
+    able to write the instruction can turn a bounded judgment service into an
+    open-ended prompt, which is the "model as authority" shape the port exists to
+    prevent.
+
+    So the wording lives here, in a closed set, next to the kind it answers and
+    the candidate set it offers. A caller chooses *which* question, never *how* it
+    is phrased. Adding a question is a code change with a review, exactly like
+    adding a :class:`DecisionKind`.
+    """
+
+    #: Scenario A, question 1.
+    PURPOSE_CONSISTENCY = "purpose_consistency"
+    #: Scenario A, question 2.
+    SCRUTINY_REQUIRED = "scrutiny_required"
+    #: Scenario A, question 3.
+    REVIEW_PATH = "review_path"
+    #: Scenario B, question 1.
+    SHARING_CLASSIFICATION_FIT = "sharing_classification_fit"
+    #: Scenario B, question 2.
+    SHARING_RISK_CATEGORY = "sharing_risk_category"
+
+    @property
+    def kind(self) -> DecisionKind:
+        """The answer shape this question produces."""
+        return _QUESTION_KIND[self]
+
+    @property
+    def instruction(self) -> str:
+        """The fixed wording sent to a state-aware provider."""
+        return _QUESTION_INSTRUCTION[self]
+
+    @property
+    def candidates(self) -> tuple[str, ...]:
+        """The offered answers for a choice question, empty for a score one."""
+        return _QUESTION_CANDIDATES[self]
+
+
+_QUESTION_KIND: dict[DecisionQuestion, DecisionKind] = {
+    DecisionQuestion.PURPOSE_CONSISTENCY: DecisionKind.ASSERTION_PROBABILITY,
+    DecisionQuestion.SCRUTINY_REQUIRED: DecisionKind.ASSERTION_PROBABILITY,
+    DecisionQuestion.REVIEW_PATH: DecisionKind.OPERATION_CLASSIFICATION,
+    DecisionQuestion.SHARING_CLASSIFICATION_FIT: DecisionKind.ASSERTION_PROBABILITY,
+    DecisionQuestion.SHARING_RISK_CATEGORY: DecisionKind.OPERATION_CLASSIFICATION,
+}
+
+_QUESTION_INSTRUCTION: dict[DecisionQuestion, str] = {
+    DecisionQuestion.PURPOSE_CONSISTENCY: (
+        "Does the requested action appear consistent with the stated business purpose?"
+    ),
+    DecisionQuestion.SCRUTINY_REQUIRED: (
+        "Does this request warrant additional human scrutiny beyond the standard review path?"
+    ),
+    DecisionQuestion.REVIEW_PATH: ("Which review path is most appropriate for this request?"),
+    DecisionQuestion.SHARING_CLASSIFICATION_FIT: (
+        "Is the stated sharing purpose consistent with the note's classification "
+        "and intended audience?"
+    ),
+    DecisionQuestion.SHARING_RISK_CATEGORY: (
+        "Which risk category best describes this sharing operation?"
+    ),
+}
+
+_QUESTION_CANDIDATES: dict[DecisionQuestion, tuple[str, ...]] = {
+    DecisionQuestion.PURPOSE_CONSISTENCY: (),
+    DecisionQuestion.SCRUTINY_REQUIRED: (),
+    DecisionQuestion.REVIEW_PATH: ("standard_review", "elevated_review", "specialist_review"),
+    DecisionQuestion.SHARING_CLASSIFICATION_FIT: (),
+    DecisionQuestion.SHARING_RISK_CATEGORY: ("low_risk", "moderate_risk", "high_risk"),
+}
+
+#: The wording used when a request names no :class:`DecisionQuestion` — the
+#: digest-only transports never need more than the kind. Total over
+#: :class:`DecisionKind`, asserted by a test, so a new kind cannot ship without a
+#: question.
+_GENERIC_INSTRUCTION: dict[DecisionKind, str] = {
+    DecisionKind.INTENT_ROUTING: "Which intent best matches the state?",
+    DecisionKind.OPERATION_CLASSIFICATION: (
+        "Which category best describes the operation in the state?"
+    ),
+    DecisionKind.CANDIDATE_SELECTION: "Which candidate best matches the state?",
+    DecisionKind.RISK_SCORE: "How much risk does the state describe?",
+    DecisionKind.RELEVANCE: "How relevant is the state to the task at hand?",
+    DecisionKind.COMPLETENESS: "How complete is the information in the state?",
+    DecisionKind.APPROVAL_RECOMMENDATION: (
+        "How routine does the pending approval in the state look to a reviewer?"
+    ),
+    DecisionKind.ASSERTION_PROBABILITY: (
+        "How strongly does the state support the proposition under consideration?"
+    ),
+}
+
+#: Ordered rubrics for the score kinds. A state-aware provider needs explicit
+#: level descriptions, and the domain has no rubric concept, so the levels are a
+#: fixed part of the contract rather than caller input — the same reasoning as
+#: :class:`DecisionQuestion`. The normalized score a caller sees is the vendor's
+#: expected level divided by ``len(rubric) - 1``, so it lands in ``[0.0, 1.0]``.
+_SCORE_RUBRIC: dict[DecisionKind, tuple[str, ...]] = {
+    DecisionKind.RISK_SCORE: (
+        "no meaningful risk",
+        "low risk",
+        "moderate risk",
+        "high risk",
+        "severe risk",
+    ),
+    DecisionKind.RELEVANCE: (
+        "not relevant",
+        "slightly relevant",
+        "moderately relevant",
+        "highly relevant",
+    ),
+    DecisionKind.COMPLETENESS: (
+        "no useful information",
+        "partial information",
+        "most information",
+        "complete information",
+    ),
+    DecisionKind.APPROVAL_RECOMMENDATION: (
+        "clearly not routine",
+        "probably not routine",
+        "unclear",
+        "probably routine",
+        "clearly routine",
+    ),
+}
+
+
+def generic_instruction(kind: DecisionKind) -> str:
+    """The fixed wording for a request that names no specific question."""
+    return _GENERIC_INSTRUCTION[kind]
+
+
+def score_rubric(kind: DecisionKind) -> tuple[str, ...]:
+    """The fixed ordered levels used to normalize a score kind."""
+    return _SCORE_RUBRIC[kind]
 
 
 class DecisionOutcome(StrEnum):
@@ -156,6 +305,42 @@ class AbstentionReason(StrEnum):
     LOW_CONFIDENCE = "low_confidence"
 
 
+def _validate_probabilities(probabilities: tuple[tuple[str, float], ...]) -> None:
+    """Bound a provider-supplied distribution.
+
+    A distribution is displayed and compared, so every part of it is third-party
+    input: an unbounded label set is an unbounded payload, a ``bool`` probability
+    is an ``int`` in Python (``True`` would read as ``1.0``), and a duplicate
+    label makes "the probability of X" ambiguous. All three are rejected here
+    rather than sanitised, because a silently repaired distribution is a
+    distribution nobody can interpret.
+    """
+    if not isinstance(probabilities, tuple):
+        raise ValidationError("probabilities must be a tuple of (label, probability) pairs")
+    if len(probabilities) > MAX_CANDIDATES:
+        raise ValidationError(f"at most {MAX_CANDIDATES} probabilities are allowed")
+    seen: set[str] = set()
+    for entry in probabilities:
+        if not isinstance(entry, tuple) or len(entry) != 2:
+            raise ValidationError("probabilities must be (label, probability) pairs")
+        label, value = entry
+        if not isinstance(label, str) or not label.strip():
+            raise ValidationError("a probability label must be a non-empty string")
+        if len(label) > MAX_CANDIDATE_LENGTH:
+            raise ValidationError(
+                f"a probability label may be at most {MAX_CANDIDATE_LENGTH} characters"
+            )
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in label):
+            raise ValidationError("a probability label must not contain control characters")
+        if label in seen:
+            raise ValidationError(f"duplicate probability label: {label!r}")
+        seen.add(label)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValidationError("a probability must be a number")
+        if not 0.0 <= float(value) <= 1.0:
+            raise ValidationError("a probability must be between 0.0 and 1.0")
+
+
 def _validate_context_hash(value: ContextHash) -> ContextHash:
     """Refuse anything an envelope did not mint.
 
@@ -177,12 +362,27 @@ class DecisionRequest:
 
     ``candidates`` is required for, and only meaningful to, a choice kind; a
     score kind must not supply any, so the two shapes cannot be confused.
+
+    ``state`` is the *approved* rendering of the context, and it exists because
+    some judgment services evaluate prose rather than a digest. It is minted by
+    :class:`~notes_service.domain.agent.context.ContextEnvelope` and by nothing
+    else, so the decision to send facts (rather than a fingerprint of them) stays
+    in the one module that owns it (ADR-012). Only a provider explicitly selected
+    as state-aware reads it; the digest-only transports ignore it.
     """
 
     kind: DecisionKind
     context_hash: ContextHash
     candidates: tuple[str, ...] = ()
     correlation_id: str | None = None
+    #: The specific question, from the closed catalogue, when the caller needs a
+    #: question whose wording is not implied by the kind. ``None`` means the
+    #: generic wording for the kind, which is all a digest-only transport needs.
+    question: DecisionQuestion | None = None
+    #: Approved facts for a state-aware provider. ``None`` when the request was
+    #: assembled without an envelope — a state-aware provider must then abstain
+    #: rather than ask a stateful model about nothing.
+    state: ApprovedState | None = None
     #: Names (never values) of context fields withheld from ``context_hash``
     #: because they exceeded the ceiling. Recorded so an audit trail can say the
     #: provider was asked about less than the caller held — a silent drop would
@@ -197,6 +397,30 @@ class DecisionRequest:
 
     def __post_init__(self) -> None:
         _validate_context_hash(self.context_hash)
+
+        if self.question is not None:
+            if not isinstance(self.question, DecisionQuestion):
+                raise ValidationError("question must be a DecisionQuestion")
+            # A question and a kind are two statements about the same thing, so
+            # they must agree. A ``PURPOSE_CONSISTENCY`` question answered as a
+            # risk score is not a legal request, and letting it through would
+            # make the catalogue advisory rather than binding.
+            if self.question.kind is not self.kind:
+                raise ValidationError(
+                    f"question {self.question.value} answers {self.question.kind.value}, "
+                    f"not {self.kind.value}"
+                )
+            expected = self.question.candidates
+            if self.kind.is_choice and tuple(sorted(self.candidates)) != tuple(sorted(expected)):
+                raise ValidationError(
+                    f"question {self.question.value} offers exactly {list(expected)!r}"
+                )
+
+        if self.state is not None and not isinstance(self.state, ApprovedState):
+            raise ValidationError(
+                "state must be an ApprovedState minted by a ContextEnvelope, "
+                "not a caller-assembled string"
+            )
 
         if self.kind.is_choice:
             if not self.candidates:
@@ -240,6 +464,7 @@ class DecisionRequest:
         *,
         candidates: tuple[str, ...] = (),
         correlation_id: str | None = None,
+        question: DecisionQuestion | None = None,
     ) -> DecisionRequest:
         """Build a request from a classified envelope.
 
@@ -249,6 +474,11 @@ class DecisionRequest:
         :class:`ContextHash`, so a caller cannot substitute a string it
         assembled itself: doing so would silently take on the declassification
         decision the envelope exists to make.
+
+        The envelope also supplies :attr:`state` — the rendering of the same
+        included fields — so a state-aware provider is shown exactly the facts
+        the digest commits to. Nothing here decides *whether* those facts travel;
+        that is the provider selection, and the envelope decided *which* facts.
         """
         if not isinstance(envelope, ContextEnvelope):
             raise ValidationError("a decision request requires a ContextEnvelope")
@@ -257,8 +487,34 @@ class DecisionRequest:
             context_hash=envelope.context_hash,
             candidates=candidates,
             correlation_id=correlation_id,
+            question=question,
+            state=envelope.approved_state,
             excluded_context_fields=envelope.excluded_field_names,
             over_cap_context_fields=envelope.over_cap_field_names,
+        )
+
+    @classmethod
+    def from_question(
+        cls,
+        question: DecisionQuestion,
+        envelope: ContextEnvelope,
+        *,
+        correlation_id: str | None = None,
+    ) -> DecisionRequest:
+        """Build a request for one named question from the closed catalogue.
+
+        The kind and the candidate set come from the question, so a caller cannot
+        pair a question with the wrong answer shape or offer a different set of
+        options than the question defines.
+        """
+        if not isinstance(question, DecisionQuestion):
+            raise ValidationError("question must be a DecisionQuestion")
+        return cls.from_context(
+            question.kind,
+            envelope,
+            candidates=question.candidates,
+            correlation_id=correlation_id,
+            question=question,
         )
 
 
@@ -270,6 +526,14 @@ class Decision:
     the choice/score split for the kind, and the rationale bound. Whether a
     choice is one of the *request's* candidates needs the request, so that check
     belongs to :func:`validate_against` and is applied by the use case.
+
+    ``probabilities`` is the answer's distribution over its options, kept because
+    a confidence alone cannot tell a clear winner from a split one. It is a
+    bounded, ordered sequence of ``(label, probability)`` pairs rather than a
+    free mapping so it is hashable and comparable like the rest of the decision.
+    Labels are the offered candidates for a choice kind, the rubric levels for a
+    score kind, and ``true``/``false`` for an assertion. A provider that reports
+    none leaves it empty; nothing about a legal answer requires it.
     """
 
     kind: DecisionKind
@@ -279,6 +543,7 @@ class Decision:
     score: float | None = None
     rationale: str = ""
     reason: AbstentionReason | None = None
+    probabilities: tuple[tuple[str, float], ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, DecisionKind):
@@ -292,11 +557,15 @@ class Decision:
         if len(self.rationale) > MAX_RATIONALE_LENGTH:
             raise ValidationError(f"rationale may be at most {MAX_RATIONALE_LENGTH} characters")
 
+        _validate_probabilities(self.probabilities)
+
         if self.outcome is DecisionOutcome.ABSTAINED:
             if self.reason is None:
                 raise ValidationError("an abstention must name a reason")
             if self.choice is not None or self.score is not None:
                 raise ValidationError("an abstention carries no choice and no score")
+            if self.probabilities:
+                raise ValidationError("an abstention carries no probabilities")
             return
 
         if self.reason is not None:
@@ -335,17 +604,28 @@ def validate_against(request: DecisionRequest, decision: Decision) -> None:
     than it was asked, or named a choice the caller never offered. Both are
     malformed output: the use case downgrades them to an abstention rather than
     propagating an answer nobody can safely act on.
+
+    A probability distribution is checked the same way: for a choice kind every
+    label must be one of the offered candidates. A distribution over options the
+    caller never offered is not a distribution over the question that was asked,
+    and displaying it beside the answer would attribute the vendor's invented
+    option to us.
     """
     if decision.kind is not request.kind:
         raise ValidationError(
             f"provider answered {decision.kind.value} for a {request.kind.value} request"
         )
-    if (
-        decision.outcome is DecisionOutcome.DECIDED
-        and request.kind.is_choice
-        and decision.choice not in request.candidates
-    ):
-        raise ValidationError(f"choice {decision.choice!r} is not one of the offered candidates")
+    if decision.outcome is DecisionOutcome.DECIDED and request.kind.is_choice:
+        if decision.choice not in request.candidates:
+            raise ValidationError(
+                f"choice {decision.choice!r} is not one of the offered candidates"
+            )
+        offered = set(request.candidates)
+        stray = [label for label, _ in decision.probabilities if label not in offered]
+        if stray:
+            raise ValidationError(
+                f"probability labels {stray!r} are not among the offered candidates"
+            )
 
 
 __all__ = [
@@ -358,7 +638,10 @@ __all__ = [
     "Decision",
     "DecisionKind",
     "DecisionOutcome",
+    "DecisionQuestion",
     "DecisionRequest",
+    "generic_instruction",
+    "score_rubric",
     "validate_against",
     "validate_provider_name",
 ]

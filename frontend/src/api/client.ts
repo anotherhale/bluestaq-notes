@@ -20,6 +20,9 @@ import type {
   ApprovalRequestList,
   ApprovalRequestOpenInput,
   ApprovalStatus,
+  AskAnswer,
+  AskInput,
+  AskStatus,
   AuditEventList,
   AuditExportFile,
   AuditQuery,
@@ -92,6 +95,21 @@ export interface NotesApi {
   listPermissions(noteId: string): Promise<PermissionList>;
   grantPermission(noteId: string, input: PermissionGrantInput): Promise<Permission>;
   revokePermission(noteId: string, userId: string): Promise<void>;
+
+  // -- Ask Bluestaq -------------------------------------------------------
+  /**
+   * Whether Ask is available here, what would judge it, and the suggested
+   * opening question. Returns `null` when the backend does not serve Ask at all
+   * (a 404), so an older backend hides the entry point instead of erroring.
+   */
+  getAskStatus(): Promise<AskStatus | null>;
+  /**
+   * Answer one question from the notes the caller can read.
+   *
+   * The answer's citations carry a `note_id`, not a privileged read path: open
+   * it with {@link getNote} so the server re-checks authorization at that moment.
+   */
+  askQuestion(input: AskInput): Promise<AskAnswer>;
 
   // -- Organization administration ----------------------------------------
   // Reads are scoped to organizations the caller belongs to; writes are
@@ -497,6 +515,26 @@ export class HttpNotesApi implements NotesApi {
       "DELETE",
       `/api/v1/notes/${encodeURIComponent(noteId)}/permissions/${encodeURIComponent(userId)}`,
     );
+  }
+
+  // -- Ask Bluestaq -------------------------------------------------------
+
+  async getAskStatus(): Promise<AskStatus | null> {
+    try {
+      return await this.request<AskStatus>("GET", "/api/v1/ask/status");
+    } catch (error) {
+      // A 404 means this backend does not serve Ask (older build, or the
+      // feature switched off). That is not an error the user should see: the
+      // entry point simply does not exist.
+      if (error instanceof ApiError && error.isNotFound) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  askQuestion(input: AskInput): Promise<AskAnswer> {
+    return this.request<AskAnswer>("POST", "/api/v1/ask", { body: input });
   }
 
   // -- Organization administration ----------------------------------------

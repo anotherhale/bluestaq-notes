@@ -171,6 +171,38 @@ def test_no_context_hash_or_correlation_id_leaves_the_process() -> None:
     assert "note_body" not in serialised
 
 
+def test_approved_state_never_leaves_through_the_digest_transport() -> None:
+    """The HTTP adapter is digest-only: a request carrying state must not send it.
+
+    ``DecisionRequest.from_context`` now populates ``state`` for state-aware
+    providers. This adapter must ignore it, or selecting a digest transport would
+    silently start disclosing the facts the digest was designed to withhold.
+    """
+    captured: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"confidence": 0.9, "choice": "alpha"})
+
+    envelope = ContextEnvelope(
+        fields=(
+            ContextField(
+                name="note_body",
+                classification=DataClassification.PUBLIC,
+                value="state must not travel here",
+            ),
+        ),
+        ceiling=DataClassification.PUBLIC,
+    )
+    request = DecisionRequest.from_context(
+        DecisionKind.INTENT_ROUTING, envelope, candidates=("alpha", "beta")
+    )
+    assert request.state is not None
+
+    _provider(handler).decide(request)
+    assert "state must not travel here" not in json.dumps(captured["body"])
+
+
 def test_candidate_order_does_not_change_the_request_bytes() -> None:
     bodies: list[bytes] = []
 

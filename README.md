@@ -758,6 +758,39 @@ The decision and its migration path are recorded in
 [ADR-010](docs/ADR/ADR-010-whiteboard-client-side.md) and
 [`docs/WHITEBOARD_DESIGN.md`](docs/WHITEBOARD_DESIGN.md).
 
+### Ask Bluestaq
+
+The header's **Ask** view answers a question in plain language from the notes the
+current user can already open, and links every claim to the passage it came from.
+
+> **What are the biggest unresolved issues across our engineering projects?**
+>
+> → four prioritized themes (observability, write-path performance, migration
+> closure, security and retention), each with a quoted passage, a status word
+> taken from the source, and citations that open the note.
+
+- **Evidence is permission-enforced before it is used.** Candidates come from a
+  caller-scoped query and are then each put through the same authorization check
+  `GET /notes/{id}` uses, dropped before any excerpt exists. A note the user
+  cannot read cannot be quoted, named, or counted.
+- **A citation is navigation, not a read path.** It carries a `note_id` and opens
+  the note through the normal route, so a citation cannot outlive a revoked
+  permission.
+- **Follow-ups re-authorize.** Each turn re-discovers evidence; the conversation
+  id is a label, not a credential.
+- **The judgment service is advisory and off by default.** Every answer states
+  which provider was asked, in which mode, and how many opinions it used — and
+  says so plainly when none was consulted. See
+  [`docs/ASK_BLUESTAQ.md`](docs/ASK_BLUESTAQ.md).
+- **Status is quoted, not asserted.** "Documented open" means a note said the work
+  was unfinished when it was written; it is never rendered as live issue-tracker
+  state.
+- **Nothing is persisted.** The transcript lives in the client's memory for the
+  session.
+
+Full API contract: [`docs/API.md`](docs/API.md#ask-bluestaq). Design and security
+model: [`docs/ASK_BLUESTAQ.md`](docs/ASK_BLUESTAQ.md).
+
 Full API contract and integration assumptions:
 [`docs/FRONTEND_INTEGRATION.md`](docs/FRONTEND_INTEGRATION.md). Design decisions:
 [ADR-009](docs/ADR/ADR-009-folders-stars-search-rich-text.md) (folders, stars,

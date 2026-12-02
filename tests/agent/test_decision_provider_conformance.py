@@ -67,17 +67,24 @@ from notes_service.infrastructure.decisioning.stub import StubDecisionProvider
 
 
 def _minted_hash() -> ContextHash:
-    return ContextEnvelope(
-        fields=(
-            ContextField(
-                name="note_body",
-                classification=DataClassification.PUBLIC,
-                value="conformance",
-            ),
-        ),
-        ceiling=DataClassification.INTERNAL,
-    ).context_hash
+    return _ENVELOPE.context_hash
 
+
+#: The envelope every conformance request is built from. Requests go through
+#: :meth:`DecisionRequest.from_context` rather than the constructor so a
+#: state-aware adapter is handed the approved state a real caller would give it:
+#: a suite that only ever exercises the digest path would pass an adapter that
+#: abstains on every production request.
+_ENVELOPE = ContextEnvelope(
+    fields=(
+        ContextField(
+            name="note_body",
+            classification=DataClassification.PUBLIC,
+            value="conformance",
+        ),
+    ),
+    ceiling=DataClassification.INTERNAL,
+)
 
 CONTEXT = _minted_hash()
 
@@ -87,15 +94,15 @@ _PERMISSIVE_THRESHOLD = 0.0
 
 
 def _choice_request(*candidates: str) -> DecisionRequest:
-    return DecisionRequest(
-        kind=DecisionKind.INTENT_ROUTING,
-        context_hash=CONTEXT,
+    return DecisionRequest.from_context(
+        DecisionKind.INTENT_ROUTING,
+        _ENVELOPE,
         candidates=candidates or ("alpha", "beta"),
     )
 
 
 def _score_request() -> DecisionRequest:
-    return DecisionRequest(kind=DecisionKind.RISK_SCORE, context_hash=CONTEXT)
+    return DecisionRequest.from_context(DecisionKind.RISK_SCORE, _ENVELOPE)
 
 
 # --------------------------------------------------------------------------

@@ -29,6 +29,20 @@ class UseCase:
         self._authorization = authorization
         self._clock = clock
 
+    def _can_read_note(self, *, principal: Principal, note: Note) -> bool:
+        """Whether the caller may read this note, without raising.
+
+        The bulk form of :meth:`_load_note_for_read`, for callers that filter a
+        whole candidate set rather than load one note by id — Ask's evidence
+        discovery is the first. It exists so the readability question is still
+        answered in exactly one place: a second module calling
+        ``authorization.decide(note=...)`` for itself would be a second chance to
+        ask it differently, and ``tests/architecture`` fails the build for that.
+        """
+        return self._authorization.decide(
+            principal=principal, action=Action.READ, note=note
+        ).allowed
+
     def _load_note_for_read(
         self, uow: UnitOfWork, *, principal: Principal, note_id: NoteId
     ) -> Note:
@@ -41,8 +55,7 @@ class UseCase:
         note = uow.notes.get(note_id)
         if note is None:
             raise ResourceNotFound("note not found")
-        decision = self._authorization.decide(principal=principal, action=Action.READ, note=note)
-        if not decision.allowed:
+        if not self._can_read_note(principal=principal, note=note):
             raise ResourceNotFound("note not found")
         return note
 

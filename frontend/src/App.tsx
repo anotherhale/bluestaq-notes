@@ -8,6 +8,8 @@ import { useBoards } from "./board/useBoards";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { AdminConsole } from "./admin/AdminConsole";
 import { AdminAgents } from "./admin/AdminAgents";
+import { AskView } from "./ask/AskView";
+import { useAskConversation } from "./ask/useAskConversation";
 
 interface AppProps {
   /** Injectable for tests; defaults to the real HTTP client. */
@@ -15,7 +17,7 @@ interface AppProps {
 }
 
 /** The top-level presentations: the notes list, the board, and the admin console. */
-export type AppView = "list" | "board" | "admin" | "agents";
+export type AppView = "list" | "board" | "admin" | "agents" | "ask";
 
 /**
  * The application root.
@@ -33,6 +35,11 @@ export function App({ api }: AppProps) {
     userKey: workspace.currentUser?.id ?? null,
     notes: workspace.boardNotes,
   });
+
+  // The transcript belongs to the identity that asked: the hook clears it when
+  // the user changes, so a citation from Alex's answer can never linger in Bob's
+  // session and then fail on click.
+  const ask = useAskConversation(client, workspace.currentUser?.id ?? null);
 
   // The board's tray needs every note the user can read, which the paged list
   // deliberately does not hold. Read it when the board is opened (and re-read on
@@ -109,6 +116,14 @@ export function App({ api }: AppProps) {
             noteDetail={workspace.noteDetail}
             requestNoteDetail={workspace.requestNoteDetail}
             folders={workspace.folders}
+            onOpenNote={(noteId) => {
+              setView("list");
+              workspace.selectNote(noteId);
+            }}
+          />
+        ) : view === "ask" ? (
+          <AskView
+            conversation={ask}
             onOpenNote={(noteId) => {
               setView("list");
               workspace.selectNote(noteId);

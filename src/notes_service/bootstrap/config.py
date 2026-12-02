@@ -16,6 +16,7 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from notes_service.domain.ask.evidence import MAX_EVIDENCE_ITEMS
 from notes_service.domain.identity.value_objects import UserId
 
 OPERATOR_WILDCARD = "*"
@@ -167,6 +168,39 @@ class Settings(BaseSettings):
     decisioning_mcp_tool_name: str | None = None
     decisioning_mcp_timeout_seconds: float = 5.0
 
+    # Which adapter to use, named explicitly. ``None`` keeps the historical
+    # endpoint-inferred selection (MCP, then HTTP, then the stub), so existing
+    # deployments are unchanged. Naming one is how a deployment opts into the
+    # *state-aware* System One provider, which is the only adapter shown approved
+    # context facts rather than a digest — a disclosure decision that must not be
+    # inferred from "an endpoint happened to be set".
+    decisioning_provider: str | None = None
+
+    # System One (OpenCode Console / TypeSafe Jev). The endpoint and model are
+    # public; only the key is secret. See docs/JEV_MCP_INTEGRATION.md.
+    decisioning_systemone_endpoint: str | None = None
+    decisioning_systemone_model: str = "jev-1.13-free"
+    decisioning_systemone_api_key: str | None = Field(default=None, repr=False)
+    decisioning_systemone_provider_name: str = "systemone"
+    decisioning_systemone_timeout_seconds: float = 10.0
+
+    # -- ask ---------------------------------------------------------------
+    # Ask Bluestaq: evidence-backed answers over notes the caller may read. On by
+    # default because it grants nothing — every candidate is put through the same
+    # authorization provider as ``GET /notes/{id}``, and an answer only ever quotes
+    # notes the caller could already open.
+    ask_enabled: bool = True
+    #: How many of the caller's newest notes one question may examine. Bounds both
+    #: the work a single request can cause and the breadth of the answer.
+    ask_max_scan: int = 200
+    #: How many quoted passages one answer may rest on.
+    ask_evidence_limit: int = 12
+    #: What a judgment service may be shown. ``none`` (the default) sends no note
+    #: text: the provider is not called, because an opinion about facts it cannot
+    #: see is an opinion about nothing. ``excerpts`` sends the bounded excerpt of
+    #: each item, which is a disclosure decision an operator has to make explicitly.
+    ask_judgment_scope: str = "none"
+
     # -- operations -------------------------------------------------------
     # Who may read which process-wide operational view, as ``<user-id>:<scope>``
     # entries. EMPTY BY DEFAULT, and empty means *nobody*: every operational view
@@ -258,6 +292,37 @@ class Settings(BaseSettings):
             scopes.setdefault(user_id, set()).add(scope)
         return {user_id: frozenset(ops) for user_id, ops in scopes.items()}
 
+    @field_validator("ask_judgment_scope")
+    @classmethod
+    def _validate_ask_judgment_scope(cls, value: str) -> str:
+        """Reject an unknown scope at startup.
+
+        The scope is a disclosure decision, so a typo must not degrade to a
+        default. Failing at boot names the value; failing at request time would
+        either send note text an operator did not intend to send or silently
+        withhold it while the answer claimed judgment was applied.
+        """
+        allowed = {"none", "excerpts"}
+        if value not in allowed:
+            raise ValueError(f"ask_judgment_scope must be one of {sorted(allowed)}, got {value!r}")
+        return value
+
+    @field_validator("ask_max_scan")
+    @classmethod
+    def _validate_ask_max_scan(cls, value: int) -> int:
+        """Keep the scan bound inside the range the discovery service accepts."""
+        if not 1 <= value <= 1_000:
+            raise ValueError("ask_max_scan must be between 1 and 1000")
+        return value
+
+    @field_validator("ask_evidence_limit")
+    @classmethod
+    def _validate_ask_evidence_limit(cls, value: int) -> int:
+        """Keep the evidence bound inside the range the domain type accepts."""
+        if not 1 <= value <= MAX_EVIDENCE_ITEMS:
+            raise ValueError(f"ask_evidence_limit must be between 1 and {MAX_EVIDENCE_ITEMS}")
+        return value
+
     @field_validator("decisioning_http_endpoint")
     @classmethod
     def _validate_decisioning_endpoint(cls, value: str | None) -> str | None:
@@ -314,6 +379,101 @@ class Settings(BaseSettings):
         if not 0 < value <= 60:
             raise ValueError("decisioning_mcp_timeout_seconds must be in (0, 60]")
         return value
+
+    @field_validator("decisioning_provider")
+    @classmethod
+    def _validate_decisioning_provider(cls, value: str | None) -> str | None:
+        """Refuse an unknown provider at boot rather than falling back silently.
+
+        A typo (``system-one``, ``Jev``) that silently degraded to the stub would
+        leave a deployment that believes it is asking a vendor getting an
+        abstention on every request, with nothing to see but "no opinion".
+        """
+        if value is None:
+            return None
+        text = value.strip().lower()
+        if not text:
+            return None
+        allowed = {"stub", "http", "mcp", "systemone"}
+        if text not in allowed:
+            raise ValueError(f"decisioning_provider must be one of {sorted(allowed)}")
+        return text
+
+    @field_validator("decisioning_systemone_endpoint")
+    @classmethod
+    def _validate_decisioning_systemone_endpoint(cls, value: str | None) -> str | None:
+        """Require HTTPS at startup, exactly as the other endpoints do."""
+        if value is None:
+            return None
+        text = value.strip()
+        if not text:
+            return None
+        if not text.lower().startswith("https://"):
+            raise ValueError("decisioning_systemone_endpoint must be an https:// URL")
+        return text
+
+    @field_validator("decisioning_systemone_model")
+    @classmethod
+    def _validate_decisioning_systemone_model(cls, value: str) -> str:
+        """A model id is sent on the wire and displayed, so it is a bounded token."""
+        text = value.strip()
+        if not text or len(text) > 80:
+            raise ValueError("decisioning_systemone_model must be 1-80 characters")
+        if any(ch.isspace() or ord(ch) < 0x20 for ch in text):
+            raise ValueError("decisioning_systemone_model must not contain whitespace")
+        return text
+
+    @field_validator("decisioning_systemone_provider_name")
+    @classmethod
+    def _validate_decisioning_systemone_provider_name(cls, value: str) -> str:
+        text = value.strip().lower()
+        if not text or len(text) > 80:
+            raise ValueError("decisioning_systemone_provider_name must be 1-80 characters")
+        if not text[0].isalnum() or not all(ch.isalnum() or ch in "._-" for ch in text):
+            raise ValueError(
+                "decisioning_systemone_provider_name must be a lowercase identifier of [a-z0-9._-]"
+            )
+        return text
+
+    @field_validator("decisioning_systemone_timeout_seconds")
+    @classmethod
+    def _validate_decisioning_systemone_timeout(cls, value: float) -> float:
+        if not 0 < value <= 60:
+            raise ValueError("decisioning_systemone_timeout_seconds must be in (0, 60]")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_explicit_decision_provider(self) -> Settings:
+        """Make the provider choice and its configuration agree, at boot.
+
+        Three failures are refused here rather than at request time:
+
+        * a provider named without the configuration it cannot run without
+          (an MCP endpoint, an HTTP endpoint, a System One key) — a guaranteed
+          runtime failure belongs at boot;
+        * a System One endpoint configured but not selected, because selecting it
+          is the decision to disclose approved facts and must be explicit;
+        * an unknown provider name (handled by the field validator).
+        """
+        provider = self.decisioning_provider
+        if provider == "mcp" and self.decisioning_mcp_endpoint is None:
+            raise ValueError("decisioning_provider=mcp requires decisioning_mcp_endpoint")
+        if provider == "http" and self.decisioning_http_endpoint is None:
+            raise ValueError("decisioning_provider=http requires decisioning_http_endpoint")
+        if provider == "systemone":
+            if not self.decisioning_systemone_api_key:
+                # An unauthenticated System One call is a guaranteed 401. Failing
+                # here keeps the key's absence visible instead of turning every
+                # advisory into an unexplained provider error.
+                raise ValueError(
+                    "decisioning_provider=systemone requires decisioning_systemone_api_key"
+                )
+        elif self.decisioning_systemone_endpoint is not None:
+            raise ValueError(
+                "decisioning_systemone_endpoint is set but decisioning_provider is not "
+                "'systemone'; the state-aware provider must be selected explicitly"
+            )
+        return self
 
     @model_validator(mode="after")
     def _require_mcp_tool_name_with_endpoint(self) -> Settings:
