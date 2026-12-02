@@ -161,9 +161,8 @@ contain, so a composer that tried would fail rather than leak.
 
 Evidence discovery goes through `UseCase._can_read_note`, the non-raising form of
 the same check `GET /notes/{id}` uses. `tests/architecture/test_note_authorization_boundaries.py`
-asserts there is exactly one call site of `authorization.decide(note=...)` in the
-application layer, so a second module cannot ask the readability question
-differently.
+allows a note-authorization `decide` call in exactly one module (`use_cases/base.py`),
+so a second module cannot ask the readability question differently.
 
 The judgment service is optional and advisory: it is a separate port
 (`application/ports/decisioning.py`), off by default, and its opinion can only
