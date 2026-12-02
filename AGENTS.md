@@ -182,9 +182,22 @@ things that are easy to get wrong and expensive to rediscover.
 - Search/filter/sort are server-side (the hook passes `q`/`view`/`folder_id`/
   `starred`/`sort` to `listNotes` and renders what returns). The search box is
   debounced; do not fetch unauthorized notes and filter in the browser.
+- **The note list is paged, so `notes` is a prefix, not the whole set.** The
+  workspace sends `limit=NOTES_PAGE_SIZE` and appends with `loadMoreNotes`; never
+  treat `notes` as complete (no client-side totals, no "there are none left"
+  claims from its length — `notesTotal` and `hasMoreNotes` are the source of
+  truth). The cursor advances by the rows the **server** returned, not by what
+  survived id de-duplication, because offset paging is not a snapshot. Every
+  replacing load bumps a generation and the hook drops pages issued under an old
+  one; `loadMoreNotes` also refuses while `loadingNotes`, because a page issued
+  during a reload would carry the old cursor into the new filters. Two known
+  limits, both deliberate: offset paging can skip a note deleted between pages
+  until a reload, and `hasMoreNotes` is a cursor comparison, not a promise.
 - Component tests run against `src/test/fakeApiClient.ts`, which mirrors the
   backend's authorization rules. Keep the fake honest: it is what proves the UI
-  works against a correct backend.
+  works against a correct backend. It pages by default (20, like the server) and
+  reports the whole authorized set as `meta.total`; a double that returned every
+  note would let a caller depend on a list shape the real route never returns.
 - `styles.css` holds the base design tokens/layout; `styles.workspace.css`
   (imported after it in `main.tsx`) holds the Drive-style workspace styles.
 

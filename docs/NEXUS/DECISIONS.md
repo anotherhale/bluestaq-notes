@@ -559,3 +559,38 @@ an external change observed through them leaves a stale-but-clean view. The 409 
 remains the designed signal for a stale save, and the previous behaviour (a dirty flag that fired
 on a star toggle for entity-bearing content) was an accident of the old comparison, not a
 detector.
+
+---
+
+## D-104 — The client owns the note-list page cursor, and refuses to page a list being replaced (NEX-137, `8903ce9`)
+
+**Context.** `GET /notes` has taken `limit`/`offset` and returned `meta.total` since it was paged,
+and the frontend never sent either: the list said "Showing 20 of 33 notes." and the other thirteen
+were unreachable. Adding a control raises questions the ticket does not answer — who decides the
+page size, what the cursor advances by, and what happens to a page that is in flight when the list
+underneath it changes.
+
+**Decision.** The workspace owns a cursor and the page size, sends `limit=NOTES_PAGE_SIZE`
+explicitly, and advances the cursor by the number of rows the **server** returned rather than by
+the number that survived de-duplication. Every load that replaces the list bumps a generation, and
+a page is merged only if it was issued under the current one; `loadMoreNotes` also refuses to run
+while such a load is in flight.
+
+**Why not the alternatives.**
+
+- *Let the server default decide the page size.* The default is a deployment setting, so how many
+  notes a user can reach would be decided by something the client neither chose nor displays.
+- *Advance the cursor by `notes.length` after merging.* An overlapping page (a note edited between
+  two requests can slide forward) would leave the cursor short and the same rows would be fetched
+  again, so a user with a busy dataset could never reach the end.
+- *Rely on the generation guard alone for an in-flight page during a reload.* It discards answers
+  issued *before* the reload, not a page issued *during* it: that page goes out against the new
+  filters with the old cursor and lands after the replacement, so the list shows page 1 and a
+  window from the middle of the new set with the pages between them missing. Found in review, not
+  before it — the guard is pinned by a test that fails without it.
+
+**Cost, stated plainly.** Paging is offset-based, so a note deleted between two pages can be
+skipped until the next reload; a snapshot cursor is the fix and it is not what the endpoint offers.
+The fake client now pages by default (20, like the server) and reports the whole authorized set as
+`meta.total`, so a test cannot silently depend on a list shape the real route never returns.
+

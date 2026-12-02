@@ -14863,3 +14863,114 @@ Survey again. Blocked work is unchanged: Issue #7 needs a real Jev/System One
 vendor contract and PR #10 targets `main` rather than `ai-dev`; both are owner
 decisions. Issue #18 (P0 autonomous recovery) remains tracked and is explicitly
 not a prerequisite for development.
+
+---
+
+## NEX-137 (run `NEX-2026-12-01-137`) — thirteen notes nobody could reach
+
+**Status: VERIFIED — merged to `ai-dev` as squash `8903ce9`; CI 4/4 green at
+`7901001`; THEMIS `APPROVE_WITH_NOTES` at `7901001`, 0 remediation cycles.**
+
+### The defect, as the product showed it
+
+The list said **"Showing 20 of 33 notes."** and stopped. The endpoint has taken
+`limit`/`offset` and returned `meta.total` since it was paged; the client sent
+neither, so for any user with more than a page there were notes the product could
+not reach — thirteen of them in the seeded database. It was found by using the
+app, not by reading the backlog, and the hint that reported the total made it
+worse by naming the size of the gap.
+
+### What changed
+
+Paging lives in `useWorkspace` (the only stateful layer — the repo's rule, not a
+preference): a `NOTES_PAGE_SIZE` constant sent explicitly, a cursor plus an
+`exhausted` flag, `loadMoreNotes`, `hasMoreNotes`, and `mergeNotePages` which
+de-duplicates by id. Two invariants do the hard work:
+
+- **The cursor advances by the rows the server returned**, not by the rows that
+  survived de-duplication. Offset paging is not a snapshot, so an overlapping
+  page is expected; advancing by what survives would re-fetch the same window
+  forever for an active dataset.
+- **Every replacing load owns a generation**, and a page is merged only if it was
+  issued under the current one. That is what keeps a previous identity's, folder's
+  or search's page out of a workspace it no longer describes — including the case
+  where the identity switch itself fails, so `selectIdentity` bumps the
+  generation rather than waiting for the reload that may never come.
+
+`NoteWorkspace` renders the control beside the count and *removes* it at the end
+rather than disabling it: an inert button would claim there is more.
+
+### The race the implementation did not have a test for
+
+Review, not implementation, found this: the Load more control stays on screen
+through a view change, a folder change, a search or Refresh, while the notes and
+cursor it renders describe the list being replaced. A click in that window issued
+a page against the **new** filters with the **old** cursor, and its answer landed
+*after* the replacement — so the list showed page 1 and a window from the middle
+of the new set, with the pages between them missing. The generation guard does not
+cover it, because the page is issued *after* the bump, not before.
+
+`loadMoreNotes` now returns while `loadingNotes`, and the button is disabled for
+the same window. The test fails when the guard is removed (mutation M18), so the
+fix is pinned rather than described.
+
+### Determinism, and a test that would have been vacuous
+
+Appending offset windows turns any tie in the sort order into a visible defect:
+tied rows can be returned twice in one window and skipped in the next. The SQL
+repository already ended its `ORDER BY` with `notes.id`, and **nothing tested it**.
+
+A behavioural test cannot: on SQLite the accessible-set query is planned as a
+primary-key lookup, so tied rows come back in id order with or without the
+tiebreaker, and a scrambled-insertion test passes either way — verified by
+mutating the source before writing the test. The ordering clause is therefore
+pinned directly, per sort key, and the paging test covers what *is* observable:
+the windows partition the set and `total` matches it.
+
+### Validation
+
+`npm run typecheck` (`tsc -b --force`) clean · `npm run lint` clean · `npm test`
+**352 passed** (27 files) · `npm run build` ok · integration **20 passed** against
+a live dev backend · `ruff format --check` 419 files unchanged · `ruff check`
+clean · `mypy` clean (175 files) · `pytest` **2783 passed / 4 skipped** · CI
+**4/4 green at `7901001`** — runs `46787082830` (pull_request) and `46787075718`
+(push), read per job and per step, migrations included.
+
+Mutation battery at the reviewed SHA: **17/18 frontend mutants killed** and the
+backend ordering mutant killed (the 6 parametrised tests). The survivor, M4 (the
+fake's `id` tie-break), is an **equivalent mutant**: `Array#sort` is stable and
+the fake's store is already in id order, so it changes no observable output. It is
+kept because it mirrors SQL, where row order is not guaranteed, and recorded as a
+known gap rather than claimed as coverage.
+
+Live check as a persona on the seeded 13-user database: `Showing 20 of 33 notes.
+[Load more]` → one click → `Showing 33 of 33 notes.` with no affordance left →
+**Refresh** → back to 20 of 33 with the button restored.
+
+### THEMIS
+
+`APPROVE_WITH_NOTES` at `7901001`, **0 remediation cycles**, three LOW findings:
+the count reads "Showing 1 of 1 notes" for a single note; the fake validates
+`limit`/`offset` bounds but not integrality, where the route answers 422; and
+offset paging can skip a note deleted between two pages, which is inherent to the
+endpoint but was undocumented. Recorded with `nexus_review record`; `check`
+returned `APPROVED` for the live head with CI `GREEN`, and the merge followed.
+
+### What this cost, and why it was worth it
+
+The slice is 9 files, +849/−15, of which two thirds is tests. The interesting part
+is that the first draft was green and *still* had a gap: every test exercised a
+page arriving from one workspace, none exercised the window in which a page is
+issued for a workspace that is being replaced. That is the second time in three
+runs that review found a test-shaped hole rather than a logic error (NEX-136 was
+a vacuous assertion), and the detector is the same both times — think about which
+*interleaving* the assertions cannot see.
+
+### Next best action
+
+Survey again. Blocked work is unchanged: Issue #7 needs a real Jev/System One
+vendor contract, PR #10 targets `main` rather than `ai-dev`, and Issue #18 remains
+tracked without being a prerequisite. The remaining Issue #2 console candidate
+(unit/team delete) still needs a product decision about what happens to a team's
+members and a unit's children, so it is an owner question rather than a slice.
+

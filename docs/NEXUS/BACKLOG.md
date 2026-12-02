@@ -5058,3 +5058,57 @@ reviewed SHA.
 the draft, so an external change observed through them leaves a stale-but-clean
 view. The 409 conflict banner is the designed signal; this is unchanged in
 safety and out of scope here.
+
+---
+
+## NEX-137 — Page the note list and load the rest on demand
+
+| Field | Value |
+| --- | --- |
+| Phase | demo-readiness |
+| Priority | P1 (correctness) |
+| Status | **VERIFIED** (merged to `ai-dev` as squash `8903ce9`; CI 4/4 green at `7901001`; THEMIS `APPROVE_WITH_NOTES` at `7901001`, 0 remediation cycles) |
+| Dependencies | none |
+| Source | observed in the product as a persona (`Showing 20 of 33 notes.` with no control) |
+
+**Objective:** every note the server is willing to return must be reachable from
+the product.
+
+**Defect.** `GET /notes` has taken `limit`/`offset` and returned `meta.total`
+since the list was paged; `frontend/src/api/client.ts` never sent either, so the
+list rendered the first page and stopped. Thirteen notes in the seeded database
+were unreachable, and the hint that reported the total read as a dead end.
+
+**Acceptance criteria**
+
+- The fake API client honours `limit`/`offset` and reports the size of the
+  caller's whole authorized set as `meta.total`.
+- The workspace owns a page size and a cursor, offers `loadMoreNotes` and
+  `hasMoreNotes`, de-duplicates by note id, resets paging on reload and identity
+  change, and drops responses issued for a workspace the user has left.
+- The workspace offers the control beside an accurate count, hides it when
+  nothing remains, reports a failed page without discarding what is on screen,
+  and issues one request per click.
+- Note paging is deterministic: every sort key the route accepts ends its
+  `ORDER BY` with `notes.id`.
+- No change to the API contract, authorization, ownership/sharing, or the
+  optimistic-concurrency contract.
+
+**Required tests:** fake-client paging; hook-level paging including the final
+partial page, an empty page, duplicates, reload, identity change and a failed
+page; an App-level test where the remaining notes become visible; a backend test
+pinning the ordering tiebreaker.
+
+**Outcome:** all criteria verified. THEMIS `APPROVE_WITH_NOTES` at `7901001`
+(three LOW findings, no remediation cycle) after the review pass found a real
+race — a page issued while a replacing load was in flight could interleave with
+the replacement and leave a gap in the list — which was fixed before the reviewed
+SHA and pinned by a test that fails without the guard. 17/18 frontend mutants
+killed plus the backend ordering mutant; the survivor (the fake's id tie-break)
+is an equivalent mutant under the store's stable `Array#sort` and is recorded as
+a known gap.
+
+**Known limits:** offset paging can skip a note deleted between two pages until
+a reload; and the backend ordering test asserts the clause rather than the rows,
+because SQLite plans the accessible-set query as a primary-key lookup and a
+behavioural test would pass with the tiebreaker removed.
