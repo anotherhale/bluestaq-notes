@@ -15081,3 +15081,37 @@ Survey again. Blocked work is unchanged: Issue #7 (vendor contract), PR #10
 (unit/team delete) still needs the product decision about a team's members and a
 unit's children, so it stays an owner question.
 
+## NEX-141 — The seed reports what it wrote (PR #62)
+
+**Selected because** the NEX-139 review left it behind: the same
+predicted-instead-of-measured defect that self-review had just fixed for audit
+events survived one line above, in the line that reports the notes.
+
+**Problem.** `notes-service showcase` printed `len(dataset.users)` and friends
+under "seeded showcase dataset". Seeding is idempotent, so a second run inserted
+nothing and still claimed seven users, 26 folders, 36 notes, 57 shares and 50
+stars. Reproduced by mutation before the fix: the old code prints
+`seeded showcase dataset: 7 users, 26 folders, 36 notes, 57 shares, 50 stars`
+on a run whose organization line says `already present` and `0 audit events`.
+
+**Change.** `count_rows(session)` snapshots every application table and
+`row_delta(before, after)` diffs two snapshots — the counterpart to the existing
+`reset_demo_data` counts. `_cmd_showcase` takes a snapshot before seeding and
+after committing, and reports the difference: `wrote 7 users, …` on a first run,
+`wrote nothing: the showcase dataset is already present` when there is nothing to
+do. Nothing in the domain, the ports or the repositories changed.
+
+**Tests.** Four persistence cases (`TestSeedReport`) — a first seed reports the
+documented rows, a second reports zeros, a partial reseed reports only the
+missing note, and a mismatched snapshot cannot lose a table — plus three
+command-level cases that drive the real `cli.main` against a real SQLite file and
+assert the transcript. The command tests are the load-bearing ones: the defect
+lived in the report, so a fake seed would have agreed with it. **Mutation check:**
+restoring the old report fails both command tests.
+
+**Gates.** ruff format 421 files · ruff check clean · mypy no issues in 176 files
+· full suite **2827 passed, 4 skipped** (from 2820).
+
+**Next best action.** Survey again: Issue #7 and PR #10 are owner decisions,
+Issue #18 is tracked but not a prerequisite, and the unit/team delete candidate
+still needs the product decision about a team's members and a unit's children.

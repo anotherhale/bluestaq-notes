@@ -5164,3 +5164,34 @@ Full suite 2820 passed / 4 skipped; ruff and mypy clean; CI 4/4 green at
 non-member to a team answers `422`, which confirms the user id exists to an
 admin caller.
 
+## NEX-141 — The seed reports what it wrote, not what it would have written
+
+**Status:** in progress (PR #62).
+
+**Found by** the NEX-139 review: `notes-service showcase` printed
+`len(dataset.users)` and friends under the heading *"seeded showcase dataset"*.
+Seeding is idempotent, so a second run inserted nothing and still reported seven
+users, 26 folders, 36 notes, 57 shares and 50 stars. The same defect the NEX-139
+self-review had just fixed one line above, for audit events, survived in the line
+that reports the notes: a **derived value standing in for a measured one**.
+
+**Why it matters:** the report is the only feedback a demo operator gets. An
+operator who runs the command twice to confirm a rebuild read "seeded 36 notes"
+both times, and could not tell a no-op from a write.
+
+**Acceptance criteria**
+
+1. The command reports the rows it actually inserted, per table.
+2. A run with nothing to do says so, and says nothing was written.
+3. A partial reseed reports only the missing rows.
+4. The counts are measured from the database, not read off the dataset spec.
+
+**Slice:** `count_rows` / `row_delta` in `infrastructure/db/showcase_seed.py`
+(the counterpart to `reset_demo_data`); the CLI snapshots before/after and
+reports the difference; `docs/DEMO_DATA.md` shows both transcripts.
+
+**Tests:** four persistence cases (first seed, second seed, partial reseed,
+mismatched snapshot) plus three command-level cases that drive the real
+`cli.main` against a real SQLite file — because the defect was in the *report*,
+a fake would have agreed with it. Mutation check: restoring the old report fails
+both command tests.
