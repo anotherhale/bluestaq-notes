@@ -661,6 +661,51 @@ permission the caller could gain, so it is not a `403`.
 
 ---
 
+## Decisioning (advisory only)
+
+The judgment surface is a demonstration of the `DecisionProvider` path, not an
+approval API. Nothing here can grant, deny or change a permission; the approval
+workflow remains the only path to a decision.
+
+### `GET /api/v1/decisioning/status`
+
+Authenticated, rate limited. Reports the provider this process would ask, the
+model id (public configuration), the acceptance threshold, and the closed set of
+scenario names. It does not report the endpoint or any credential.
+
+```json
+{
+  "enabled": false,
+  "provider_name": "stub",
+  "model": null,
+  "min_confidence": 0.5,
+  "advisory_only": true,
+  "scenarios": ["admin_access_review", "note_share_risk"]
+}
+```
+
+### `POST /api/v1/decisioning/scenarios/{scenario}`
+
+Authenticated, rate limited. Runs one synthetic scenario — the facts are written
+into the use case, so no note, user or organisation record is read — and returns
+each question's advisory result alongside **the exact approved state that was
+sent** (`state`, `state_fields`, `excluded_context_fields`,
+`over_cap_context_fields`).
+
+Every question carries `outcome`, `accepted`, `confidence`, `score`/`choice`/
+`probabilities`, `abstention_reason`, `threshold`, `explanation` and
+`context_hash`. `advisory_only` is always `true`. An unknown scenario is `404`.
+
+Errors: `401` unauthenticated; `404` unknown scenario; `429` rate limited.
+
+> **Integration status.** The default provider is the offline stub, which
+> abstains under any real threshold. The `systemone` adapter is implemented but
+> its wire contract is **not verified against an authoritative vendor contract**
+> and no live call is recorded — see `docs/JEV_MCP_INTEGRATION.md` §6.1 before
+> enabling it.
+
+---
+
 ## Meta
 
 | Endpoint | Purpose |

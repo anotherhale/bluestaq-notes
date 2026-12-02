@@ -163,7 +163,10 @@ vendor contract is available.** No API, MCP, or protocol documentation for Jev /
 System One exists in this repository or is reachable to this agent. Writing an
 adapter against a guessed endpoint, tool name, or argument shape would be
 inventing a contract — exactly what issue #7 forbids — and would produce a
-"working" integration that fails against the real service.
+"working" integration that fails against the real service. This applies to both
+the MCP transport above and the native System One adapter added by NEX-140
+(§6.1): both are implemented and tested against a mocked transport, not against a
+vendor.
 
 What unblocks it is concrete and small:
 
@@ -179,6 +182,46 @@ Until then, `DecisioningEnabled` with no endpoint configured uses the stub, whic
 abstains under any real threshold — so the platform behaves deterministically and
 never treats a non-existent judgment as authority.
 
+### 6.1 The state-aware System One adapter — implemented, not verified live
+
+NEX-140 adds `SystemOneDecisionProvider`, a third transport behind the same
+`DecisionProvider` port. It is *state-aware*: it is shown the envelope's approved
+facts (`ApprovedState`) rather than a digest, so it is reachable only by naming
+`DECISIONING_PROVIDER=systemone`, and `Settings` refuses a System One endpoint
+that was not selected.
+
+What is implemented and tested:
+
+- selection and boot validation: the key is required, the endpoint must be
+  `https://`, the timeout is bounded, and an endpoint without the explicit
+  selection is refused;
+- the outbound body — an approved state plus one typed question (`noul`,
+  `choice`, `score`), worded from the closed question catalogue (a named
+  `DecisionQuestion`, or the kind's fixed wording);
+- response mapping for each answer shape, with every malformed shape, wrong
+  answer type, out-of-range probability and unknown label abstaining;
+- bounded reads (`MAX_RESPONSE_BYTES`), https-only transport, timeouts, and no
+  credential in a repr, a message or an error body;
+- the shared conformance suite and the provider-neutrality architecture tests.
+
+What is **not** verified:
+
+- **The wire shape.** The adapter is written against the shape recorded in
+  `infrastructure/decisioning/systemone_wire.py`: prose `state` plus typed
+  questions, `noul` / `choice` / `score` answers, probability distributions,
+  `|2p - 1|` as the confidence for a yes/no answer, and an expected rubric level
+  rescaled by `len(rubric) - 1`. **No authoritative vendor contract for that
+  shape is present in this repository, and no live request is recorded here.** The
+  adapter's tests use `httpx.MockTransport`; no test makes a live call.
+- **The endpoint and model defaults** (`https://opencode.ai/inference/systemone/v1/systemone`,
+  `jev-1.13-free`) are the values recorded in the adapter, not a deployment that
+  has answered.
+
+Consequence: `DECISIONING_PROVIDER=systemone` is not a working production
+integration until a recorded live request/response and a conformance run against
+it exist. The default adapter remains the offline stub, which abstains under any
+real threshold. What unblocks it is the same list as §6, plus that recording.
+
 ## 7. Testing and evidence
 
 - `tests/agent/test_mcp_decision_provider.py` — construction guards; the outgoing
@@ -188,6 +231,20 @@ never treats a non-existent judgment as authority.
   through the real `EvaluateDecision` use case.
 - `tests/agent/test_decision_provider_conformance.py` — the contract every
   adapter must satisfy; the MCP adapter passes the same suite as the stub.
+- `tests/agent/test_systemone_decision_provider.py` — the state-aware adapter over
+  `httpx.MockTransport`: what leaves (endpoint, bearer credential, approved state,
+  typed question, no free text), each native answer shape, every malformed shape
+  named individually, and the credential never escaping a repr, message or error
+  body.
+- `tests/agent/test_approved_state_and_questions.py` — the approved state contains
+  only included fields, is deterministic and name-sorted, cannot be forged with
+  control characters, is capped, and every `DecisionKind` has fixed wording.
+- `tests/agent/test_context_envelope.py`, `tests/agent/test_decisioning.py` —
+  `ContextHash` and `ApprovedState` cannot be minted outside an envelope, and a
+  `RESTRICTED` ceiling is impossible.
+- `tests/agent/test_decision_provider_selection.py` — the explicit
+  `DECISIONING_PROVIDER` selection, the boot refusals (key required, endpoint
+  without selection), and the provider actually wired.
 - `tests/bootstrap/test_decision_provider_selection.py` — MCP config validation
   (https, tool-name coupling, timeout) and selection (MCP endpoint selects the
   adapter; MCP wins when both are set). Proven load-bearing: neutering the MCP
