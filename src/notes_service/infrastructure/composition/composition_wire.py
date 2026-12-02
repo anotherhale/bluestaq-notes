@@ -207,11 +207,18 @@ def _finding(
     newest = max(ref.item.updated_at for ref in refs)
     status = status_for(refs, conflicts=conflicts, now=brief.now, newest=newest)
 
+    # A title can be derived from the theme; a summary cannot be derived without
+    # inventing prose, so a finding without one is a rejection rather than a
+    # heading over nothing.
+    summary = _text(raw.get("summary"), "summary", MAX_SUMMARY_LENGTH)
+    if not summary:
+        raise CompositionRejected("composer returned an empty summary")
+
     return Finding(
         priority=position,
         topic=topic,
         title=_text(raw.get("title"), "title", MAX_TITLE_LENGTH) or topic.value.replace("_", " "),
-        summary=_text(raw.get("summary"), "summary", MAX_SUMMARY_LENGTH),
+        summary=summary,
         status=status,
         confidence=confidence_for(refs, status=status, newest=newest, now=brief.now, brief=brief),
         rationale=_text(raw.get("rationale"), "rationale", MAX_RATIONALE_LENGTH),
@@ -270,7 +277,9 @@ def _text(raw: object, field: str, limit: int) -> str:
     text = " ".join(raw.split())
     if len(text) <= limit:
         return text
-    window = text[:limit]
+    # The ellipsis is part of the bound, so a single unbroken token cannot yield a
+    # limit+1 string that the domain would then refuse.
+    window = text[: limit - 1]
     space = window.rfind(" ")
     return (window[:space] if space > 0 else window).rstrip(" ,;:-") + "\u2026"
 

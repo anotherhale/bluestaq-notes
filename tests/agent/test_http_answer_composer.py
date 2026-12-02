@@ -253,6 +253,43 @@ def test_a_finding_with_no_source_is_rejected() -> None:
         )
 
 
+def test_a_finding_with_no_summary_is_rejected() -> None:
+    """A missing summary must be a rejection, not a domain crash.
+
+    ``Finding`` refuses an empty summary, so a composer that omits it would raise
+    ``ValidationError`` out of this module and break the "a rejection is the only
+    failure mode" contract the caller relies on.
+    """
+    brief = _brief(_item("note-1"))
+
+    with pytest.raises(CompositionRejected):
+        composition_from_payload(
+            _payload(findings=[{"source_ids": ["s1"], "title": "x", "rationale": "z"}]),
+            brief,
+        )
+
+
+def test_a_single_unbroken_token_is_clipped_within_the_domain_limit() -> None:
+    """The ellipsis counts against the bound, so clipping cannot overshoot it."""
+    brief = _brief(_item("note-1"))
+
+    composed = composition_from_payload(
+        _payload(
+            findings=[
+                {
+                    "source_ids": ["s1"],
+                    "title": "x",
+                    "summary": "z" * 5_000,
+                    "rationale": "because",
+                }
+            ]
+        ),
+        brief,
+    )
+
+    assert len(composed.findings[0].summary) <= 1_200
+
+
 def test_a_duplicate_source_is_rejected() -> None:
     brief = _brief(_item("note-1"))
 
@@ -449,6 +486,25 @@ def test_an_unsafe_configuration_cannot_be_constructed(kwargs: dict[str, Any]) -
 # --------------------------------------------------------------------------
 
 
+@pytest.fixture
+def isolated_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Settings read the process environment and a ``.env`` file.
+
+    Without this, a developer who has exported ``ASK_COMPOSER_ENDPOINT`` to try the
+    feature sees these tests fail for a reason that has nothing to do with the
+    code.
+    """
+    for name in (
+        "ASK_COMPOSER",
+        "ASK_COMPOSER_ENDPOINT",
+        "ASK_COMPOSER_API_KEY",
+        "ASK_COMPOSER_MODEL",
+        "ASK_COMPOSER_PROVIDER_NAME",
+        "ASK_COMPOSER_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 def _settings(**overrides: Any) -> Settings:
     base: dict[str, Any] = {
         "environment": "development",
@@ -456,28 +512,28 @@ def _settings(**overrides: Any) -> Settings:
         "database_url": "sqlite:///./test.db",
     }
     base.update(overrides)
-    return Settings(**base)
+    return Settings(_env_file=None, **base)  # type: ignore[call-arg]
 
 
-def test_the_default_composer_is_deterministic() -> None:
+def test_the_default_composer_is_deterministic(isolated_env: None) -> None:
     assert _settings().ask_composer == "deterministic"
 
 
-def test_selecting_the_model_composer_requires_an_endpoint() -> None:
+def test_selecting_the_model_composer_requires_an_endpoint(isolated_env: None) -> None:
     with pytest.raises(ValueError, match="requires ask_composer_endpoint"):
         _settings(ask_composer="model")
 
 
-def test_an_endpoint_without_selection_is_refused() -> None:
+def test_an_endpoint_without_selection_is_refused(isolated_env: None) -> None:
     with pytest.raises(ValueError, match="must be selected explicitly"):
         _settings(ask_composer_endpoint=_ENDPOINT)
 
 
-def test_an_unknown_composer_is_refused() -> None:
+def test_an_unknown_composer_is_refused(isolated_env: None) -> None:
     with pytest.raises(ValueError, match="ask_composer must be one of"):
         _settings(ask_composer="llm")
 
 
-def test_a_plaintext_composer_endpoint_is_refused() -> None:
+def test_a_plaintext_composer_endpoint_is_refused(isolated_env: None) -> None:
     with pytest.raises(ValueError, match="https"):
         _settings(ask_composer="model", ask_composer_endpoint="http://composer.test/answer")
