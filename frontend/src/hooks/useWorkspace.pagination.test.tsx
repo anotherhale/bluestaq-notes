@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/errors";
-import type { NoteList, NoteListQuery } from "../api/types";
+import type { CurrentUser, NoteList, NoteListQuery } from "../api/types";
 import { FAKE_ALICE, FAKE_BOB, FakeApiClient } from "../test/fakeApiClient";
 import { useWorkspace } from "./useWorkspace";
 
@@ -32,15 +32,27 @@ async function boot(api: FakeApiClient) {
   return result;
 }
 
-/** A fake whose note page is returned only when the test says so. */
+/** A fake whose note pages are returned only when the test says so. */
 class GatedNotePages extends FakeApiClient {
   readonly requests: NoteListQuery[] = [];
-  private readonly gated: Set<number>;
-  private pending: Array<() => void> = [];
+  /** Gate every later request, not just the offsets named at construction. */
+  gateAll = false;
+  private readonly gatedOffsets: Set<number>;
+  private pending: Array<{ offset: number; deliver: () => void }> = [];
+  /** Make the next `/me` read fail, as a flaky identity switch would. */
+  failCurrentUser = false;
 
   constructor(gatedOffsets: number[]) {
     super();
-    this.gated = new Set(gatedOffsets);
+    this.gatedOffsets = new Set(gatedOffsets);
+  }
+
+  override getCurrentUser(): Promise<CurrentUser | null> {
+    if (this.failCurrentUser) {
+      this.failCurrentUser = false;
+      return Promise.reject(new ApiError({ message: "Could not reach the backend", status: 0 }));
+    }
+    return super.getCurrentUser();
   }
 
   override listNotes(query: NoteListQuery = {}): Promise<NoteList> {
@@ -48,18 +60,27 @@ class GatedNotePages extends FakeApiClient {
     // Snapshot the answer now, under the identity the caller asked as; the
     // delay happens after the backend would already have responded.
     const answer = super.listNotes(query);
-    if (!this.gated.has(query.offset ?? 0)) return answer;
+    const offset = query.offset ?? 0;
+    if (!this.gateAll && !this.gatedOffsets.has(offset)) return answer;
     return new Promise<NoteList>((resolve) => {
-      this.pending.push(() => void answer.then(resolve));
+      this.pending.push({ offset, deliver: () => void answer.then(resolve) });
     });
   }
 
-  release(): void {
-    const pending = this.pending;
-    this.pending = [];
+  /** Deliver the held pages whose offset the predicate accepts. */
+  releaseOn(match: (offset: number) => boolean): void {
+    const held = this.pending;
+    const keep: typeof held = [];
+    const deliver: typeof held = [];
+    for (const page of held) (match(page.offset) ? deliver : keep).push(page);
+    this.pending = keep;
     act(() => {
-      for (const deliver of pending) deliver();
+      for (const page of deliver) page.deliver();
     });
+  }
+
+  releaseAll(): void {
+    this.releaseOn(() => true);
   }
 
   requestsAt(offset: number): NoteListQuery[] {
@@ -182,7 +203,7 @@ describe("useWorkspace — note list pagination", () => {
     await waitFor(() => expect(result.current.notesTotal).toBe(0));
     await waitFor(() => expect(result.current.loadingNotes).toBe(false));
 
-    api.release();
+    api.releaseAll();
     await waitFor(() => expect(result.current.loadingMoreNotes).toBe(false));
 
     expect(result.current.notes).toEqual([]);
@@ -201,19 +222,51 @@ describe("useWorkspace — note list pagination", () => {
     });
     expect(api.requestsAt(PAGE_SIZE)).toHaveLength(1);
 
+    // Hold Bob's page too, so the workspace is observed while the previous
+    // identity's page is the only answer that could land.
+    api.gateAll = true;
     act(() => result.current.selectIdentity(FAKE_BOB));
     await waitFor(() => expect(result.current.currentUser?.id).toBe(FAKE_BOB));
-    await waitFor(() =>
-      expect(result.current.notes.map((note) => note.id)).toEqual(bobIds),
-    );
 
-    api.release();
+    api.releaseOn((offset) => offset === PAGE_SIZE);
     await waitFor(() => expect(result.current.loadingMoreNotes).toBe(false));
+
+    // Alice's page arrived after the switch: it must be dropped outright.
+    expect(result.current.notes).toEqual([]);
+    expect(result.current.notesTotal).toBe(0);
+
+    api.releaseOn((offset) => offset === 0);
+    await waitFor(() => expect(result.current.notes.map((note) => note.id)).toEqual(bobIds));
 
     const ids = result.current.notes.map((note) => note.id);
     expect(ids).toEqual(bobIds);
     expect(ids.some((id) => aliceIds.includes(id))).toBe(false);
     expect(result.current.notesTotal).toBe(3);
+    expect(result.current.hasMoreNotes).toBe(false);
+  });
+
+  it("does not revive the previous user's notes when the switch fails", async () => {
+    const api = new GatedNotePages([PAGE_SIZE]);
+    seedNotes(api, FAKE_ALICE, 33);
+    seedNotes(api, FAKE_BOB, 3);
+    const result = await boot(api);
+
+    act(() => {
+      void result.current.loadMoreNotes();
+    });
+    expect(api.requestsAt(PAGE_SIZE)).toHaveLength(1);
+
+    // The switch never resolves to a user, so nothing reloads the list: the
+    // page Alice asked for is the only answer that can still arrive.
+    api.failCurrentUser = true;
+    act(() => result.current.selectIdentity(FAKE_BOB));
+    await waitFor(() => expect(result.current.error?.message).toBe("Could not reach the backend"));
+
+    api.releaseAll();
+    await waitFor(() => expect(result.current.loadingMoreNotes).toBe(false));
+
+    expect(result.current.notes).toEqual([]);
+    expect(result.current.notesTotal).toBe(0);
     expect(result.current.hasMoreNotes).toBe(false);
   });
 
@@ -264,7 +317,7 @@ describe("useWorkspace — note list pagination", () => {
       void result.current.loadMoreNotes();
       void result.current.loadMoreNotes();
     });
-    api.release();
+    api.releaseAll();
 
     await waitFor(() => expect(result.current.notes).toHaveLength(33));
     expect(api.requestsAt(PAGE_SIZE)).toHaveLength(1);

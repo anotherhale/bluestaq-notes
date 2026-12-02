@@ -186,6 +186,12 @@ export function useWorkspace(api: NotesApi): Workspace {
    * instead of refetching the same rows forever. `exhausted` is set when a page
    * comes back empty: the server then has nothing more to give even if `total`
    * still claims otherwise.
+   *
+   * Invariant: only a load that owns the list writes this (`loadNotes` starts
+   * it, `loadMoreNotes` advances it). Clearing the workspace clears `notes` and
+   * `notesTotal` and leaves the cursor alone — `hasMoreNotes` compares the
+   * cursor against the total, so zero notes means "nothing more" until the next
+   * load lands.
    */
   const [notePage, setNotePage] = useState<{ offset: number; exhausted: boolean }>({
     offset: 0,
@@ -526,7 +532,6 @@ export function useWorkspace(api: NotesApi): Workspace {
       setNotice(null);
       setNotes([]);
       setNotesTotal(0);
-      setNotePage({ offset: 0, exhausted: false });
       setFolders([]);
       setSelectedFolderId(null);
       setNoteCache({});
