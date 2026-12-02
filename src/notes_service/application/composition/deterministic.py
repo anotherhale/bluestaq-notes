@@ -53,31 +53,46 @@ STALE_AFTER_DAYS = 30
 #: Wording that marks work as *not finished*. Deliberately a fixed list: a model
 #: deciding whether a paragraph "sounds open" is exactly the inference the product
 #: must not present as a source fact.
+#:
+#: Every entry asserts non-completion on its own. Bare nouns were removed after
+#: review: "target" and "risk" are not markers of anything, so "We met the target
+#: and closed the risk" was being reported to the reader as "Documented open" —
+#: the precise overstatement this feature exists to prevent.
 _OPEN_MARKERS = (
     "not reviewed",
     "not yet",
+    "not met",
+    "not started",
+    "not starting",
+    "in progress",
     "remaining work",
-    "target",
-    "missed",
-    "gap",
+    "remains open",
+    "still open",
+    "remains unresolved",
+    "unresolved",
+    "missed the target",
+    "missed its target",
+    "misses the target",
+    "misses its target",
+    "behind target",
+    "below target",
+    "target not met",
+    "at risk",
     "blind spot",
     "open question",
     "open questions",
     "pending",
-    "needs",
-    "need to",
-    "to do",
+    "needs sign-off",
+    "needs a decision",
+    "needs decision",
+    "decision needed",
+    "draft for review",
     "before we",
     "scoped for",
-    "sign-off",
-    "decision needed",
-    "due",
-    "unresolved",
-    "risk",
+    "to do",
     "blocked",
-    "not starting",
-    "should be",
-    "would shorten",
+    "observability gap",
+    "revisit",
 )
 
 #: Confidence is bounded well below certainty on purpose. A note is a snapshot of
@@ -226,7 +241,10 @@ class DeterministicAnswerComposer:
             return FindingStatus.CONFLICTING
         if _age_days(newest, now) > STALE_AFTER_DAYS:
             return FindingStatus.STALE
-        haystack = " ".join(ref.item.excerpt.lower() for ref in refs)
+        # The section label is part of the passage a reader sees ("Open questions
+        # for Legal" says something the body alone may not), and it is the note
+        # author's own words, so reading it is still quoting the source.
+        haystack = " ".join(f"{ref.item.section or ''} {ref.item.excerpt}".lower() for ref in refs)
         if any(marker in haystack for marker in _OPEN_MARKERS):
             return FindingStatus.DOCUMENTED_OPEN
         return FindingStatus.UNKNOWN

@@ -46,6 +46,7 @@ from notes_service.application.ports.answer_composition import (
     ComposedAnswer,
     CompositionBrief,
     EvidenceRef,
+    composition_violations,
 )
 from notes_service.application.ports.authorization import AuthorizationProvider
 from notes_service.application.ports.clock import Clock
@@ -62,6 +63,7 @@ from notes_service.domain.agent.context import (
 )
 from notes_service.domain.agent.decisioning import DecisionKind, DecisionRequest
 from notes_service.domain.ask.answer import (
+    MAX_CAVEATS,
     AdvisoryState,
     AnswerMode,
     AskAnswer,
@@ -458,21 +460,14 @@ def _age_days(when: datetime, now: datetime) -> int:
 def _validate_composed(composed: object, brief: CompositionBrief) -> None:
     """Refuse a composition that could not be honestly presented.
 
-    Deliberately strict about types as well as content: a composer that returns a
-    dict, a string, or a lookalike finding has produced something the answer
-    constructor would reject later, and failing here is what lets the fallback run.
+    The rules live in the port (:func:`composition_violations`) so that "what a
+    valid composition is" has one definition, and are applied *here* rather than
+    only in ``AskAnswer`` so that a composer that breaks them falls back to the
+    deterministic one instead of turning the request into a 500.
     """
-    if not isinstance(composed, ComposedAnswer):
-        raise InvalidInput("composer did not return a ComposedAnswer")
-    if not isinstance(composed.headline, str) or not composed.headline.strip():
-        raise InvalidInput("composer returned an empty headline")
-    known = {ref.source_id for ref in brief.evidence}
-    for finding in composed.findings:
-        if not isinstance(finding, Finding):
-            raise InvalidInput("composer returned a non-Finding item")
-        for citation in finding.citations:
-            if citation.source_id not in known:
-                raise InvalidInput(f"composer cited an unknown source: {citation.source_id!r}")
+    problems = composition_violations(composed, brief)
+    if problems:
+        raise InvalidInput(problems[0])
 
 
 def _sources_for(
@@ -515,9 +510,16 @@ def _sources_for(
 
 
 def _answer_caveats(composed: ComposedAnswer, *, discovery: DiscoveryResult) -> tuple[str, ...]:
-    """The composer's caveats plus the ones only the use case can know."""
+    """The composer's caveats plus the ones only the use case can know.
+
+    The scan caveat is appended, not trusted to the composer, and a slot is
+    reserved for it: a composer that fills the answer's caveat budget would
+    otherwise push the answer over its own limit *after* the fallback check has
+    passed, turning a presentable answer into a 500.
+    """
     caveats = list(composed.caveats)
     if discovery.scan_truncated:
+        caveats = caveats[: MAX_CAVEATS - 1]
         caveats.append(
             "Only the most recently updated notes you can read were examined, so an "
             "older note that bears on this question may not be represented."

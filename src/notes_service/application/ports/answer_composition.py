@@ -30,9 +30,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import Protocol, cast, runtime_checkable
 
-from notes_service.domain.ask.answer import Finding
+from notes_service.domain.ask.answer import (
+    MAX_CAVEATS,
+    MAX_FINDINGS,
+    MAX_HEADLINE_LENGTH,
+    Finding,
+    quote_matches,
+)
 from notes_service.domain.ask.evidence import EvidenceItem
 from notes_service.domain.ask.metrics import Conflict
 from notes_service.domain.ask.topics import Topic
@@ -94,6 +100,58 @@ class ComposedAnswer:
     headline: str
     findings: tuple[Finding, ...]
     caveats: tuple[str, ...] = ()
+
+
+def composition_violations(composed: object, brief: CompositionBrief) -> tuple[str, ...]:
+    """Every reason a composition could not be presented honestly.
+
+    This is the port's contract expressed as a check rather than prose, and it
+    mirrors what :class:`~notes_service.domain.ask.answer.AskAnswer` enforces on
+    construction. The duplication is deliberate and load-bearing: an answer that
+    fails here is a *composer* failure, so the caller can fall back to the
+    deterministic composer, whereas one that fails in ``AskAnswer`` has already
+    escaped that chance and becomes a 500.
+
+    The quote check is the one that matters most. A composer is the only thing
+    that writes a citation's text, so without it a model-backed composer could put
+    words in a real note's mouth while naming a real source id.
+    """
+    if not isinstance(composed, ComposedAnswer):
+        return ("composer did not return a ComposedAnswer",)
+
+    problems: list[str] = []
+    if not isinstance(composed.headline, str) or not composed.headline.strip():
+        problems.append("composer returned an empty headline")
+    elif len(composed.headline) > MAX_HEADLINE_LENGTH:
+        problems.append(f"composer headline exceeds {MAX_HEADLINE_LENGTH} characters")
+
+    if len(composed.findings) > MAX_FINDINGS:
+        problems.append(f"composer returned more than {MAX_FINDINGS} findings")
+    if len(composed.caveats) > MAX_CAVEATS:
+        problems.append(f"composer returned more than {MAX_CAVEATS} caveats")
+
+    priorities = [finding.priority for finding in composed.findings]
+    if priorities != list(range(1, len(priorities) + 1)):
+        problems.append("composer finding priorities are not 1..n")
+
+    by_id = {ref.source_id: ref.item for ref in brief.evidence}
+    # ``cast`` because the guard is for a third-party composer: the annotation says
+    # ``tuple[Finding, ...]`` but nothing stops a model-backed composer returning
+    # something else, and that is exactly what must be caught rather than assumed.
+    for finding in cast(tuple[object, ...], composed.findings):
+        if not isinstance(finding, Finding):
+            problems.append("composer returned a non-Finding item")
+            continue
+        for citation in finding.citations:
+            item = by_id.get(citation.source_id)
+            if item is None:
+                problems.append(f"composer cited an unknown source: {citation.source_id!r}")
+                continue
+            if not quote_matches(citation.quote, item.excerpt, item.section):
+                problems.append(
+                    f"composer quote is not in the source it cites: {citation.source_id!r}"
+                )
+    return tuple(problems)
 
 
 @runtime_checkable

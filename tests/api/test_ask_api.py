@@ -543,3 +543,88 @@ def test_a_failing_judgment_provider_degrades_to_a_grounded_answer(
     assert body["provider"]["abstained_count"] > 0
     assert "provider_error" in body["provider"]["abstention_reasons"]
     assert body["diagnostics"]["advisory_ms"] >= 0.0
+
+
+# -- a composer that breaks the contract ----------------------------------
+
+
+class _FabricatingComposer:
+    """A composer that attributes words to a note that never contained them.
+
+    This is the shape of failure a model-backed composer can produce: a real
+    source id, a plausible-sounding quotation, and no relationship between them.
+    The answer must never be served.
+    """
+
+    name = "fabricating"
+
+    def compose(self, brief: object) -> object:
+        from notes_service.application.ports.answer_composition import ComposedAnswer
+        from notes_service.domain.ask.answer import Citation, Finding, FindingStatus
+
+        ref = brief.evidence[0]  # type: ignore[attr-defined]
+        return ComposedAnswer(
+            headline="Everything is resolved",
+            findings=(
+                Finding(
+                    priority=1,
+                    topic=ref.item.topic,
+                    title="All engineering issues are closed",
+                    summary="Nothing remains open anywhere in the corpus.",
+                    status=FindingStatus.UNKNOWN,
+                    confidence=0.99,
+                    rationale="the composer says so",
+                    citations=(
+                        Citation(
+                            source_id=ref.source_id,
+                            quote="Every issue in this note has been closed and verified.",
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+
+class _RaisingComposer:
+    """A composer that fails outright, e.g. a vendor timeout."""
+
+    name = "raising"
+
+    def compose(self, brief: object) -> object:
+        raise TimeoutError("composition service did not answer")
+
+
+@pytest.mark.parametrize("composer_name", ["fabricating", "raising"])
+def test_a_broken_composer_falls_back_to_a_quoted_answer(
+    client_factory,
+    showcase: None,
+    monkeypatch: pytest.MonkeyPatch,
+    composer_name: str,
+) -> None:
+    """A composer is third-party code: its failures must degrade, not 500.
+
+    The fallback answer is held to the same standard as any other, so this also
+    asserts the quoted passages are actually in the sources they cite — which is
+    what makes a degraded answer still worth trusting.
+    """
+    from notes_service.bootstrap import container as container_module
+    from notes_service.domain.ask.answer import quote_matches
+
+    broken = {"fabricating": _FabricatingComposer, "raising": _RaisingComposer}[composer_name]
+    deterministic = container_module.DeterministicAnswerComposer()
+    monkeypatch.setattr(
+        container_module, "_build_answer_composers", lambda: (broken(), deterministic)
+    )
+
+    with client_factory() as client:
+        body = _ask(client, "alex")
+
+    assert body["mode"] == "grounded"
+    assert body["diagnostics"]["composition_fallback"] is True
+    assert body["headline"] != "Everything is resolved"
+    excerpts = {source["id"]: source["excerpt"] for source in body["sources"]}
+    for finding in body["findings"]:
+        for citation in finding["citations"]:
+            assert quote_matches(citation["quote"], excerpts[citation["source_id"]], None), (
+                "the fallback answer quoted a passage its source does not contain"
+            )

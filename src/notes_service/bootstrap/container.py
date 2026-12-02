@@ -418,6 +418,18 @@ def _seed_operator_grants(
     )
 
 
+def _build_answer_composers() -> tuple[AnswerComposer, AnswerComposer]:
+    """The composer used for answers, and the one used when it fails.
+
+    Named rather than inlined so a deployment — or a test — can substitute a
+    composer without also replacing the fallback. Wiring one object to both roles
+    would make a failing composer fail twice, turning the documented degradation
+    into a 500.
+    """
+    deterministic = DeterministicAnswerComposer()
+    return deterministic, deterministic
+
+
 def build_container(settings: Settings, engine: Engine | None = None) -> Container:
     """Construct the full dependency graph from validated settings.
 
@@ -666,8 +678,7 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
     # fallback: a deployment that wires a model-backed composer keeps this one as
     # the fallback, so a malformed or timed-out composition degrades to a quoted,
     # checkable answer rather than a failed request.
-    deterministic_composer = DeterministicAnswerComposer()
-    answer_composer: AnswerComposer = deterministic_composer
+    answer_composer, fallback_composer = _build_answer_composers()
 
     def make_ask_bluestaq() -> AskBluestaq:
         return AskBluestaq(
@@ -683,7 +694,7 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
             ),
             evaluate_decision=make_decision_evaluator(),
             composer=answer_composer,
-            fallback_composer=deterministic_composer,
+            fallback_composer=fallback_composer,
             judgment_scope=settings.ask_judgment_scope,
             provider_mode=decision_provider_mode,
             provider_model=decision_model,
