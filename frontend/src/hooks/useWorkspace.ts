@@ -373,9 +373,15 @@ export function useWorkspace(api: NotesApi): Workspace {
    *
    * A failure leaves the notes already on screen and the cursor untouched, so
    * the user can retry; it never half-applies a page.
+   *
+   * `loadingNotes` means a load that replaces the list is in flight. That load
+   * already owns a new generation, so its answer will replace these notes — but
+   * a page requested *now* would go out against the new filters with the old
+   * cursor, and it would land after the replacement, appending a window from the
+   * middle of a list we have only seen the start of.
    */
   const loadMoreNotes = useCallback(async (): Promise<void> => {
-    if (loadingMoreRef.current || !hasMoreNotes) return;
+    if (loadingMoreRef.current || loadingNotes || !hasMoreNotes) return;
     if (!api.selectedIdentity()) return;
     const generation = noteListGenerationRef.current;
     loadingMoreRef.current = true;
@@ -397,7 +403,7 @@ export function useWorkspace(api: NotesApi): Workspace {
       loadingMoreRef.current = false;
       setLoadingMoreNotes(false);
     }
-  }, [api, buildQuery, hasMoreNotes, notePage.offset]);
+  }, [api, buildQuery, hasMoreNotes, loadingNotes, notePage.offset]);
 
   const loadFolders = useCallback(async () => {
     if (!api.selectedIdentity()) {

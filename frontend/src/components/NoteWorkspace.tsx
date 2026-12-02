@@ -210,7 +210,7 @@ export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
               <button
                 type="button"
                 className="button"
-                disabled={loadingMoreNotes}
+                disabled={loadingMoreNotes || loadingNotes}
                 onClick={() => void loadMoreNotes()}
               >
                 {loadingMoreNotes ? "Loading…" : "Load more"}

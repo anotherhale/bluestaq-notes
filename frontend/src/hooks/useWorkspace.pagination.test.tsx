@@ -270,6 +270,31 @@ describe("useWorkspace — note list pagination", () => {
     expect(result.current.hasMoreNotes).toBe(false);
   });
 
+  it("issues no page while a load that replaces the list is in flight", async () => {
+    const api = new GatedNotePages([]);
+    seedNotes(api, FAKE_ALICE, 33);
+    const result = await boot(api);
+    expect(result.current.hasMoreNotes).toBe(true);
+
+    // Refresh replaces the list. Until it lands, the notes on screen and the
+    // cursor both describe the list being replaced.
+    api.gateAll = true;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.loadingNotes).toBe(true));
+
+    act(() => {
+      void result.current.loadMoreNotes();
+    });
+    expect(api.requestsAt(PAGE_SIZE)).toHaveLength(0);
+
+    api.releaseAll();
+    await waitFor(() => expect(result.current.loadingNotes).toBe(false));
+
+    expect(result.current.notes).toHaveLength(PAGE_SIZE);
+    expect(result.current.hasMoreNotes).toBe(true);
+    expect(api.requestsAt(PAGE_SIZE)).toHaveLength(0);
+  });
+
   it("reloads from the first page", async () => {
     const api = new FakeApiClient();
     seedNotes(api, FAKE_ALICE, 33);
