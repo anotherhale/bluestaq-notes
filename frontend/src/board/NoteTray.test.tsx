@@ -146,6 +146,15 @@ describe("NoteTray", () => {
     expect(screen.getByText("Showing the first 4 of 60 notes you can read.")).toBeInTheDocument();
   });
 
+  it("says an empty folder is empty, not that there is nothing to place", () => {
+    // A folder board scopes the tray to one folder. "No notes available to
+    // place." would claim the account is empty while the list beside it is not.
+    renderTray({ notes: [note("outside")], folderFilter: "folder-1" });
+
+    expect(screen.getByText("No notes in this folder.")).toBeInTheDocument();
+    expect(screen.queryByText("No notes available to place.")).not.toBeInTheDocument();
+  });
+
   it("filters by folder across the whole dataset, including notes past the first page", () => {
     const notes = [
       ...Array.from({ length: 20 }, (_, index) => note(`p${index}`)),

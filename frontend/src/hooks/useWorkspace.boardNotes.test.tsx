@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/errors";
+import { NOTES_PAGE_SIZE } from "../api/pagination";
 import type { NoteList, NoteListQuery } from "../api/types";
 import { FAKE_ALICE, FAKE_BOB, FakeApiClient } from "../test/fakeApiClient";
 import { useWorkspace } from "./useWorkspace";
@@ -82,6 +83,51 @@ describe("useWorkspace — board notes", () => {
     // The list only ever held one page.
     expect(result.current.notes).toHaveLength(20);
     expect(api.requests.slice(requestsBefore).map((request) => request.offset)).toEqual([0, 20]);
+    // The page size is the client's, sent explicitly: a deployment whose default
+    // window differs must not decide how much of the set this walk covers.
+    expect(api.requests.slice(requestsBefore).map((request) => request.limit)).toEqual([
+      NOTES_PAGE_SIZE,
+      NOTES_PAGE_SIZE,
+    ]);
+  });
+
+  it("cancels a superseded walk instead of paging beside it", async () => {
+    const api = new GatedNotes();
+    seedNotes(api, FAKE_ALICE, 60);
+    const result = await boot(api);
+    const requestsBefore = api.requests.length;
+
+    // Hold the first walk's first page, then start a second walk — a double
+    // retry, or board → list → board, which is reachable from the UI.
+    api.gate = true;
+    let first: Promise<void> = Promise.resolve();
+    act(() => {
+      first = result.current.loadBoardNotes();
+    });
+    await waitFor(() => expect(api.requests.length).toBe(requestsBefore + 1));
+    let second: Promise<void> = Promise.resolve();
+    act(() => {
+      second = result.current.loadBoardNotes();
+    });
+    await waitFor(() => expect(api.requests.length).toBe(requestsBefore + 2));
+
+    await act(async () => {
+      api.gate = false;
+      api.releaseAll();
+      await first;
+      await second;
+    });
+
+    // Only the newer walk pages on: two starts plus its two further pages. A
+    // shared generation would let both walks page to the end (six reads) and
+    // race their answers, so the older snapshot could be the one that lands.
+    const offsets = api.requests
+      .slice(requestsBefore)
+      .map((request) => request.offset)
+      .sort((a, b) => (a ?? 0) - (b ?? 0));
+    expect(offsets).toEqual([0, 0, NOTES_PAGE_SIZE, NOTES_PAGE_SIZE * 2]);
+    await waitFor(() => expect(result.current.boardNotesLoading).toBe(false));
+    expect(result.current.boardNotes).toHaveLength(60);
   });
 
   it("asks for the accessible set, not the list's current view", async () => {

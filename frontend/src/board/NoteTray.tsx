@@ -142,7 +142,9 @@ export function NoteTray({
             Loading notes…
           </p>
         ) : error ? null : (
-          <p className="tray__empty">No notes available to place.</p>
+          <p className="tray__empty">
+            {folderFilter ? "No notes in this folder." : "No notes available to place."}
+          </p>
         )
       ) : (
         <>
