@@ -2297,6 +2297,154 @@
       {
         "evidence": "",
         "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "a reseed after an operator suspends the owner persona raises AccessDenied from the CLI; reset is the documented remedy"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "adding a non-member to a team answers 422, which confirms the user id exists to an admin caller; consistent with the repo domain-error mapping"
+      }
+    ],
+    "notes": [],
+    "pr": 61,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC1 one tenant with units, teams and members after seeding"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC2 roles follow the capability matrix"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC3 audit trail populated and attributed"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC4 seeding is idempotent and reset reproduces the dataset"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC5 demo documentation matches behaviour"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "622b0acdea8763812c68e5b1732c27e6fcf56fd0",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "gh pr checks 61",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "a reseed after an operator suspends the owner persona raises AccessDenied from the CLI; reset is the documented remedy"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "adding a non-member to a team answers 422, which confirms the user id exists to an admin caller; consistent with the repo domain-error mapping"
+      }
+    ],
+    "notes": [],
+    "pr": 61,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC1 one tenant with units, teams and members after seeding"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC2 roles follow the capability matrix"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC3 audit trail populated and attributed"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC4 seeding is idempotent and reset reproduces the dataset"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-139 AC5 demo documentation matches behaviour"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "ae0c968c32fc8d3e6c0da199382cd65471aa3eba",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "gh pr checks 61",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
         "location": "frontend/src/board/BoardView.tsx:105-108",
         "recommendation": "",
         "severity": "MEDIUM",

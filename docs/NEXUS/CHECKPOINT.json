@@ -5,8 +5,8 @@
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
-  "ci_status": "CI 2/2 green at reviewed head b238e5c (push run 46740429236 and pull_request run 46740439836, both completed/success, read per job via gh run view --json jobs: zero failed steps); merged to ai-dev as a739901, verified by nexus_merge (outcome VERIFIED, main unchanged at 48ef6fc).",
-  "commit": "8903ce9ed3558af8bb9d3111254d66a7bad09be2",
+  "ci_status": "CI 4/4 green at reviewed head 622b0ac (push run 46817097082 and pull_request run 46817105220, both jobs pass); read via gh pr checks 61.",
+  "commit": "622b0acdea8763812c68e5b1732c27e6fcf56fd0",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -128,31 +128,34 @@
       "reviewed_sha": "7901001e0f15beecda238807f49cbb15a4057720",
       "title": "Page the note list and load the rest on demand",
       "verdict": "APPROVE_WITH_NOTES"
-    }
+    },
+    "NEX-139: seeded the showcase organization (6 units, 5 teams, 6 members, 10 team memberships, 27 audit events) through the application use cases.",
+    "Fixed reset_demo_data for self-referential tables and keyed showcase teams by (unit, slug) instead of slug alone.",
+    "Replaced the predicted audit-event count with a measured one and pinned it with a partial-reseed test.",
+    "Recorded the THEMIS verdict at 622b0ac and merged PR #61 into ai-dev."
   ],
   "decisions_this_run": [
-    "The client owns the page size: limit=NOTES_PAGE_SIZE is sent explicitly rather than inherited from the server default, because a deployment setting must not decide how many notes a user can reach.",
-    "The cursor advances by the rows the server returned, not by the rows that survived de-duplication: offset paging is not a snapshot, and advancing by what survives would re-fetch the same window forever for a dataset with overlapping pages.",
-    "Every replacing load owns a generation and loadMoreNotes refuses while one is in flight: the generation guard discards answers issued before the reload, not a page issued during it, which would carry the old cursor into the new filters and land after the replacement.",
-    "The backend ordering test asserts the ORDER BY clause rather than the rows: on SQLite the accessible-set query is planned as a primary-key lookup, so a behavioural test passes with the tiebreaker removed (verified by mutation before writing the test)."
+    "Build the tenant through the application use cases rather than writing rows: the domain invariants then hold by construction and every call writes its own audit event.",
+    "Key teams by (unit, slug): a team slug is unique per unit, so slug-only keying silently skipped a team and could attach a roster to the wrong team.",
+    "Measure the audit-event count instead of predicting it: a prediction is wrong exactly when a partial reseed is read.",
+    "Null a nullable self-referential foreign key before deleting its table, rather than disabling foreign-key enforcement."
   ],
-  "last_completed": "PR #58 NEX-137 merged (squash 8903ce9). The note list was paged and the rest was unreachable: the client never sent limit/offset, so 'Showing 20 of 33 notes.' was a dead end. useWorkspace now owns NOTES_PAGE_SIZE, a cursor and an exhausted flag, appends pages de-duplicated by id, advances the cursor by the rows the server returned, and discards pages issued under an older generation (including a failed identity switch). Review found the race the first draft missed: a page issued while a replacing load was in flight carried the old cursor into the new filters and landed after the replacement, leaving a gap; loadMoreNotes now refuses while loadingNotes and the button is disabled for the same window (mutation M18). Paging also exposed an untested server invariant - every sort key must end its ORDER BY with notes.id - now pinned per sort key in tests/persistence/test_note_listing_order.py.",
-  "next_action": "Use the app as a persona (the showcase dataset makes this cheap) and record the next defect that is reproducible from a user-facing surface, rather than taking the next item in backlog order. The unit/team delete candidate for Issue #2 is a product decision, not a slice: it needs the owner to say what happens to a team's members and a unit's children.",
-  "next_recommended": "A demo-readiness pass over the remaining list and workspace surfaces now that the list can be paged: the next defect is more likely to come from using the app than from the backlog.",
-  "next_task": "Survey the product again for a concrete, reproducible defect. Blocked work is unchanged: Issue #7 needs a real Jev/System One vendor contract, PR #10 targets main rather than ai-dev, and Issue #18 remains tracked without being a prerequisite.",
-  "pr_state": "PR #58 (NEX-137) MERGED into ai-dev as squash 8903ce9; THEMIS APPROVE_WITH_NOTES at 7901001, 0 remediation cycles; branch deleted remotely. No open autonomous PR.",
-  "product_commit": "8903ce9ed3558af8bb9d3111254d66a7bad09be2",
-  "product_commit_note": "Squash commit of PR #58 into ai-dev. The reviewed and CI-verified head before the merge was 7901001e0f15beecda238807f49cbb15a4057720; a squash merge creates a new commit, so the verdict anchors on the reviewed head and the merge on 8903ce9.",
-  "project_phase": "NEX-137 (PR #58, merged): the note list is paged and every note the server will return is reachable. The client sends limit=NOTES_PAGE_SIZE explicitly, appends pages with id de-duplication, advances the cursor by what the server returned, and drops pages issued for a workspace the user has left; a page is refused while a replacing load is in flight. Backend ordering is pinned per sort key because appending offset windows turns any tie into duplicates and skips.",
-  "push_status": "merged to ai-dev as squash 8903ce9; branch fix/nex-137-page-the-note-list deleted remotely",
+  "last_completed": "PR #61 NEX-139 delivered to the reviewed head 622b0ac and merged to ai-dev. docs/SHOWCASE_WALKTHROUGH.md is the demo script; docs/DEMO_DATA.md documents the tenant and the reset semantics. 36 new tests; full suite 2820 passed / 4 skipped; CI 4/4 green at 622b0ac (runs 46817097082, 46817105220).",
+  "next_action": "Use the seeded demo as the personas and record the next defect that is reproducible from a user-facing surface.",
+  "next_recommended": "A demo-readiness pass over the admin console now that every tab has data.",
+  "next_task": "Survey the product again for a reproducible defect rather than taking backlog order. Blocked work is unchanged: Issue #7 needs a real Jev/System One vendor contract, PR #10 targets main rather than ai-dev, and Issue #18 is tracked without being a prerequisite. The unit/team delete candidate is a product decision, not a slice.",
+  "pr_state": "PR #61 (NEX-139) MERGED into ai-dev (squash). THEMIS APPROVE_WITH_NOTES at 622b0ac, 0 remediation cycles, 2 LOW findings.",
+  "product_commit": "622b0acdea8763812c68e5b1732c27e6fcf56fd0",
+  "product_commit_note": "Reviewed and CI-verified head before the squash merge; the merge commit on ai-dev is a new sha, so the verdict anchors on 622b0ac.",
+  "project_phase": "NEX-139 (PR #61, merged): the admin console opens on a real tenant. The showcase dataset seeded notes and no organization, so the console showed 'no organizations' and no persona had organizational standing; showcase_organization.py now builds Bluestaq Technologies through the application use cases (6 units, 5 teams each with a leader, 6 members across 5 roles, 10 team memberships, 27 audit events), so Structure, Members and Audit have product-produced data. Three silent defects were fixed in the slice: a reset could fail the foreign key on a self-referential table; teams were keyed by slug although a team slug is unique per unit; and the seed predicted its audit-event count instead of measuring it.",
+  "push_status": "pushed to feat/showcase-organization; PR #61 open against ai-dev",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "risks": [
-    "The showcase seed is additive, so SEED_SHOWCASE_DATA=true on a database that already holds the generated demo set produces twenty-one identities. Documented in docs/DEMO_DATA.md; the CLI reset is the clean path.",
-    "SEED_SHOWCASE_DATA=true with ENVIRONMENT!=development makes the entrypoint exit (the CLI refuses), so a misconfiguration crash-loops rather than seeding a production database. Fail-closed, accepted.",
-    "The editor reports 'Unsaved changes' on a freshly opened note (observed while demoing the showcase data). Recorded in docs/DEMO_DATA.md as a candidate slice; not ticketed, because it needs a product decision about what 'dirty' means for an unedited document.",
-    "Nothing binds the frontend AuditAction union to the Python enum yet; PR #55 (NEX-135) is the proposed guard and is open, CI green."
+    "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One",
+    "PR #10 targets main, not ai-dev; retargeting is an owner decision",
+    "Another NEXUS run is working in the same checkout (branch feat/nex-140-systemone): state files can collide, so reconcile from GitHub rather than the working tree"
   ],
-  "run_id": "NEX-2026-12-01-137",
+  "run_id": "NEX-2026-12-01-01",
   "run_summary": "Resumed the showcase dataset slice and carried it through independent review to the merge: three review findings fixed before the reviewed SHA (MEDIUM the starred-view filter had no caller-scoping test, LOW naive --now, LOW dead code), THEMIS APPROVE_WITH_NOTES at 63cd69f with 0 remediation cycles, merged to ai-dev as 14b7b20. Found on reconciliation that the next recommended slice (NEX-135) already has an open PR (#55, CI green at 4707418) and did not duplicate it.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
@@ -166,15 +169,15 @@
     "NEX-134": "MERGED into ai-dev as a739901 (PR #54). THEMIS APPROVE_WITH_NOTES at b238e5c, 1 remediation cycle (a MEDIUM coverage gap: the rejected-draft behaviour was claimed and untested). 2726 backend tests / 317 frontend tests; 26 mutants killed; nexus_merge VERIFIED.",
     "NEX-136": "VERIFIED: merged to ai-dev as squash 62039da; CI 4/4 green at reviewed head 2f0798b (runs 46761976314 and 46761989296); frontend 331 tests, backend 2776 passed / 4 skipped."
   },
-  "timestamp": "2026-12-02T01:40:00+00:00",
+  "timestamp": "2026-12-01T23:10:00+00:00",
   "tracking_issue": "#2 open (admin platform). Console slices delivered: member lifecycle, reporting line, structure editing (create/move), audit viewer + CSV export, agent approvals, co-signature inbox, team rosters, member invitation, unit/team rename. Remaining candidate: unit/team delete, which needs a product decision (team members, unit children). #7 open (JEV MCP transport slice delivered; real live Jev/System One integration blocked - no authoritative vendor contract exists).",
   "uncommitted_work": "none after this record commit",
   "validation": {
-    "backend": "2783 passed, 4 skipped (pytest, 56.0s) - +7 new ordering tests; ruff format --check 419 files, ruff check clean, mypy clean (175 files)",
-    "frontend": "352 passed across 27 files; typecheck (tsc -b --force) clean; lint clean; build ok; integration 20 passed against a live dev backend",
-    "gates": "CI 4/4 green at 7901001 (runs 46787082830 pull_request and 46787075718 push, per job and per step, migrations included)",
-    "live": "persona check on the seeded 13-user database: 20 of 33 -> Load more -> 33 of 33 with no control -> Refresh -> 20 of 33 with the control back",
-    "mutations": "17/18 frontend mutants killed plus the backend ordering mutant (6 parametrised tests); the survivor is M4, an equivalent mutant because Array#sort is stable and the fake's store is already in id order"
+    "ci": "4/4 green at 622b0ac",
+    "mypy": "no issues in 176 source files",
+    "pytest": "2820 passed, 4 skipped, exit 0",
+    "ruff_check": "all passed",
+    "ruff_format": "420 files already formatted"
   },
   "validation_status": "green"
 }

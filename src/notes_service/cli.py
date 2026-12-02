@@ -26,6 +26,10 @@ from notes_service.infrastructure.db.base import Base
 from notes_service.infrastructure.db.engine import create_db_engine, create_session_factory
 from notes_service.infrastructure.db.models import UserRow  # noqa: F401  (register tables)
 from notes_service.infrastructure.db.seed import seed_demo_data, seed_demo_users
+from notes_service.infrastructure.db.showcase_organization import (
+    ORGANIZATION_NAME,
+    seed_showcase_organization,
+)
 from notes_service.infrastructure.db.showcase_seed import reset_demo_data, seed_showcase_data
 
 
@@ -86,12 +90,24 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
             removed = {name: count for name, count in deleted.items() if count}
             print(f"cleared {sum(removed.values())} rows: {removed}")
         dataset = seed_showcase_data(session, now=now)
+        # Committed before the organization is built: that seeding runs through
+        # use cases, which open their own sessions, so the users must be visible
+        # to a second connection (Postgres) and not only to this one.
         session.commit()
+
+    organization = seed_showcase_organization(factory, now=now)
 
     print(
         f"seeded showcase dataset: {len(dataset.users)} users, "
         f"{len(dataset.folders)} folders, {len(dataset.notes)} notes, "
         f"{len(dataset.permissions)} shares, {len(dataset.stars)} stars"
+    )
+    state = "created" if organization.organization_created else "already present"
+    print(
+        f"showcase organization ({state}): {ORGANIZATION_NAME}, "
+        f"{organization.units} units, {organization.teams} teams, "
+        f"{organization.members} members, {organization.team_memberships} team memberships, "
+        f"{organization.audit_events} audit events written"
     )
     return 0
 

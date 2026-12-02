@@ -5112,3 +5112,55 @@ a known gap.
 a reload; and the backend ordering test asserts the clause rather than the rows,
 because SQLite plans the accessible-set query as a primary-key lookup and a
 behavioural test would pass with the tiebreaker removed.
+
+---
+
+## NEX-139 — A showcase organization the admin console can open
+
+| Field | Value |
+| --- | --- |
+| Phase | 3 |
+| Priority | P3 (demo enablement) |
+| Status | **IMPLEMENTED / TESTED / COMMITTED / PUSHED / CI PASSED** — THEMIS `APPROVE_WITH_NOTES`, PR #61 → `ai-dev` |
+| Dependencies | showcase dataset (PR #56), organization use cases (NEX-001), audit trail (NEX-124) |
+
+**Objective:** the showcase dataset seeded notes and no organization, so the
+admin console opened on "no organizations" and none of the seven personas had
+organizational standing. Seed one tenant so the Structure, Members and Audit
+tabs have product-produced data.
+
+**Acceptance criteria**
+
+- One tenant exists after seeding, with units, teams and members.
+- Roles follow the capability matrix, not job titles.
+- The audit trail is populated and attributed to the actor who performed it.
+- Seeding is idempotent; reset-then-reseed reproduces the documented dataset.
+- The demo documentation matches observed behaviour.
+
+**Outcome:** all criteria verified. `infrastructure/db/showcase_organization.py`
+builds **Bluestaq Technologies** through `CreateOrganization`,
+`CreateOrganizationUnit`, `CreateTeam`, `InviteOrganizationMember` and
+`AddTeamMember`: 6 units, 5 teams each with one lead, 6 members across 5 roles,
+10 team memberships, 27 audit events. 36 new tests (21 persistence, 15 HTTP).
+Full suite 2820 passed / 4 skipped; ruff and mypy clean; CI 4/4 green at
+`622b0ac` (runs `46817097082`, `46817105220`).
+
+**Defects found and fixed in-PR, all silent:**
+
+1. `reset_demo_data` could fail the foreign key on a **self-referential** table
+   (`organization_units.parent_id`, `teams.parent_team_id`) — one `DELETE` may
+   remove a parent before its child. The self-reference is nulled first, which
+   keeps enforcement on.
+2. Teams were keyed by **slug alone**, but a team slug is unique per *unit*, so
+   a duplicate slug silently skipped a team and could attach a roster to the
+   wrong one. Keyed by `(unit, slug)` now, with a test that seeds a duplicate.
+3. The seed **predicted** its audit-event count ("one per call, if the
+   organization was created"), which reports `0` for a partial reseed that wrote
+   something. It is measured before/after and pinned by a test that deletes one
+   roster row.
+
+**Known limits:** a reseed after an operator suspends the owner persona raises
+`AccessDenied` from the CLI (`--reset` is the documented remedy); adding a
+non-member to a team answers `422`, which confirms the user id exists to an
+admin caller.
+

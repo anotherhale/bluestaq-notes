@@ -14974,3 +14974,110 @@ tracked without being a prerequisite. The remaining Issue #2 console candidate
 (unit/team delete) still needs a product decision about what happens to a team's
 members and a unit's children, so it is an owner question rather than a slice.
 
+
+---
+
+## Run NEX-2026-12-01-01 — NEX-139: a showcase organization the admin console can open
+
+| Field | Value |
+| --- | --- |
+| Run ID | `NEX-2026-12-01-01` |
+| Timestamp | 2026-12-01T22:30Z |
+| Branch | `feat/showcase-organization` (from `ai-dev` @ `1f4101f`) |
+| PR | #61 → `ai-dev` |
+| Phase | 3 — Enterprise capabilities (demo enablement) |
+
+### Why this slice
+
+The showcase dataset (PR #56) populated notes and nothing else. `notes-service
+showcase` produced seven personas with folders, notes, shares and stars — and no
+organization, so the admin console opened on "no organizations", the Structure
+and Audit tabs had nothing to show, and no persona had organizational standing.
+The demo could not show the half of the product that the console exists for.
+
+### What was built
+
+`infrastructure/db/showcase_organization.py` builds one tenant, **Bluestaq
+Technologies**, through the application use cases rather than by writing rows:
+`CreateOrganization`, `CreateOrganizationUnit`, `CreateTeam`,
+`InviteOrganizationMember`, `AddTeamMember`.
+
+| Dimension | Count |
+| --- | --- |
+| Units | 6 (a division, two departments under it, three standalone) |
+| Teams | 5, each with exactly one lead |
+| Members | 6 across 5 roles (owner, admin, member, security admin, auditor) |
+| Team memberships | 10 (Sarah, David and Olivia each sit on two) |
+| Audit events | 27, all attributed to the owner who ran the bootstrap |
+
+Building through the use cases is the point, not a stylistic choice: the domain
+invariants hold (a team lives in a unit of its own organization, an invited
+manager must already be a member, a role may not be granted above the actor's
+own), and every call appends its own audit event, so the Audit tab shows a trail
+the product produced rather than rows a script inserted.
+
+`showcase` seeds notes, commits, then builds the organization — the use cases
+open their own sessions, so the users must be visible to a second connection on
+a pooled backend.
+
+### Two defects found while implementing, both silent
+
+1. **`reset_demo_data` could fail the foreign key on a self-referential table.**
+   It deletes child-first, but `organization_units` (`parent_id`) and `teams`
+   (`parent_team_id`) reference *themselves*, so a single `DELETE` could remove
+   a parent before its child. The self-reference is now nulled before the table
+   is cleared, which keeps enforcement on rather than disabling it.
+2. **Teams were keyed by slug alone.** A team slug is unique per *unit*, not per
+   organization (`CreateTeam` checks `slug_exists(unit.id, slug)`). Slug-only
+   keying both skipped a team whose slug another unit already used and could
+   attach a roster to the wrong team. Teams are now keyed by `(unit, slug)`,
+   `ShowcaseTeamMembership` names its unit, and
+   `test_a_team_slug_may_repeat_in_another_unit` seeds two `platform-engineering`
+   teams in different units. Mutation check: restoring the slug key makes the
+   test fail with Marcus's roster on the platform team.
+
+### Finding from self-review, fixed before the reviewed SHA
+
+`SeededOrganization.audit_events_written` **predicted** the count from the
+dataset ("one per call if the organization was created, else zero"). A reseed
+over an existing tenant that is missing a team writes an event and reported
+`0`. The count is now measured — the trail is counted before and after — and
+`test_a_partial_reseed_reports_what_it_actually_wrote` deletes one roster row
+and asserts the reported count is `1`.
+
+### Tests
+
+36 new (21 persistence, 15 HTTP). The HTTP suite asserts the distinctions the
+console depends on: a plain member is refused `403` on team creation and on the
+audit trail; the security administrator is **read-only** in this build (reads
+the trail, `403` on a create); the auditor reads the trail but cannot export it
+(`export_audit` is not implied by `view_audit`); the external collaborator gets
+`404` on every organization path because he is not a member at all; suspending a
+member costs them their administrative authority immediately; and an
+administrative role grants **no** access to note content (Alex reads his own
+note, Sarah — an org admin — gets `404`).
+
+Persistence tests assert the same behaviour through the use cases, plus
+idempotency (a second seed writes nothing), reset-then-reseed determinism (the
+documented ids come back), and the capability matrix itself.
+
+### Validation (observed, at reviewed SHA `622b0ac`)
+
+`ruff format --check` 420 files already formatted · `ruff check` all passed ·
+`mypy` no issues in 176 source files · full suite **2820 passed, 4 skipped**,
+exit 0.
+
+### Documentation
+
+`docs/DEMO_DATA.md` gains the tenant, the reset semantics and the seeding order;
+`docs/SHOWCASE_WALKTHROUGH.md` is a demo script (cast, the four tabs, the live
+separation-of-duties walk, and what the demo does not claim); `README.md` points
+at both.
+
+### Next best action
+
+Survey again. Blocked work is unchanged: Issue #7 (vendor contract), PR #10
+(retarget), Issue #18 (tracked, not a prerequisite). The open console candidate
+(unit/team delete) still needs the product decision about a team's members and a
+unit's children, so it stays an owner question.
+
