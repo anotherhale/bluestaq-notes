@@ -26,10 +26,11 @@ the routes are wired to it.
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from notes_service.application.errors import AccessDenied, ResourceNotFound
@@ -385,7 +386,7 @@ class TestIdempotency:
         again = seed_showcase_organization(session_factory, now=_REFERENCE)
 
         assert again.organization_created is False
-        assert again.audit_events_written == 0
+        assert again.audit_events == 0
         with session_factory() as session:
             after = {
                 model.__name__: _count(session, model)
@@ -399,6 +400,34 @@ class TestIdempotency:
                 )
             }
         assert after == before
+
+    def test_a_partial_reseed_reports_what_it_actually_wrote(
+        self, harness: Harness, showcase: None, session_factory: sessionmaker[Session]
+    ) -> None:
+        """The count is measured, not predicted: a gap gets filled and reported.
+
+        A row that is *missing* is a gap the seeder fills; a predicted count
+        would say "0 events" while it re-created the entry and appended one.
+        Measuring the trail before and after cannot drift from what happened.
+        """
+        team_id = TeamId.parse(SHOWCASE_TEAMS[0].id)
+        with session_factory() as session:
+            session.execute(
+                delete(TeamMembershipRow).where(
+                    TeamMembershipRow.team_id == uuid.UUID(SHOWCASE_TEAMS[0].id),
+                    TeamMembershipRow.user_id == uuid.UUID(IDS["david"]),
+                )
+            )
+            session.commit()
+
+        again = seed_showcase_organization(session_factory, now=_REFERENCE)
+
+        assert again.organization_created is False
+        assert again.audit_events == 1
+        members = harness.make(ListTeamMembers).run(
+            principal_for("alex"), organization_id=ORG, team_id=team_id
+        )
+        assert {str(member.user_id) for member in members} == {IDS["sarah"], IDS["david"]}
 
     def test_reset_then_reseed_restores_the_same_organization(
         self, showcase: None, session_factory: sessionmaker[Session]

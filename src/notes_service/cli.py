@@ -107,7 +107,7 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
         f"showcase organization ({state}): {ORGANIZATION_NAME}, "
         f"{organization.units} units, {organization.teams} teams, "
         f"{organization.members} members, {organization.team_memberships} team memberships, "
-        f"{organization.audit_events_written} audit events written"
+        f"{organization.audit_events} audit events written"
     )
     return 0
 

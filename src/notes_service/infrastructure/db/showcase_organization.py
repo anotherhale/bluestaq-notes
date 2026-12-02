@@ -42,6 +42,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from notes_service.application.ports.organization_audit import AuditQuery
 from notes_service.application.use_cases.authorization_policy import DefaultAuthorizationProvider
 from notes_service.application.use_cases.organization import (
     AddTeamMember,
@@ -282,18 +283,11 @@ class SeededOrganization:
     teams: int
     members: int
     team_memberships: int
-
-    @property
-    def audit_events_written(self) -> int:
-        """Every use-case call below writes exactly one event."""
-        created = (
-            1
-            + len(SHOWCASE_UNITS)
-            + len(SHOWCASE_TEAMS)
-            + len(SHOWCASE_MEMBERSHIPS)
-            + len(SHOWCASE_TEAM_MEMBERSHIPS)
-        )
-        return created if self.organization_created else 0
+    #: Events this run actually appended, measured by counting the trail before
+    #: and after rather than predicted from the dataset. A predicted count is
+    #: wrong for a partial seed — an organization that already exists but is
+    #: missing a team — which is exactly when an operator reads the number.
+    audit_events: int
 
 
 class _SteppingClock:
@@ -376,10 +370,14 @@ def seed_showcase_organization(
     else:
         organization_id = existing.id
 
+    # A brand-new organization already appended its own ``organization.created``,
+    # so it starts from zero rather than from the trail it just began.
+    baseline = 0 if created else _audit_event_count(harness, organization_id)
     units = _seed_units(harness, owner, organization_id)
     teams = _seed_teams(harness, owner, organization_id, units)
     members = _seed_memberships(harness, owner, organization_id, principals)
     team_memberships = _seed_team_memberships(harness, owner, organization_id, teams, principals)
+    written = _audit_event_count(harness, organization_id) - baseline
 
     return SeededOrganization(
         organization_id=organization_id,
@@ -388,7 +386,14 @@ def seed_showcase_organization(
         teams=len(teams),
         members=members,
         team_memberships=team_memberships,
+        audit_events=written,
     )
+
+
+def _audit_event_count(harness: _Harness, organization_id: OrganizationId) -> int:
+    """The size of the organization's trail, counted rather than paged."""
+    with harness.uow() as uow:
+        return uow.organization_audit.count(organization_id, query=AuditQuery())
 
 
 def _load_principals(harness: _Harness) -> dict[str, Principal]:
