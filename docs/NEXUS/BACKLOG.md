@@ -5195,3 +5195,26 @@ mismatched snapshot) plus three command-level cases that drive the real
 `cli.main` against a real SQLite file — because the defect was in the *report*,
 a fake would have agreed with it. Mutation check: restoring the old report fails
 both command tests.
+
+## NEX-142 — Reconcile before building (#59 already delivered; one finding falsified)
+
+**Status:** in progress (docs-only PR).
+
+**Why it is a task at all:** the survey found Issue #59 open and actionable-looking,
+PR #64 in flight, and an unchecked LOW finding in the PR #61 ledger. Two of the
+three would have produced duplicate or unjustified work.
+
+**Outcome 1 — Issue #59 is already fixed.** NEX-138 (PR #60, `86eb5ec`) added
+`collectBoardNotes` / `loadBoardNotes` and wired the board to them with a
+three-valued state (loaded / complete / error). Verified with the board's own
+tests (27 passed) and a mutation that clamps the walk to one page (9 failures).
+Closed with that evidence.
+
+**Outcome 2 — the PR #61 finding "a reseed after the owner persona is suspended
+raises `AccessDenied`" does not reproduce.** Three databases, three shapes: a
+plain reseed, a repairing reseed of one deleted note, and an organization-only
+seed. All three exit 0. Recorded as not reproducible; no code change made on the
+strength of it.
+
+**Deliverable:** STATE.md (PR #63 marked merged at `454d78b`), this log entry, and
+this backlog entry. No product paths touched.
