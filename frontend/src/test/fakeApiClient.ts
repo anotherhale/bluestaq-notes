@@ -367,6 +367,14 @@ export class FakeApiClient implements NotesApi {
    * that matters: it must not render as a button that goes nowhere.
    */
   public nextAskAnswer: AskAnswer | null = null;
+  /**
+   * When set, the next generated answer reports this composer provenance.
+   *
+   * The fake always composes deterministically, so without a knob the view's
+   * "a model worded this" and "the model failed, the fixed procedure worded it"
+   * disclosures could never be exercised.
+   */
+  public nextComposer: { composer: string; composition_fallback: boolean } | null = null;
   /** Every accepted `askQuestion` call, for assertions about follow-ups. */
   public askCalls: { question: string; history: string[] }[] = [];
   private askTurns = 0;
@@ -1177,6 +1185,11 @@ export class FakeApiClient implements NotesApi {
     const turn = (input.conversation_id ? this.askTurns + 1 : 1) as number;
     this.askTurns = turn;
     const conversationId = input.conversation_id ?? nextId("conv");
+    const provenance = this.nextComposer ?? {
+      composer: "deterministic",
+      composition_fallback: false,
+    };
+    this.nextComposer = null;
 
     return {
       conversation_id: conversationId,
@@ -1216,7 +1229,8 @@ export class FakeApiClient implements NotesApi {
         composition_ms: 1,
         total_ms: 2,
         scan_truncated: false,
-        composition_fallback: false,
+        composition_fallback: provenance.composition_fallback,
+        composer: provenance.composer,
       },
     };
   }

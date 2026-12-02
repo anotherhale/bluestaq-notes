@@ -126,6 +126,35 @@ describe("Ask Bluestaq — entry point and answer", () => {
     ).toBeInTheDocument();
     expect(screen.getByTestId("ask-judgment")).toHaveTextContent(/not in use/);
   });
+
+  it("names the composer that worded the answer", async () => {
+    const api = new FakeApiClient();
+    api.seedNote(FAKE_ALICE, "Observability gaps", "<p>Tracing is missing across services.</p>");
+    api.nextComposer = { composer: "http-composer", composition_fallback: false };
+    const user = await boot(api);
+
+    await ask(user, "What are the observability gaps?");
+
+    // A model wrote the prose; the application still established the facts, and
+    // the answer has to say both rather than claim a fixed procedure worded it.
+    expect(
+      await screen.findByText(/wording of this answer was composed by http-composer/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/ranked and worded by a fixed procedure/)).not.toBeInTheDocument();
+  });
+
+  it("says so when the configured composer failed and the fixed procedure worded the answer", async () => {
+    const api = new FakeApiClient();
+    api.seedNote(FAKE_ALICE, "Observability gaps", "<p>Tracing is missing across services.</p>");
+    api.nextComposer = { composer: "deterministic", composition_fallback: true };
+    const user = await boot(api);
+
+    await ask(user, "What are the observability gaps?");
+
+    expect(
+      await screen.findByText(/did not return a usable answer, so this answer was worded/),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("Ask Bluestaq — permission boundaries", () => {
@@ -368,6 +397,7 @@ describe("Ask Bluestaq — failure and abstention", () => {
         total_ms: 1,
         scan_truncated: false,
         composition_fallback: false,
+        composer: "deterministic",
       },
     };
 

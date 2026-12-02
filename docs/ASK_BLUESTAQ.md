@@ -48,9 +48,61 @@ question ──▶ principal ──▶ discovery ──▶ authorization ──�
    `ASK_JUDGMENT_SCOPE=none` the provider is not called at all.
 6. **Composition.** A composer turns the authorized evidence into a headline,
    prioritized findings, and caveats. The default composer is deterministic and
-   makes no external call.
+   makes no external call. A deployment may instead wire a model-backed composer
+   (`ASK_COMPOSER=model`), which writes the prose and nothing else — see
+   [Composition](#composition).
 7. **Invariants.** The domain types reject a citation that names a source the
    brief did not contain, so a composer cannot widen its own evidence.
+
+## Composition
+
+Two composers implement one port
+(`application/ports/answer_composition.py`):
+
+| Composer | Selected by | Writes |
+|---|---|---|
+| `DeterministicAnswerComposer` | default; also the fallback | headline, findings, caveats — from fixed wording over the evidence |
+| `HttpAnswerComposer` | `ASK_COMPOSER=model` + `ASK_COMPOSER_ENDPOINT` | headline, finding titles/summaries/rationales, caveats |
+
+The model-backed composer is deliberately narrower than "ask a model for an
+answer". **It writes prose and groups sources. It does not write facts.**
+
+| Field | Who decides | Why |
+|---|---|---|
+| The quoted text of a citation | the application, copied from the evidence item | a model that wrote a quote could put words in a real note's mouth |
+| A finding's `status` (`documented_open`, `stale`, `conflicting`, `unknown`) | the application's fixed marker rules (`application/composition/assessment.py`) | a model asked "does this sound open?" is exactly the inference the product forbids |
+| `confidence` | the same rules | certainty is a claim about evidence, not about prose |
+| `priority` | the model's list order | ranking is judgement, and judgement is what a composer is for |
+| `topic` | the majority topic of the cited sources | the theme is a fact about the sources |
+| Which sources a finding cites | the model, from the brief's source ids only | an unknown id is a rejection, not a repair |
+
+Consequences that follow from that split:
+
+* **A bad composition is a fallback, never a 500 and never a half-answer.** Any
+  transport error, timeout, non-200, oversized or non-JSON body, unknown source,
+  empty finding, or field of the wrong type raises, the deterministic composer
+  runs, and the answer says so (`diagnostics.composition_fallback`).
+* **The brief is the whole input.** No repository, principal, or clock is passed,
+  so a composer cannot widen its evidence. The request body carries the question,
+  the prior questions (max 5), and each excerpt with its source id, topic,
+  section, age, and whether the caller owns it — no note id, no owner name, no
+  correlation id, no permissions.
+* **Selection is explicit.** Setting `ASK_COMPOSER_ENDPOINT` without
+  `ASK_COMPOSER=model` is refused at boot: sending authorized excerpts to a third
+  party is a disclosure decision, not an inference from a stray variable.
+* **The answer names its composer.** `diagnostics.composer` reports which one
+  worded the turn, and the UI renders it, because "a model worded this" and "a
+  fixed procedure worded this" are different claims.
+* **Bounded, both ways.** The endpoint must be `https://`, the response is read
+  under the same 64 KiB cap as the judgment transports, and over-long prose is
+  clipped on a word boundary rather than used to deny an answer.
+
+What this does **not** do: it does not turn the judgment service into a language
+model, and it does not make Jev a composer. Jev answers a closed question with a
+number (see `docs/JEV_MCP_INTEGRATION.md`); prose is a different port. A
+deployment that wires both gets ranked, model-worded answers; a deployment that
+wires neither gets the deterministic answer, and says so.
+
 
 ## What is fact, inference, and unknown
 
@@ -152,6 +204,11 @@ which identities exist before it can authenticate). See `docs/DEMO_DATA.md`.
   diagnostics rather than silently narrowing the answer.
 - **No conversation persistence.** Reloading the page loses the transcript. That
   is deliberate until a retention and deletion story exists.
+- **The model-backed composer is not live-verified.** The adapter, its wire
+  contract, and its fallback are implemented and tested against a fake transport;
+  no vendor composer endpoint has been exercised, so no deployment has yet served
+  a model-worded answer. Wiring one is a configuration change, and the answer
+  reports `diagnostics.composer` so the first live answer is verifiable.
 
 ## Tests
 
@@ -159,4 +216,5 @@ which identities exist before it can authenticate). See `docs/DEMO_DATA.md`.
 |---|---|
 | HTTP, as showcase personas (permissions, revocation, malformed bodies, abstention) | `tests/api/test_ask_api.py` |
 | Composer ordering and abstention invariants | `tests/domain/test_ask_composition.py` |
+| Model composer: what it may write, what it may not, transport failures, config | `tests/agent/test_http_answer_composer.py` |
 | UI: entry point, answer rendering, citation navigation, follow-ups, errors | `frontend/src/ask/AskView.test.tsx` |

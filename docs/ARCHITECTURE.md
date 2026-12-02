@@ -148,8 +148,16 @@ is no service locator and no global mutable state.
 `domain/ask/` holds the rules (text extraction, excerpt selection, the theme
 catalogue, answer invariants); `application/use_cases/ask.py` is the turn;
 `application/ports/answer_composition.py` is the composition port;
-`application/composition/deterministic.py` is its only implementation;
+`application/composition/` holds its implementations and the assessment rules;
+`infrastructure/composition/` holds the model-backed adapter;
 `presentation/api/routers/ask.py` exposes two endpoints.
+
+Two composers implement the port: `DeterministicAnswerComposer` (default, offline,
+also the fallback) and `HttpAnswerComposer` (wired only when `ASK_COMPOSER=model`).
+The second is narrower than "ask a model for an answer": it writes prose, and the
+application copies every quotation from the evidence and derives every finding's
+status and confidence (`application/composition/assessment.py`). See
+`docs/ASK_BLUESTAQ.md#composition` and D-105.
 
 The boundary that matters: **composition is a port, and its input is a closed
 brief.** A composer receives the question, the already-authorized and

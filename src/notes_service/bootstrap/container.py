@@ -162,6 +162,7 @@ from notes_service.bootstrap.config import Settings
 from notes_service.domain.governance.retention import OperatorAccessRetentionPolicy
 from notes_service.domain.identity.operator_grant import OperatorGrant
 from notes_service.domain.identity.value_objects import UserId
+from notes_service.infrastructure.composition.http_composer import HttpAnswerComposer
 from notes_service.infrastructure.db.engine import create_db_engine, create_session_factory
 from notes_service.infrastructure.db.operator_access_log import (
     SqlAlchemyOperatorAccessLog,
@@ -418,16 +419,37 @@ def _seed_operator_grants(
     )
 
 
-def _build_answer_composers() -> tuple[AnswerComposer, AnswerComposer]:
+def _build_answer_composers(settings: Settings) -> tuple[AnswerComposer, AnswerComposer]:
     """The composer used for answers, and the one used when it fails.
 
     Named rather than inlined so a deployment — or a test — can substitute a
     composer without also replacing the fallback. Wiring one object to both roles
     would make a failing composer fail twice, turning the documented degradation
     into a 500.
+
+    ``deterministic`` (the default) returns the same object twice, so the chain in
+    :meth:`AskBluestaq._compose` collapses to a single attempt and no fallback is
+    reported. ``model`` puts the model-backed composer first and keeps the
+    deterministic one behind it, which is the only arrangement in which "the model
+    was wrong" degrades into "the deterministic answer" instead of an error.
     """
     deterministic = DeterministicAnswerComposer()
-    return deterministic, deterministic
+    if settings.ask_composer != "model":
+        return deterministic, deterministic
+
+    # Settings has already refused ``model`` without an endpoint, so the endpoint
+    # is present; the assertion is a narrowing for the type checker.
+    assert settings.ask_composer_endpoint is not None
+    return (
+        HttpAnswerComposer(
+            name=settings.ask_composer_provider_name,
+            endpoint=settings.ask_composer_endpoint,
+            api_key=settings.ask_composer_api_key,
+            model=settings.ask_composer_model,
+            timeout_seconds=settings.ask_composer_timeout_seconds,
+        ),
+        deterministic,
+    )
 
 
 def build_container(settings: Settings, engine: Engine | None = None) -> Container:
@@ -678,7 +700,7 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
     # fallback: a deployment that wires a model-backed composer keeps this one as
     # the fallback, so a malformed or timed-out composition degrades to a quoted,
     # checkable answer rather than a failed request.
-    answer_composer, fallback_composer = _build_answer_composers()
+    answer_composer, fallback_composer = _build_answer_composers(settings)
 
     def make_ask_bluestaq() -> AskBluestaq:
         return AskBluestaq(

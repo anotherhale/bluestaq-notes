@@ -2148,6 +2148,8 @@ class AskDiagnosticsResponse(ResponseModel):
     total_ms: float
     scan_truncated: bool
     composition_fallback: bool
+    #: Which composer wrote the prose (deterministic or a wired adapter).
+    composer: str
 
 
 class AskAnswerResponse(ResponseModel):
@@ -2231,6 +2233,7 @@ class AskAnswerResponse(ResponseModel):
                 total_ms=diagnostics.total_ms,
                 scan_truncated=diagnostics.scan_truncated,
                 composition_fallback=diagnostics.composition_fallback,
+                composer=diagnostics.composer,
             ),
         )
 

@@ -69,20 +69,42 @@ function statusLabel(status: string): string {
 /** How the answer was produced, in words a non-specialist can act on. */
 function disclosure(answer: AskAnswer, configured: AskProviderStatus | undefined): string {
   const provider = answer.provider;
-  if (provider.advisory === "disabled" || provider.scope === "none") {
-    return (
-      "No judgment service was consulted for this answer. Findings were ranked and " +
-      "worded by a fixed procedure over the notes below, so every claim can be " +
-      "checked against its citation."
+  const parts: string[] = [];
+
+  // Who wrote the prose is a separate claim from who advised on the ranking, and
+  // the answer carries both. Saying "a fixed procedure worded this" when a model
+  // did would be the same kind of misrepresentation the judgment disclosure
+  // exists to prevent.
+  const composer = answer.diagnostics.composer;
+  if (answer.diagnostics.composition_fallback) {
+    parts.push(
+      "The configured answer composer did not return a usable answer, so this answer was " +
+        "worded by the fixed procedure instead.",
     );
+  } else if (composer !== "deterministic") {
+    parts.push(
+      `The wording of this answer was composed by ${composer}. The findings, their status ` +
+        "and every quotation are established by the application from the notes below, not " +
+        "by that service.",
+    );
+  } else {
+    parts.push(
+      "Findings were ranked and worded by a fixed procedure over the notes below, so every " +
+        "claim can be checked against its citation.",
+    );
+  }
+
+  if (provider.advisory === "disabled" || provider.scope === "none") {
+    parts.push("No judgment service was consulted for this answer.");
+    return parts.join(" ");
   }
   const used = provider.decided_count;
   const abstained = provider.abstained_count;
-  const parts = [
+  parts.push(
     `${provider.name} was consulted in ${provider.mode} mode and advised on ${used} of the ` +
       "sources below. Its opinion can change how sources are ranked; it cannot change " +
       "what a note says, who may read it, or whether a finding is open.",
-  ];
+  );
   if (abstained > 0) {
     parts.push(`It abstained on ${abstained} source${abstained === 1 ? "" : "s"}.`);
   }

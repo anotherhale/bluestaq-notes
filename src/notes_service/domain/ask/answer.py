@@ -288,6 +288,11 @@ class AskDiagnostics:
     #: True when a composer failed validation and the deterministic composer was
     #: used instead. The answer is still grounded; only its prose is the fallback.
     composition_fallback: bool = False
+    #: Which composer wrote the prose: the deterministic one, or the adapter a
+    #: deployment wired. Recorded because "a model wrote this wording" and "a fixed
+    #: procedure wrote this wording" are different claims, and a reader is owed the
+    #: one that is true.
+    composer: str = "deterministic"
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -304,6 +309,8 @@ class AskDiagnostics:
             raise ValidationError("authorized candidates cannot exceed candidates discovered")
         if self.evidence_count > self.authorized_count:
             raise ValidationError("evidence cannot exceed the authorized candidates")
+        if not isinstance(self.composer, str) or not self.composer.strip():
+            raise ValidationError("a composer name must be recorded for every turn")
 
 
 @dataclass(frozen=True, slots=True)

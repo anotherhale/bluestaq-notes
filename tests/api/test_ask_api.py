@@ -613,7 +613,7 @@ def test_a_broken_composer_falls_back_to_a_quoted_answer(
     broken = {"fabricating": _FabricatingComposer, "raising": _RaisingComposer}[composer_name]
     deterministic = container_module.DeterministicAnswerComposer()
     monkeypatch.setattr(
-        container_module, "_build_answer_composers", lambda: (broken(), deterministic)
+        container_module, "_build_answer_composers", lambda _settings: (broken(), deterministic)
     )
 
     with client_factory() as client:
@@ -621,6 +621,7 @@ def test_a_broken_composer_falls_back_to_a_quoted_answer(
 
     assert body["mode"] == "grounded"
     assert body["diagnostics"]["composition_fallback"] is True
+    assert body["diagnostics"]["composer"] == "deterministic"
     assert body["headline"] != "Everything is resolved"
     excerpts = {source["id"]: source["excerpt"] for source in body["sources"]}
     for finding in body["findings"]:
@@ -628,3 +629,44 @@ def test_a_broken_composer_falls_back_to_a_quoted_answer(
             assert quote_matches(citation["quote"], excerpts[citation["source_id"]], None), (
                 "the fallback answer quoted a passage its source does not contain"
             )
+
+
+class _NamedComposer:
+    """A composer that succeeds, so the answer must report *its* name."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def compose(self, brief: object) -> object:
+        from notes_service.application.composition.deterministic import (
+            DeterministicAnswerComposer,
+        )
+
+        return DeterministicAnswerComposer().compose(brief)  # type: ignore[arg-type]
+
+
+def test_a_wired_composer_is_named_in_the_answer(
+    client_factory,
+    showcase: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The answer says which composer wrote its prose, not which one is default.
+
+    Without this, a model-composed answer and a deterministically composed one are
+    indistinguishable to a reader, and "deterministic" becomes a claim the platform
+    makes without checking.
+    """
+    from notes_service.bootstrap import container as container_module
+
+    deterministic = container_module.DeterministicAnswerComposer()
+    monkeypatch.setattr(
+        container_module,
+        "_build_answer_composers",
+        lambda _settings: (_NamedComposer("http-composer"), deterministic),
+    )
+
+    with client_factory() as client:
+        body = _ask(client, "alex")
+
+    assert body["diagnostics"]["composer"] == "http-composer"
+    assert body["diagnostics"]["composition_fallback"] is False

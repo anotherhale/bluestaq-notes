@@ -27,6 +27,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from notes_service.application.composition.assessment import (
+    STALE_AFTER_DAYS,
+    age_days,
+    confidence_for,
+    rank_of,
+    status_for,
+)
 from notes_service.application.ports.answer_composition import (
     ComposedAnswer,
     CompositionBrief,
@@ -43,63 +50,6 @@ from notes_service.domain.ask.answer import (
 from notes_service.domain.ask.evidence import MAX_CITATIONS_PER_FINDING
 from notes_service.domain.ask.metrics import Conflict, ConflictKind
 from notes_service.domain.ask.topics import Topic, classify, label_for, priority_for
-
-#: A source older than this may describe a world that has moved on. Thirty days
-#: is a month of engineering: long enough that "documented open" stops being a
-#: safe present tense, short enough that a quarterly document is not automatically
-#: dismissed.
-STALE_AFTER_DAYS = 30
-
-#: Wording that marks work as *not finished*. Deliberately a fixed list: a model
-#: deciding whether a paragraph "sounds open" is exactly the inference the product
-#: must not present as a source fact.
-#:
-#: Every entry asserts non-completion on its own. Bare nouns were removed after
-#: review: "target" and "risk" are not markers of anything, so "We met the target
-#: and closed the risk" was being reported to the reader as "Documented open" —
-#: the precise overstatement this feature exists to prevent.
-_OPEN_MARKERS = (
-    "not reviewed",
-    "not yet",
-    "not met",
-    "not started",
-    "not starting",
-    "in progress",
-    "remaining work",
-    "remains open",
-    "still open",
-    "remains unresolved",
-    "unresolved",
-    "missed the target",
-    "missed its target",
-    "misses the target",
-    "misses its target",
-    "behind target",
-    "below target",
-    "target not met",
-    "at risk",
-    "blind spot",
-    "open question",
-    "open questions",
-    "pending",
-    "needs sign-off",
-    "needs a decision",
-    "needs decision",
-    "decision needed",
-    "draft for review",
-    "before we",
-    "scoped for",
-    "to do",
-    "blocked",
-    "observability gap",
-    "revisit",
-)
-
-#: Confidence is bounded well below certainty on purpose. A note is a snapshot of
-#: somebody's understanding on the day they wrote it; no arithmetic over snapshots
-#: earns 1.0.
-_MAX_CONFIDENCE = 0.9
-_MIN_CONFIDENCE = 0.05
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,11 +149,11 @@ class DeterministicAnswerComposer:
 
         groups: list[_Group] = []
         for topic, refs in by_topic.items():
-            ordered = tuple(sorted(refs, key=lambda ref: (-self._rank(ref), ref.source_id)))
+            ordered = tuple(sorted(refs, key=lambda ref: (-rank_of(ref), ref.source_id)))
             newest = max(ref.item.updated_at for ref in ordered)
             conflicts = conflicts_by_topic.get(topic, ())
-            status = self._status(ordered, conflicts=conflicts, now=brief.now, newest=newest)
-            confidence = self._confidence(
+            status = status_for(ordered, conflicts=conflicts, now=brief.now, newest=newest)
+            confidence = confidence_for(
                 ordered, status=status, newest=newest, now=brief.now, brief=brief
             )
             groups.append(
@@ -223,63 +173,6 @@ class DeterministicAnswerComposer:
         if len(groups) > 1:
             groups = [group for group in groups if group.topic is not Topic.OTHER]
         return groups
-
-    def _rank(self, ref: EvidenceRef) -> float:
-        item = ref.item
-        advisory = item.advisory_score if item.advisory_score is not None else item.relevance
-        return round(0.55 * item.relevance + 0.45 * advisory, 4)
-
-    def _status(
-        self,
-        refs: tuple[EvidenceRef, ...],
-        *,
-        conflicts: tuple[Conflict, ...],
-        now: datetime,
-        newest: datetime,
-    ) -> FindingStatus:
-        if conflicts:
-            return FindingStatus.CONFLICTING
-        if _age_days(newest, now) > STALE_AFTER_DAYS:
-            return FindingStatus.STALE
-        # The section label is part of the passage a reader sees ("Open questions
-        # for Legal" says something the body alone may not), and it is the note
-        # author's own words, so reading it is still quoting the source.
-        haystack = " ".join(f"{ref.item.section or ''} {ref.item.excerpt}".lower() for ref in refs)
-        if any(marker in haystack for marker in _OPEN_MARKERS):
-            return FindingStatus.DOCUMENTED_OPEN
-        return FindingStatus.UNKNOWN
-
-    def _confidence(
-        self,
-        refs: tuple[EvidenceRef, ...],
-        *,
-        status: FindingStatus,
-        newest: datetime,
-        now: datetime,
-        brief: CompositionBrief,
-    ) -> float:
-        breadth = min(1.0, (len(refs) - 1) / 3)
-        relevance = sum(ref.item.relevance for ref in refs) / len(refs)
-        recency = max(0.0, 1.0 - _age_days(newest, now) / 120.0)
-        advisories = [
-            ref.item.advisory_score for ref in refs if ref.item.advisory_score is not None
-        ]
-        advisory = sum(advisories) / len(advisories) if advisories else 0.0
-
-        confidence = 0.30 + 0.25 * breadth + 0.20 * relevance + 0.15 * recency + 0.10 * advisory
-        if status is FindingStatus.CONFLICTING:
-            # A contradiction caps confidence: the reader must resolve it, so the
-            # answer must not look more certain than the evidence allows.
-            confidence = min(confidence, 0.55)
-        elif status is FindingStatus.STALE:
-            confidence = min(confidence, 0.65)
-        elif status is FindingStatus.UNKNOWN:
-            confidence = min(confidence, 0.5)
-        if not brief.advisory_available:
-            # No second opinion is not evidence against the finding, so this is a
-            # small penalty rather than a disqualification.
-            confidence -= 0.05
-        return round(max(_MIN_CONFIDENCE, min(_MAX_CONFIDENCE, confidence)), 2)
 
     # -- rendering --------------------------------------------------------
 
@@ -339,7 +232,7 @@ class DeterministicAnswerComposer:
 
     def _finding_caveats(self, group: _Group, *, brief: CompositionBrief) -> tuple[str, ...]:
         caveats: list[str] = [_conflict_caveat(conflict) for conflict in group.conflicts]
-        age = _age_days(group.newest, brief.now)
+        age = age_days(group.newest, brief.now)
         if age > STALE_AFTER_DAYS:
             caveats.append(
                 f"The most recent source here is {age} days old, so it describes the "
@@ -446,12 +339,8 @@ def _clip(text: str, limit: int) -> str:
     return window.rstrip(" ,;:-") + "\u2026"
 
 
-def _age_days(when: datetime, now: datetime) -> int:
-    return max(0, int((now - when).total_seconds() // 86_400))
-
-
 def _age_phrase(when: datetime, now: datetime) -> str:
-    days = _age_days(when, now)
+    days = age_days(when, now)
     if days == 0:
         return "updated today"
     if days == 1:
