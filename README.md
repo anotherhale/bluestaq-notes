@@ -769,10 +769,10 @@ current user can already open, and links every claim to the passage it came from
 > closure, security and retention), each with a quoted passage, a status word
 > taken from the source, and citations that open the note.
 
-- **Evidence is permission-enforced before it is used.** Every candidate note is
-  put through the same authorization check `GET /notes/{id}` uses, and dropped
-  before any excerpt exists. A note the user cannot read cannot be quoted, named,
-  or counted.
+- **Evidence is permission-enforced before it is used.** Candidates come from a
+  caller-scoped query and are then each put through the same authorization check
+  `GET /notes/{id}` uses, dropped before any excerpt exists. A note the user
+  cannot read cannot be quoted, named, or counted.
 - **A citation is navigation, not a read path.** It carries a `note_id` and opens
   the note through the normal route, so a citation cannot outlive a revoked
   permission.

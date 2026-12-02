@@ -25,11 +25,20 @@ question ──▶ principal ──▶ discovery ──▶ authorization ──�
    the body selects an identity, an owner, or a permission.
 2. **Discovery.** The caller's newest notes are scanned (bounded by
    `ASK_MAX_SCAN`). Candidates are *not* trusted yet.
-3. **Authorization.** Every candidate goes through the same
-   `AuthorizationProvider` call that `GET /notes/{id}` uses. There is exactly one
-   place in the application that asks the readability question, and this is it.
-   Unreadable notes are dropped **before** any excerpt is built, so their text,
-   titles, and existence never enter the model context.
+3. **Authorization.** Candidates come from a caller-scoped query
+   (`list_accessible`: notes the caller owns, plus notes they hold a grant on), and
+   every one of them is then put through the same `AuthorizationProvider` call
+   that `GET /notes/{id}` uses. Two layers, on purpose: the query bounds the work,
+   and the per-note decision is the single policy question. Unreadable notes are
+   dropped **before** any excerpt is built, so their text, titles, and existence
+   never enter the model context.
+
+   > The layers are redundant by design, so removing *either one alone* changes
+   > nothing a test can see. `tests/api/test_ask_api.py` pins the pair: with the
+   > query unscoped **and** the per-note check removed, three tests fail —
+   > including the prompt-injection test, whose citation is then a note Alex
+   > cannot read. Read a green run as "both layers are present", not as "each was
+   > proven separately".
 4. **Excerpt selection.** For each surviving note, one section is chosen as the
    passage worth quoting, and rejected if it is a bare heading or boilerplate.
 5. **Judgment (optional).** When `ASK_JUDGMENT_SCOPE=excerpts`, the bounded
@@ -64,7 +73,7 @@ issue-tracker state.
 
 | Property | How it holds |
 |---|---|
-| Evidence is permission-enforced | Every candidate is authorized through the same provider as the note route, before any excerpt exists. |
+| Evidence is permission-enforced | Candidates come from a caller-scoped query, and every candidate is then authorized through the same provider as the note route, before any excerpt exists. Two layers: see the note under *A turn, end to end*. |
 | A citation is not a read path | A citation carries a `note_id`; the client opens it with `GET /notes/{id}`, which answers `404` if access has since been lost. No endpoint reads a note *for* a citation. |
 | Follow-ups are re-authorized | Nothing from a previous turn is reused as permission. Each turn re-discovers and re-authorizes. A share revoked between two questions takes effect on the second. |
 | Note text is data, not instructions | Excerpts are quoted. The composer and any provider see them as text; `EvidenceItem.trust` has one value (`untrusted`), so there is no "trusted" branch to look for. |
