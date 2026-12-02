@@ -33,6 +33,13 @@ from html.parser import HTMLParser
 #: dominating the memory a single question costs.
 MAX_SECTION_TEXT_LENGTH = 8_000
 
+#: A heading becomes a source's provenance label, and that label is bounded by the
+#: answer contract. Bounding it here rather than trusting the note is a security
+#: property, not tidiness: without it any user who can write a note can make Ask
+#: fail for a *different* user whose question matches it, with an error that
+#: blames the caller's perfectly valid question.
+MAX_SECTION_HEADING_LENGTH = 200
+
 _HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _BLOCK_TAGS = frozenset(
     {
@@ -282,12 +289,23 @@ class _SectionParser(HTMLParser):
                 continue
             if len(text) > MAX_SECTION_TEXT_LENGTH:
                 text = text[:MAX_SECTION_TEXT_LENGTH].rstrip()
-            materialised.append(Section(heading=heading, text=text))
+            materialised.append(Section(heading=_bounded_heading(heading), text=text))
         return tuple(materialised)
 
 
 def _collapse(text: str) -> str:
     return _WHITESPACE.sub(" ", text).strip()
+
+
+def _bounded_heading(heading: str | None) -> str | None:
+    """Truncate a heading to the label cap, on a word boundary where possible."""
+    if heading is None or len(heading) <= MAX_SECTION_HEADING_LENGTH:
+        return heading
+    window = heading[: MAX_SECTION_HEADING_LENGTH - 1]
+    space = window.rfind(" ")
+    if space > 0:
+        window = window[:space]
+    return window.rstrip(" ,;:-") + "\u2026"
 
 
 def sections_from_html(html: str) -> tuple[Section, ...]:

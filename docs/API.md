@@ -608,7 +608,8 @@ Response (abridged):
     "composition_ms": 4.1,
     "total_ms": 42.0,
     "scan_truncated": false,
-    "composition_fallback": false
+    "composition_fallback": false,
+    "composer": "deterministic"
   }
 }
 ```
@@ -620,7 +621,9 @@ Response (abridged):
 | `findings[].citations[].source_id` | Points into `sources[].id`. A citation always resolves within this payload. |
 | `sources[].note_id` | What `GET /notes/{id}` accepts. This is what makes a citation navigable through normal authorization rather than a privileged read path. |
 | `provider.advisory` | `applied` (at least one opinion was used), `unavailable` (asked, formed no usable opinion), or `disabled` (switched off, nothing asked) — what actually happened, per answer. Per-item detail is in `decided_count` / `abstained_count`. |
-| `diagnostics` | Counts and timings only. **No note content appears in any diagnostics field.** |
+| `diagnostics.composer` | Which composer worded this turn: `deterministic`, or the name of the adapter the deployment wired. Reported because a model-worded answer and a fixed-procedure one are different claims. |
+| `diagnostics.composition_fallback` | `true` when the configured composer failed validation and the deterministic composer produced this answer. The answer is still grounded; only its prose is the fallback. |
+| `diagnostics` | Counts, timings and provenance only. **No note content appears in any diagnostics field.** |
 
 Errors: `401` unauthenticated; `422` for an empty, oversized, or over-long
 history; `404` when `ASK_ENABLED=false` — the feature's absence is not a

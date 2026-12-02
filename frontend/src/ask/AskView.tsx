@@ -69,20 +69,42 @@ function statusLabel(status: string): string {
 /** How the answer was produced, in words a non-specialist can act on. */
 function disclosure(answer: AskAnswer, configured: AskProviderStatus | undefined): string {
   const provider = answer.provider;
-  if (provider.advisory === "disabled" || provider.scope === "none") {
-    return (
-      "No judgment service was consulted for this answer. Findings were ranked and " +
-      "worded by a fixed procedure over the notes below, so every claim can be " +
-      "checked against its citation."
+  const parts: string[] = [];
+
+  // Who wrote the prose is a separate claim from who advised on the ranking, and
+  // the answer carries both. Saying "a fixed procedure worded this" when a model
+  // did would be the same kind of misrepresentation the judgment disclosure
+  // exists to prevent.
+  const composer = answer.diagnostics.composer;
+  if (answer.diagnostics.composition_fallback) {
+    parts.push(
+      "The configured answer composer did not return a usable answer, so this answer was " +
+        "worded by the fixed procedure instead.",
     );
+  } else if (composer !== "deterministic") {
+    parts.push(
+      `The wording of this answer was composed by ${composer}. The findings, their status ` +
+        "and every quotation are established by the application from the notes below, not " +
+        "by that service.",
+    );
+  } else {
+    parts.push(
+      "Findings were ranked and worded by a fixed procedure over the notes below, so every " +
+        "claim can be checked against its citation.",
+    );
+  }
+
+  if (provider.advisory === "disabled" || provider.scope === "none") {
+    parts.push("No judgment service was consulted for this answer.");
+    return parts.join(" ");
   }
   const used = provider.decided_count;
   const abstained = provider.abstained_count;
-  const parts = [
+  parts.push(
     `${provider.name} was consulted in ${provider.mode} mode and advised on ${used} of the ` +
       "sources below. Its opinion can change how sources are ranked; it cannot change " +
       "what a note says, who may read it, or whether a finding is open.",
-  ];
+  );
   if (abstained > 0) {
     parts.push(`It abstained on ${abstained} source${abstained === 1 ? "" : "s"}.`);
   }
@@ -101,28 +123,42 @@ interface CitationListProps {
 }
 
 function CitationList({ finding, sources, onOpenNote }: CitationListProps) {
+  const resolved = finding.citations.flatMap((citation) => {
+    const entry = sources.get(citation.source_id);
+    return entry ? [{ citation, entry }] : [];
+  });
+
+  // A citation that names a source this answer does not carry cannot be opened,
+  // so it is dropped rather than rendered as a button that goes nowhere. Dropping
+  // it silently would leave a finding that reads as supported with nothing to
+  // check, so the absence is stated instead.
+  if (resolved.length === 0 && finding.citations.length > 0) {
+    return (
+      <p className="ask-citation__unattributed">
+        This finding cites sources that are not part of this answer. Treat it as unverified
+        and ask again.
+      </p>
+    );
+  }
+
   return (
     <ul className="ask-citations" aria-label={`Sources for ${finding.title}`}>
-      {finding.citations.map((citation) => {
-        const entry = sources.get(citation.source_id);
-        if (!entry) return null;
-        return (
-          <li key={citation.source_id}>
-            <button
-              type="button"
-              className="ask-citation"
-              title={citation.quote}
-              aria-label={`Citation ${entry.index}: ${entry.source.title}`}
-              onClick={() => onOpenNote(entry.source.note_id)}
-            >
-              <span className="ask-citation__index" aria-hidden="true">
-                {entry.index}
-              </span>
-              <span className="ask-citation__title">{entry.source.title}</span>
-            </button>
-          </li>
-        );
-      })}
+      {resolved.map(({ citation, entry }) => (
+        <li key={citation.source_id}>
+          <button
+            type="button"
+            className="ask-citation"
+            title={citation.quote}
+            aria-label={`Citation ${entry.index}: ${entry.source.title}`}
+            onClick={() => onOpenNote(entry.source.note_id)}
+          >
+            <span className="ask-citation__index" aria-hidden="true">
+              {entry.index}
+            </span>
+            <span className="ask-citation__title">{entry.source.title}</span>
+          </button>
+        </li>
+      ))}
     </ul>
   );
 }

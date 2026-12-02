@@ -594,3 +594,47 @@ skipped until the next reload; a snapshot cursor is the fix and it is not what t
 The fake client now pages by default (20, like the server) and reports the whole authorized set as
 `meta.total`, so a test cannot silently depend on a list shape the real route never returns.
 
+
+## D-105 — A model-backed composer writes prose, never facts, and the application keeps the status
+
+**Context.** Issue #62 asks for "bounded natural-language answer composition", and the composition
+port was written for it: `AnswerComposer` takes a brief of already-authorized, already-bounded
+evidence and returns a headline, findings, and caveats. Only the deterministic implementation
+existed, so the architecture anticipated a model and no model was wired. The tempting shape is to
+hand the model the evidence and accept its findings.
+
+**Decision.** `HttpAnswerComposer` accepts the model's headline, finding titles, summaries,
+rationales, and caveats — and derives everything else in the application:
+
+- a citation's quoted text is **copied from the evidence item** the model named, so a fabricated
+  quote has no path to the answer rather than a check that must catch it;
+- a finding's `status` and `confidence` come from `application/composition/assessment.py`, the same
+  fixed rules the deterministic composer uses;
+- a finding's `topic` is the majority topic of the sources it cites;
+- `priority` is the model's list order, because ranking is the judgement being bought.
+
+Any violation — unknown source id, empty finding, duplicate citation, wrong type, oversized body,
+non-200, timeout — raises, and the caller falls back to the deterministic composer and reports it.
+
+**Why not the alternatives.**
+
+- *Let the model choose `status`.* The status is the product's honesty guarantee: "documented open"
+  means the note said the work was unfinished. A model reading "we met the target and closed the
+  risk" and answering "still open" would reintroduce exactly the overstatement the marker list was
+  pruned to prevent — and no test could see it, because the enum value is legal.
+- *Let the model write the quote.* Then `composition_violations` becomes the only defence, and it
+  only proves the quote appears *somewhere* in the excerpt. Copying the excerpt is stronger and
+  cheaper: the failure mode is removed rather than detected.
+- *Treat a partly-bad composition as usable.* "The model's answer, minus the parts we disliked" is
+  an answer nobody wrote and nobody reviewed.
+- *Turn judgment (Jev) into the composer.* Jev answers a closed question with a bounded number; a
+  prose composer is a different port with a different disclosure story. Conflating them is how a
+  probability API gets described as a language model.
+
+**Cost, stated plainly.** The model cannot express "these two sources contradict each other" as a
+status — that is derived — and its own confidence is ignored, so its sense of uncertainty does not
+reach the reader. It also cannot add a source the brief lacked, which means a question whose
+evidence was retrieved poorly is worded well over poor evidence; retrieval, not composition, is the
+lever there. No vendor composer endpoint has been exercised: the adapter and its fallback are tested
+against a fake transport, and `diagnostics.composer` exists so the first live answer is checkable
+rather than assumed.

@@ -201,6 +201,22 @@ class Settings(BaseSettings):
     #: each item, which is a disclosure decision an operator has to make explicitly.
     ask_judgment_scope: str = "none"
 
+    #: Which answer composer to use. ``deterministic`` (the default) is offline,
+    #: makes no external call, and is also the fallback under any other choice.
+    #: ``model`` sends the bounded brief — the question plus the authorized,
+    #: excerpted evidence — to ``ask_composer_endpoint``. That is a disclosure
+    #: decision, so it is named explicitly and never inferred from an endpoint
+    #: happening to be set.
+    ask_composer: str = "deterministic"
+    ask_composer_endpoint: str | None = None
+    ask_composer_api_key: str | None = Field(default=None, repr=False)
+    ask_composer_model: str | None = None
+    ask_composer_provider_name: str = "http-composer"
+    #: A composition writes more text than a judgment, so it is allowed more time
+    #: than the 5s judgment default — but still a bound, because the answer is
+    #: being waited for. A timeout falls back to the deterministic composer.
+    ask_composer_timeout_seconds: float = 20.0
+
     # -- operations -------------------------------------------------------
     # Who may read which process-wide operational view, as ``<user-id>:<scope>``
     # entries. EMPTY BY DEFAULT, and empty means *nobody*: every operational view
@@ -322,6 +338,63 @@ class Settings(BaseSettings):
         if not 1 <= value <= MAX_EVIDENCE_ITEMS:
             raise ValueError(f"ask_evidence_limit must be between 1 and {MAX_EVIDENCE_ITEMS}")
         return value
+
+    @field_validator("ask_composer")
+    @classmethod
+    def _validate_ask_composer(cls, value: str) -> str:
+        """Reject an unknown composer at startup, like an unknown judgment scope.
+
+        A typo must not silently degrade to the deterministic composer: a
+        deployment that believes it is composing with a model, and is not, would
+        report the wrong provenance for every answer it serves.
+        """
+        allowed = {"deterministic", "model"}
+        if value not in allowed:
+            raise ValueError(f"ask_composer must be one of {sorted(allowed)}, got {value!r}")
+        return value
+
+    @field_validator("ask_composer_endpoint")
+    @classmethod
+    def _validate_ask_composer_endpoint(cls, value: str | None) -> str | None:
+        """Refuse plaintext composition at boot rather than on the first question.
+
+        The body carries authorized note excerpts, so sending it over anything but
+        TLS is not a configuration choice this platform offers.
+        """
+        if value is None:
+            return None
+        endpoint = value.strip()
+        if not endpoint:
+            return None
+        if not endpoint.lower().startswith("https://"):
+            raise ValueError("ask_composer_endpoint must be an https:// URL")
+        return endpoint
+
+    @field_validator("ask_composer_timeout_seconds")
+    @classmethod
+    def _validate_ask_composer_timeout(cls, value: float) -> float:
+        if not 0 < value <= 120:
+            raise ValueError("ask_composer_timeout_seconds must be in (0, 120]")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_ask_composer_selection(self) -> Settings:
+        """Make the composer choice and its configuration agree, at boot.
+
+        Two failures are refused here: a model composer named without an endpoint
+        (a guaranteed runtime failure on every question), and an endpoint
+        configured but not selected — because sending note excerpts to a third
+        party is a disclosure decision that must be explicit, exactly as it is for
+        the state-aware judgment provider.
+        """
+        if self.ask_composer == "model" and self.ask_composer_endpoint is None:
+            raise ValueError("ask_composer=model requires ask_composer_endpoint")
+        if self.ask_composer != "model" and self.ask_composer_endpoint is not None:
+            raise ValueError(
+                "ask_composer_endpoint is set but ask_composer is not 'model'; the "
+                "model-backed composer must be selected explicitly"
+            )
+        return self
 
     @field_validator("decisioning_http_endpoint")
     @classmethod

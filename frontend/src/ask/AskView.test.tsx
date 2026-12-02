@@ -126,6 +126,35 @@ describe("Ask Bluestaq — entry point and answer", () => {
     ).toBeInTheDocument();
     expect(screen.getByTestId("ask-judgment")).toHaveTextContent(/not in use/);
   });
+
+  it("names the composer that worded the answer", async () => {
+    const api = new FakeApiClient();
+    api.seedNote(FAKE_ALICE, "Observability gaps", "<p>Tracing is missing across services.</p>");
+    api.nextComposer = { composer: "http-composer", composition_fallback: false };
+    const user = await boot(api);
+
+    await ask(user, "What are the observability gaps?");
+
+    // A model wrote the prose; the application still established the facts, and
+    // the answer has to say both rather than claim a fixed procedure worded it.
+    expect(
+      await screen.findByText(/wording of this answer was composed by http-composer/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/ranked and worded by a fixed procedure/)).not.toBeInTheDocument();
+  });
+
+  it("says so when the configured composer failed and the fixed procedure worded the answer", async () => {
+    const api = new FakeApiClient();
+    api.seedNote(FAKE_ALICE, "Observability gaps", "<p>Tracing is missing across services.</p>");
+    api.nextComposer = { composer: "deterministic", composition_fallback: true };
+    const user = await boot(api);
+
+    await ask(user, "What are the observability gaps?");
+
+    expect(
+      await screen.findByText(/did not return a usable answer, so this answer was worded/),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("Ask Bluestaq — permission boundaries", () => {
@@ -310,5 +339,72 @@ describe("Ask Bluestaq — failure and abstention", () => {
 
     expect(await screen.findByText(/This server does not provide Ask Bluestaq/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Your question")).not.toBeInTheDocument();
+  });
+
+  it("says so when a finding's citations cannot be matched, instead of dropping them", async () => {
+    // A citation naming a source the answer does not carry cannot be opened. It
+    // must not become a button that goes nowhere, and it must not vanish either:
+    // a finding that reads as supported with nothing to check is the failure mode
+    // the whole feature exists to prevent.
+    const api = new FakeApiClient();
+    api.seedNote(FAKE_ALICE, "Observability gaps", "<p>Tracing is missing.</p>");
+    const user = await boot(api);
+
+    api.nextAskAnswer = {
+      conversation_id: "conv-poisoned",
+      turn: 1,
+      question: SHOWCASE_QUESTION,
+      mode: "grounded",
+      headline: "One finding.",
+      findings: [
+        {
+          priority: 1,
+          topic: "observability",
+          title: "Observability gaps",
+          summary: "Tracing is missing.",
+          status: "documented_open",
+          confidence: 0.6,
+          rationale: "A note says so.",
+          citations: [{ source_id: "s99", quote: "words no source carries" }],
+          caveats: [],
+        },
+      ],
+      sources: [],
+      caveats: [],
+      provider: {
+        name: "stub",
+        mode: "stub",
+        model: null,
+        enabled: false,
+        advisory: "disabled",
+        scope: "none",
+        decided_count: 0,
+        abstained_count: 0,
+        abstention_reasons: [],
+        is_live: false,
+      },
+      diagnostics: {
+        correlation_id: "corr-1",
+        turn: 1,
+        history_turns: 0,
+        candidate_count: 1,
+        authorized_count: 1,
+        evidence_count: 1,
+        citation_count: 1,
+        retrieval_ms: 1,
+        advisory_ms: 0,
+        composition_ms: 0,
+        total_ms: 1,
+        scan_truncated: false,
+        composition_fallback: false,
+        composer: "deterministic",
+      },
+    };
+
+    await ask(user, SHOWCASE_QUESTION);
+
+    const turn = latestTurn();
+    expect(await within(turn).findByText(/not part of this answer/i)).toBeInTheDocument();
+    expect(within(turn).queryAllByRole("button", { name: /^Citation/ })).toHaveLength(0);
   });
 });

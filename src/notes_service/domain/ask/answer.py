@@ -93,6 +93,41 @@ class AdvisoryState(StrEnum):
     DISABLED = "disabled"
 
 
+def _normalise_for_quote(text: str) -> str:
+    """Collapse whitespace and case so a quote is compared on its words alone.
+
+    Case folding is deliberate: a composer that re-capitalises a sentence has not
+    invented anything, while one that changes a word has. Punctuation is left
+    alone, because dropping it would let "not open" match "open".
+    """
+    return " ".join(text.split()).casefold()
+
+
+def quote_matches(quote: str, excerpt: str, section: str | None) -> bool:
+    """Whether ``quote`` is contained in a passage, ignoring case and spacing."""
+    candidate = _normalise_for_quote(quote).rstrip(". \u2026")
+    if not candidate:
+        return False
+    haystack = _normalise_for_quote(excerpt)
+    if section:
+        haystack = f"{_normalise_for_quote(section)} {haystack}"
+    return candidate in haystack
+
+
+def quote_is_supported(quote: str, source: Source) -> bool:
+    """Whether ``source`` actually contains ``quote``.
+
+    The answer's central promise is that a citation points at words the note
+    contains. ``Citation`` cannot check that alone — it knows only a source id —
+    so the check lives here, where the sources are in scope, and every construction
+    path goes through it.
+
+    A trailing ellipsis is tolerated because a truncated quotation is still a
+    quotation; the words before it must match exactly.
+    """
+    return quote_matches(quote, source.excerpt, source.section)
+
+
 @dataclass(frozen=True, slots=True)
 class Source:
     """A note passage the answer used, with the provenance to check it."""
@@ -253,6 +288,11 @@ class AskDiagnostics:
     #: True when a composer failed validation and the deterministic composer was
     #: used instead. The answer is still grounded; only its prose is the fallback.
     composition_fallback: bool = False
+    #: Which composer wrote the prose: the deterministic one, or the adapter a
+    #: deployment wired. Recorded because "a model wrote this wording" and "a fixed
+    #: procedure wrote this wording" are different claims, and a reader is owed the
+    #: one that is true.
+    composer: str = "deterministic"
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -269,6 +309,8 @@ class AskDiagnostics:
             raise ValidationError("authorized candidates cannot exceed candidates discovered")
         if self.evidence_count > self.authorized_count:
             raise ValidationError("evidence cannot exceed the authorized candidates")
+        if not isinstance(self.composer, str) or not self.composer.strip():
+            raise ValidationError("a composer name must be recorded for every turn")
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,6 +346,7 @@ class AskAnswer:
         if len(set(source_ids)) != len(source_ids):
             raise ValidationError("source ids must be unique within an answer")
         known = set(source_ids)
+        by_id = {source.id: source for source in self.sources}
 
         priorities = [finding.priority for finding in self.findings]
         if priorities != list(range(1, len(priorities) + 1)):
@@ -314,6 +357,11 @@ class AskAnswer:
                 if citation.source_id not in known:
                     raise ValidationError(
                         f"citation references an unknown source: {citation.source_id!r}"
+                    )
+                if not quote_is_supported(citation.quote, by_id[citation.source_id]):
+                    raise ValidationError(
+                        "citation quote is not contained in the source it names: "
+                        f"{citation.source_id!r}"
                     )
 
         # A grounded answer without findings is a contradiction: it would tell the

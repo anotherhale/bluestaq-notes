@@ -666,6 +666,8 @@ export interface AskDiagnostics {
   total_ms: number;
   scan_truncated: boolean;
   composition_fallback: boolean;
+  /** Which composer wrote the prose: deterministic, or the wired adapter. */
+  composer: string;
 }
 
 /** A complete turn. */
