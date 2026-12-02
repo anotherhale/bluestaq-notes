@@ -28,7 +28,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, delete
+from sqlalchemy import CursorResult, delete, update
 from sqlalchemy.orm import Session
 
 from notes_service.application.ports.identity import DEMO_PROVIDER_NAME
@@ -55,9 +55,18 @@ def reset_demo_data(session: Session) -> dict[str, int]:
 
     Tables are cleared child-first (the reverse of SQLAlchemy's dependency
     order), so foreign keys are satisfied without disabling enforcement.
+
+    A *self*-referential table needs one more step. ``organization_units``
+    (``parent_id``) and ``teams`` (``parent_team_id``) point at themselves, and
+    a single ``DELETE`` over such a table can remove a parent before its child,
+    which fails the constraint mid-statement. Nulling the self-reference first
+    breaks the cycle, so the delete order inside the table no longer matters.
     """
     deleted: dict[str, int] = {}
     for table in reversed(Base.metadata.sorted_tables):
+        for foreign_key in table.foreign_keys:
+            if foreign_key.column.table is table and foreign_key.parent.nullable:
+                session.execute(update(table).values({foreign_key.parent.name: None}))
         result = cast(CursorResult[Any], session.execute(delete(table)))
         deleted[table.name] = int(result.rowcount or 0)
     session.flush()

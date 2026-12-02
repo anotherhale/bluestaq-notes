@@ -72,6 +72,7 @@ breadth.
   [`docs/SECURITY.md`](docs/SECURITY.md), [`docs/API.md`](docs/API.md),
   [`docs/FRONTEND_INTEGRATION.md`](docs/FRONTEND_INTEGRATION.md),
   [`docs/DEMO_DATA.md`](docs/DEMO_DATA.md),
+  [`docs/SHOWCASE_WALKTHROUGH.md`](docs/SHOWCASE_WALKTHROUGH.md),
   [`docs/ADR/`](docs/ADR/), [`OPENHANDS_SPEC.md`](OPENHANDS_SPEC.md),
   [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)
 
@@ -619,10 +620,12 @@ runs, in order:
 2. **Apply migrations** — `alembic upgrade head`.
 3. **Seed the demo dataset** — users + generated content, idempotent, controlled
    by `SEED_DEMO_USERS` (default `true`). Set `SEED_SHOWCASE_DATA=true` to seed
-   the hand-written showcase dataset instead (seven personas, thirty-six notes;
-   see [`docs/DEMO_DATA.md`](docs/DEMO_DATA.md)). The two are mutually exclusive
-   in the entrypoint — showcase wins — because the identity selector is built
-   from whatever was seeded.
+   the hand-written showcase dataset instead (seven personas, thirty-six notes,
+   and one organization with six units, five teams, six members and a real
+   audit trail; see [`docs/DEMO_DATA.md`](docs/DEMO_DATA.md) and
+   [`docs/SHOWCASE_WALKTHROUGH.md`](docs/SHOWCASE_WALKTHROUGH.md)). The two are
+   mutually exclusive in the entrypoint — showcase wins — because the identity
+   selector is built from whatever was seeded.
 4. **Serve** — `exec`s uvicorn as PID 1.
 
 `db` and `api` declare healthchecks, and `depends_on: condition: service_healthy`

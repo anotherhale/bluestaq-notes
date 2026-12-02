@@ -5,9 +5,10 @@ to be *shown* to somebody.
 
 | | Generated demo set | **Showcase set** |
 | --- | --- | --- |
-| Source | `infrastructure/db/demo_content.py` | `infrastructure/db/showcase_content.py` |
+| Source | `infrastructure/db/demo_content.py` | `infrastructure/db/showcase_content.py`, `showcase_organization.py` |
 | People | 13 (4 teams) | 7 named personas |
 | Notes | ~400, procedurally generated | 36, hand-written |
+| Organization | none | one tenant: 6 units, 5 teams, 6 members, 27 audit events |
 | Purpose | volume for load and paging tests | an environment you can demo |
 | Seed | `notes-service seed` | `notes-service showcase` |
 
@@ -72,6 +73,79 @@ people's `All notes` with different `caller_permission` values.
 with him. His `My Drive` is small and his `Shared with me` is not, which is the
 story that explains the product to a visitor in one click.
 
+## The organization
+
+The showcase dataset also builds **one tenant**, because the admin console is
+part of the product and it otherwise opens on an empty state: no organization,
+no members, and seven personas with no organizational standing at all.
+
+| | |
+| --- | --- |
+| Organization | **Bluestaq Technologies** — `bluestaq-technologies` |
+| Id | `b0000000-0000-4000-8000-000000000001` |
+| Units | 6: `engineering` (a division) with `platform` and `architecture` under it, plus `product`, `security`, `executive` |
+| Teams | 5, each inside a unit, each with exactly one lead and at least one member |
+| Members | 6 of the 7 personas |
+| Team memberships | 10, so three people sit on two teams |
+| Audit events | 27, written by the seeding itself |
+
+Stable ids, like the persona ids, so a `curl` example can name the tenant
+without a lookup. Units and teams have stable ids too (`c0000000-…` and
+`d0000000-…`), and a reset followed by a reseed reproduces them.
+
+### Roles, and why they are not job titles
+
+| Persona | Job title | Organization role | Can |
+| --- | --- | --- | --- |
+| Alex Morgan | VP Engineering | `org_owner` | everything, including export |
+| Sarah Chen | Principal Engineer | `org_admin` | manage the organization, units, teams, members, read + export the trail |
+| Emily Rodriguez | Security Engineer | `org_security_admin` | read the organization and the audit trail |
+| Olivia Parker | Engineering Manager | `org_auditor` | read the organization and the audit trail |
+| Marcus Johnson | Product Manager | `org_member` | read the organization |
+| David Kim | Senior Engineer | `org_member` | read the organization |
+| James Wilson | External collaborator | *none* | read the notes shared with him, and nothing organizational |
+
+Two things here are deliberate and easy to mistake for a data bug:
+
+- **`org_security_admin` is read-only in this build.** The role holds
+  `view_organization` and `view_audit`; it does not hold `manage_teams` or
+  `manage_units`. The demo shows the product's real separation of duties rather
+  than implying a wider role, so *Create team* is absent for Emily and the API
+  returns **403** if it is attempted anyway.
+- **`org_auditor` may read the trail but not export it.** `export_audit` is a
+  separate capability, so the *Export* button is absent for Olivia while Sarah
+  has it. A bulk extract is a different act from reading a page.
+
+Job titles are recorded as member *titles* — the roster shows them — but they
+never decide a capability. Olivia is an "Engineering Manager" and an auditor:
+the rank in the matrix is what the API enforces.
+
+### James has no organizational standing
+
+The domain has no external-collaborator or guest role, so the demo does not
+invent one. James is a collaborator **through note sharing only**: he keeps his
+two notes and the three shared with him, and every organization endpoint
+answers **404** for him (not 403 — a stranger must not learn the tenant exists).
+Adding him to a team without inviting him first is refused with **422**, so
+team membership is never a side door into the organization.
+
+### What the seeding does *not* do
+
+- **It does not fabricate history.** The organization, its units, teams and
+  memberships are created by the real use cases, so each one writes its own
+  audit event — 27 of them, all attributed to Alex, the owner who performed the
+  bootstrap. The events are dated at seed time (one second apart, so ordering is
+  stable and there are no ties). Nothing is backdated to look like a
+  multi-week-old tenant, because the membership rows carry their own creation
+  timestamps and a fabricated trail would contradict them.
+- **It does not invent a description.** `Organization` is `id`, `slug`, `name`,
+  `status` and `version`; there is no description attribute. What the
+  organization *is* is documented here, not stored in a field that does not
+  exist.
+- **It does not park a suspended member in the dataset.** Suspension, role
+  change and deprovisioning are demonstrated live — see the walkthrough — so the
+  demo shows the operation rather than a leftover state.
+
 ## Timestamps
 
 `created_at` / `updated_at` are offsets from a reference time (default: now), so
@@ -101,7 +175,17 @@ DATABASE_PROVIDER=sqlite DATABASE_URL="sqlite:///./notes.db" ENVIRONMENT=develop
 ```
 
 Both are idempotent. Seeding matches rows by their deterministic ids and leaves
-existing rows alone; resetting an empty database reports zero deletions.
+existing rows alone; resetting an empty database reports zero deletions. The
+command seeds the notes **and then** the organization, and prints both counts:
+
+```text
+seeded showcase dataset: 7 users, 26 folders, 36 notes, 57 shares, 50 stars
+showcase organization (created): Bluestaq Technologies, 6 units, 5 teams, 6 members, 10 team memberships, 27 audit events written
+```
+
+A second run with nothing to do says `already present` and `0 audit events
+written`, which is the check that it is safe to run against a database somebody
+has been clicking in: existing rows are left exactly as they are.
 
 To make a stack start with the showcase data instead of the generated set:
 
@@ -128,6 +212,14 @@ and reports the per-table counts it removed. It does **not** touch the schema,
 Alembic's `alembic_version` table, configuration, or any file on disk — so the
 next start is a normal start, not a migration.
 
+Self-referential tables (`organization_units.parent_id`, `teams.parent_team_id`)
+get one extra step: the self-reference is nulled before the table is cleared.
+A single `DELETE` over such a table can remove a parent before its child, which
+fails the foreign key mid-statement — the reset used to work only because no
+organization tree existed to trip it. Nulling the column first makes the delete
+order inside the table irrelevant, and keeps the constraint *on* rather than
+disabling enforcement to get past it.
+
 The CLI refuses to run outside `ENVIRONMENT=development`. That is a refusal, not
 a confirmation prompt: a production database should not be one flag away from
 being wiped, and no prompt makes that safe.
@@ -139,12 +231,29 @@ being wiped, and no prompt makes that safe.
    age, stars and shares.
 3. Run `pytest tests/persistence/test_showcase_seed.py tests/api/test_showcase_permissions.py`.
 
-The tests derive their expectations from the same module, so they need no edit
-unless a new *property* is being asserted. They check the things that would make
-the demo lie: a body the sanitiser rewrites, a note in somebody else's folder, a
-share with a non-existent user, a star on an unreadable note, a duplicate id, a
-timeline that collapses to one timestamp, and — over HTTP — that the seeded
-graph is actually enforced by the routes.
+For the organization, everything lives in `showcase_organization.py` as data:
+`SHOWCASE_UNITS` (parent-first), `SHOWCASE_TEAMS`, `SHOWCASE_MEMBERSHIPS` and
+`SHOWCASE_TEAM_MEMBERSHIPS`. Add a row and it is created by the same use case
+the API calls; add a *property* and it needs a test in
+`tests/persistence/test_showcase_organization.py` or
+`tests/api/test_showcase_organization_api.py`.
+
+A team membership names its team **and its unit** (`ShowcaseTeamMembership(team=…, unit=…)`)
+because a team slug is unique per unit, not per organization: two units may each
+have a team called `platform-engineering`. Keying the roster by slug alone would
+put a member on whichever team happened to be found first, so the seeder keys by
+`(unit, slug)` and a test seeds a duplicate slug to prove it.
+
+The notes tests derive their expectations from the same module, so they need no
+edit unless a new *property* is being asserted. They check the things that would
+make the demo lie: a body the sanitiser rewrites, a note in somebody else's
+folder, a share with a non-existent user, a star on an unreadable note, a
+duplicate id, a timeline that collapses to one timestamp, and — over HTTP — that
+the seeded graph is actually enforced by the routes. The organization tests do
+the same for the tenant: roles that do not match the capability matrix, a member
+who is not on the roster, a team outside its unit, an audit trail with an event
+nobody wrote, a reseed that adds rows, and an administrative role that leaks
+note content.
 
 ## Known gaps
 

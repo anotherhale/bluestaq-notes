@@ -209,12 +209,15 @@ class CreateOrganization(OrganizationUseCase):
         slug: str,
         title: str | None = None,
         correlation_id: str | None = None,
+        organization_id: OrganizationId | None = None,
     ) -> OrganizationView:
         with self._uow_factory() as uow:
             parsed_slug = Slug(slug)
             if uow.organizations.slug_exists(parsed_slug):
                 raise InvalidInput("organization slug is already taken")
-            organization = Organization.create(slug=parsed_slug, name=name)
+            organization = Organization.create(
+                slug=parsed_slug, name=name, organization_id=organization_id
+            )
             uow.organizations.add(organization)
             membership = OrganizationMembership.grant(
                 organization_id=organization.id,
@@ -361,6 +364,7 @@ class CreateOrganizationUnit(OrganizationUseCase):
         unit_type: OrgUnitType = OrgUnitType.DEPARTMENT,
         parent_id: OrganizationUnitId | None = None,
         correlation_id: str | None = None,
+        unit_id: OrganizationUnitId | None = None,
     ) -> OrganizationUnit:
         with self._uow_factory() as uow:
             organization, membership = self._load_organization(
@@ -386,6 +390,7 @@ class CreateOrganizationUnit(OrganizationUseCase):
                 slug=slug,
                 unit_type=unit_type,
                 parent_id=parent_id,
+                unit_id=unit_id,
             )
             unit.assert_can_attach_to(
                 parent_id=parent_id, parent_path=parent_path[:-1] if parent_id else []
@@ -539,6 +544,7 @@ class CreateTeam(OrganizationUseCase):
         slug: str,
         parent_team_id: TeamId | None = None,
         correlation_id: str | None = None,
+        team_id: TeamId | None = None,
     ) -> Team:
         with self._uow_factory() as uow:
             organization, membership = self._load_organization(
@@ -558,6 +564,7 @@ class CreateTeam(OrganizationUseCase):
                 name=name,
                 slug=slug,
                 parent_team_id=parent_team_id,
+                team_id=team_id,
             )
             if uow.teams.slug_exists(unit.id, team.slug):
                 raise InvalidInput("a team with this slug already exists in the unit")
