@@ -120,6 +120,10 @@ def seed_showcase_data(session: Session, *, now: datetime | None = None) -> Show
     return dataset
 
 
+#: The tables the showcase dataset owns, in the order its report names them.
+SHOWCASE_TABLES = ("users", "folders", "notes", "note_permissions", "note_stars")
+
+
 def count_rows(session: Session) -> dict[str, int]:
     """Count the rows in every application table, keyed by table name.
 
@@ -148,6 +152,7 @@ def row_delta(before: dict[str, int], after: dict[str, int]) -> dict[str, int]:
 
 
 __all__ = [
+    "SHOWCASE_TABLES",
     "count_rows",
     "reset_demo_data",
     "row_delta",

@@ -15098,7 +15098,7 @@ on a run whose organization line says `already present` and `0 audit events`.
 `row_delta(before, after)` diffs two snapshots — the counterpart to the existing
 `reset_demo_data` counts. `_cmd_showcase` takes a snapshot before seeding and
 after committing, and reports the difference: `wrote 7 users, …` on a first run,
-`wrote nothing: the showcase dataset is already present` when there is nothing to
+`added nothing: the showcase dataset is already present` when there is nothing to
 do. Nothing in the domain, the ports or the repositories changed.
 
 **Tests.** Four persistence cases (`TestSeedReport`) — a first seed reports the

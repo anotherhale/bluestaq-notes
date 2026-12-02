@@ -191,7 +191,7 @@ database somebody has been clicking in: existing rows are left exactly as they
 are.
 
 ```text
-wrote nothing: the showcase dataset is already present
+added nothing: the showcase dataset is already present
 showcase organization (already present): Bluestaq Technologies, 6 units, 5 teams, 6 members, 10 team memberships, 0 audit events written
 ```
 

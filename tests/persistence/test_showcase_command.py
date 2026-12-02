@@ -51,7 +51,7 @@ def test_a_second_run_reports_that_it_wrote_nothing(
     assert cli.main(["showcase", "--now", "2026-12-01T12:00:00+00:00"]) == 0
 
     out = capsys.readouterr().out
-    assert "wrote nothing: the showcase dataset is already present" in out
+    assert "added nothing: the showcase dataset is already present" in out
     # The old report said the opposite, and a demo operator would believe it.
     assert "36 notes" not in out
 

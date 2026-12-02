@@ -42,6 +42,7 @@ from notes_service.infrastructure.db.showcase_content import (
     build_showcase_dataset,
 )
 from notes_service.infrastructure.db.showcase_seed import (
+    SHOWCASE_TABLES,
     count_rows,
     reset_demo_data,
     row_delta,
@@ -50,8 +51,6 @@ from notes_service.infrastructure.db.showcase_seed import (
 
 _REFERENCE = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 _LATER = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
-#: The tables the showcase seed owns; what its report names.
-_SHOWCASE_TABLES = ("users", "folders", "notes", "note_permissions", "note_stars")
 
 
 def _count(session: Session, model: type) -> int:
@@ -343,8 +342,8 @@ class TestSeedReport:
             session.commit()
             written = row_delta(before, count_rows(session))
 
-        assert {name: written[name] for name in _SHOWCASE_TABLES} == dict.fromkeys(
-            _SHOWCASE_TABLES, 0
+        assert {name: written[name] for name in SHOWCASE_TABLES} == dict.fromkeys(
+            SHOWCASE_TABLES, 0
         )
 
     def test_a_partial_seed_reports_only_the_missing_rows(

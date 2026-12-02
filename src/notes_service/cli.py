@@ -31,14 +31,12 @@ from notes_service.infrastructure.db.showcase_organization import (
     seed_showcase_organization,
 )
 from notes_service.infrastructure.db.showcase_seed import (
+    SHOWCASE_TABLES,
     count_rows,
     reset_demo_data,
     row_delta,
     seed_showcase_data,
 )
-
-#: The tables the showcase dataset owns, in the order the report names them.
-_SHOWCASE_TABLES = ("users", "folders", "notes", "note_permissions", "note_stars")
 
 
 def _cmd_init_db(args: argparse.Namespace) -> int:
@@ -109,7 +107,7 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
 
     # Counted, not read off the dataset: seeding is idempotent, so the authored
     # dataset describes rows a second run never inserted.
-    added = {name: written.get(name, 0) for name in _SHOWCASE_TABLES}
+    added = {name: written.get(name, 0) for name in SHOWCASE_TABLES}
     if any(added.values()):
         print(
             f"wrote {added['users']} users, {added['folders']} folders, "
@@ -117,7 +115,7 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
             f"{added['note_stars']} stars"
         )
     else:
-        print("wrote nothing: the showcase dataset is already present")
+        print("added nothing: the showcase dataset is already present")
     state = "created" if organization.organization_created else "already present"
     print(
         f"showcase organization ({state}): {ORGANIZATION_NAME}, "
