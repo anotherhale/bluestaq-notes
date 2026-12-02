@@ -15164,3 +15164,51 @@ duplicated; #7 is blocked on a vendor contract and #2's remaining console
 candidate (unit/team delete) still needs the owner's product decision about a
 team's members and a unit's children. The next cycle should slice #62 into its
 first dependency-ready vertical slice.
+
+## NEX-143 — The test suite no longer reads the developer's shell (PR #70, `e464348`)
+
+**Cold start.** This run began with no previous conversation history. The baseline was rebuilt from
+Git and GitHub, which are authoritative: local `ai-dev` was five commits behind `origin/ai-dev`
+(`a54faa0` vs `0ea7b55`) and `docs/NEXUS/CHECKPOINT.json` still described `622b0ac`. Resolved live
+state with `git fetch`, `gh pr list --base ai-dev` and `gh issue list`: open PRs #68 (Ask model
+composer), #67 (CAC/PKI), #64 (System One, conflicting), #10 (targets `main`); open issues #69 and
+#62. No PR was reviewed, so `nexus_review check` reported `BLOCKED` for #68 and #67.
+
+**PR #68 (NEX-142, model-backed answer composition) — reviewed and merged.** THEMIS reviewed the
+exact head `96c38d0` in an isolated worktree: full backend gates (`ruff format --check`,
+`ruff check`, `mypy` over 198 files, `pytest` 3049 collected / exit 0) and the frontend (32 files,
+404 tests) all passed. Verdict `APPROVE_WITH_NOTES`, two LOW findings (model prose can assert a
+completion state the derived status does not; `_composer_name` may return a non-string). Recorded
+in the ledger, then merged to `ai-dev` as `0ea7b55`; `nexus_merge` returned `VERIFIED` with `main`
+unchanged at `48ef6fc` and CI green.
+
+**NEX-143 (issue #69) — the test suite read the developer's shell.** Issue #69 reported 52
+failures and 1062 errors from the variables `AGENTS.md` tells a developer to export. The exact
+recipe did **not** reproduce on `ai-dev`: the shared fixtures override those names and #68 had
+already hermeticised the `ASK_COMPOSER*` tests. The class of defect was intact and was reproduced
+with settings the fixtures do not override — `ASK_MAX_SCAN=1` failed
+`test_showcase_question_is_answered_from_authorized_notes`, and `DEFAULT_PAGE_SIZE=3` failed
+`test_identities_endpoint_lists_the_seven_personas`. Same commit, same machine, different shell,
+different result.
+
+**The fix** is structural, not a list of exclusions. `tests/support/settings_isolation.py` derives
+every `Settings` field name from `Settings.model_fields`; an autouse fixture in `tests/conftest.py`
+deletes those variables from the environment and disables `.env` loading
+(`Settings.model_config["env_file"] = None`) for every test. The class-level toggle is deliberate:
+`Settings()` is also constructed inside the CLI, which tests drive in process, so per-call-site
+`_env_file=None` would not cover it. `tests/bootstrap/test_settings_isolation.py` adds six tests,
+including a subprocess run of a real test through the real conftest with `OPS_OPERATOR_USER_IDS`,
+`DEFAULT_PAGE_SIZE`, `ASK_MAX_SCAN`, `ASK_COMPOSER` and `ASK_COMPOSER_ENDPOINT` polluted. A
+mutation check disabled the fixture body and failed three of the six, including the subprocess
+proof.
+
+**Validation at `974d8a3` (the reviewed head).** `ruff format --check`, `ruff check`, `mypy`
+(202 files) clean; `pytest -q` exit 0; `pytest -q` again exit 0 with the polluted shell above;
+CI run `46976783271` green on the same SHA. THEMIS `APPROVE_WITH_NOTES` with one LOW finding (the
+`.env` channel is closed in process but not across a subprocess boundary), 0 remediation cycles.
+Squash-merged to `ai-dev` as `e464348`; `nexus_merge` returned `VERIFIED`, `main` unchanged. Issue
+#69 closed with the evidence and the correction about its recipe.
+
+**Next task.** PR #67 (CAC/PKI authentication) is the next unreviewed in-flight slice; it is
+security-sensitive and large, so it gets a full THEMIS review rather than a fast path. Issue #62
+(Ask Bluestaq) is partially delivered by #66/#68 and should be re-sliced against what landed.

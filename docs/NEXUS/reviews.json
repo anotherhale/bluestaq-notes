@@ -2824,5 +2824,164 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/infrastructure/composition/composition_wire.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "model prose can assert a completion state that the derived status does not"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/application/use_cases/ask.py:537",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "_composer_name may return a non-string, which AskDiagnostics rejects outside the fallback"
+      }
+    ],
+    "notes": [
+      "Narrowing OPEN_MARKERS is a deliberate behaviour change to the deterministic composer, disclosed in the PR body and pinned by test_a_model_cannot_report_completed_work_as_open.",
+      "Independently re-ran the gates at the reviewed SHA: backend 3049 collected / exit 0, ruff and mypy clean; frontend typecheck, lint and 404 tests pass."
+    ],
+    "pr": 68,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "the model writes prose and groups sources; the application derives status, confidence, topic and every quotation"
+      },
+      {
+        "satisfied": true,
+        "text": "a fabricating or failing composer falls back to the deterministic composer and says so"
+      },
+      {
+        "satisfied": true,
+        "text": "model composition is selected explicitly; an endpoint without ASK_COMPOSER=model is refused at boot"
+      },
+      {
+        "satisfied": true,
+        "text": "the answer names the composer that worded it and the UI renders it"
+      },
+      {
+        "satisfied": true,
+        "text": "the outbound brief carries no note id, owner name, principal or correlation id; the response is read under the shared byte cap"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "96c38d0dd766df5da7c1db6c12c7f5c0004aea66",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest -q",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm test -- --run",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tests/support/settings_isolation.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "A subprocess that re-reads .env is outside the class-level toggle"
+      }
+    ],
+    "notes": [
+      "Reviewed at 974d8a3, the PR head; 5 files, 174 insertions, no production code.",
+      "Independently re-ran the gates at the reviewed SHA: ruff format --check, ruff check and mypy (202 files) clean; pytest exit 0. CI run 46976783271 on the same SHA is green.",
+      "The full suite also passes with DATABASE_PROVIDER, DATABASE_URL, ENVIRONMENT, ASK_COMPOSER, ASK_COMPOSER_ENDPOINT, CORS_ALLOW_ORIGINS, DEFAULT_PAGE_SIZE=3, ASK_MAX_SCAN=1 and OPS_OPERATOR_USER_IDS polluted. Before the fix ASK_MAX_SCAN=1 fails test_ask_api and DEFAULT_PAGE_SIZE=3 fails test_showcase_permissions, so the class of defect is real.",
+      "The issue's exact recipe no longer reproduces on ai-dev because the fixtures override those names or #68 hermeticised the ASK_COMPOSER tests. The PR says so instead of claiming the original reproduction, which is the honest framing.",
+      "Mutation check: disabling the fixture body fails 3 of the 6 new tests, including the subprocess proof."
+    ],
+    "pr": 70,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "the issue's documented environment cannot change a test outcome"
+      },
+      {
+        "satisfied": true,
+        "text": "any Settings field the fixtures do not override cannot change a test outcome"
+      },
+      {
+        "satisfied": true,
+        "text": "a stray .env in the working directory cannot change a test outcome"
+      },
+      {
+        "satisfied": true,
+        "text": "tests that exercise environment parsing still do so"
+      },
+      {
+        "satisfied": true,
+        "text": "no production code changes"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "974d8a329c256b29cd3e487a966aa3ce20c8abbf",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest -q",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest -q under the polluted shell",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

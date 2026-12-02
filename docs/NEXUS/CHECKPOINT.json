@@ -2,11 +2,12 @@
   "active_task": null,
   "blockers": [
     "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One",
-    "PR #10 targets main, not ai-dev; retargeting is an owner decision"
+    "PR #10 targets main, not ai-dev; retargeting is an owner decision",
+    "PR #64 (System One) conflicts with ai-dev and needs a rebase before review"
   ],
   "branch": "ai-dev",
-  "ci_status": "CI 4/4 green at reviewed head 622b0ac (push run 46817097082 and pull_request run 46817105220, both jobs pass); read via gh pr checks 61.",
-  "commit": "622b0acdea8763812c68e5b1732c27e6fcf56fd0",
+  "ci_status": "CI 4/4 green at reviewed head 974d8a3 (run 46976783271, both jobs, zero failed steps); nexus_merge VERIFIED at e464348 with main unchanged at 48ef6fc.",
+  "commit": "e464348eb1064d795e900562fc72e81e36a960b8",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -132,31 +133,55 @@
     "NEX-139: seeded the showcase organization (6 units, 5 teams, 6 members, 10 team memberships, 27 audit events) through the application use cases.",
     "Fixed reset_demo_data for self-referential tables and keyed showcase teams by (unit, slug) instead of slug alone.",
     "Replaced the predicted audit-event count with a measured one and pinned it with a partial-reseed test.",
-    "Recorded the THEMIS verdict at 622b0ac and merged PR #61 into ai-dev."
+    "Recorded the THEMIS verdict at 622b0ac and merged PR #61 into ai-dev.",
+    {
+      "completed": "2026-12-02",
+      "id": "NEX-142",
+      "merge_commit": "0ea7b55035a451cd6b6f98a8a0f513ca164b9bc3",
+      "merge_verified_by": "nexus_merge (VERIFIED)",
+      "note": "Backend 3049 collected / exit 0, frontend 404 tests; two LOW findings recorded.",
+      "pr": 68,
+      "remediation_cycles": 0,
+      "reviewed_sha": "96c38d0dd766df5da7c1db6c12c7f5c0004aea66",
+      "title": "Model-backed answer composition that cannot write facts (review and integration)",
+      "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "completed": "2026-12-02",
+      "id": "NEX-143",
+      "issue": 69,
+      "merge_commit": "e464348eb1064d795e900562fc72e81e36a960b8",
+      "merge_verified_by": "nexus_merge (VERIFIED)",
+      "note": "One LOW: the .env channel is closed in process, not across a subprocess boundary.",
+      "pr": 70,
+      "remediation_cycles": 0,
+      "reviewed_sha": "974d8a329c256b29cd3e487a966aa3ce20c8abbf",
+      "title": "Isolate the test suite from the developer's environment (issue #69)",
+      "verdict": "APPROVE_WITH_NOTES"
+    }
   ],
   "decisions_this_run": [
-    "Build the tenant through the application use cases rather than writing rows: the domain invariants then hold by construction and every call writes its own audit event.",
-    "Key teams by (unit, slug): a team slug is unique per unit, so slug-only keying silently skipped a team and could attach a roster to the wrong team.",
-    "Measure the audit-event count instead of predicting it: a prediction is wrong exactly when a partial reseed is read.",
-    "Null a nullable self-referential foreign key before deleting its table, rather than disabling foreign-key enforcement."
+    "D-106: a test's defaults come from the Settings model, not from the shell that started pytest; the isolation names are derived from Settings.model_fields and .env loading is disabled class-wide so CLI-constructed settings are covered too.",
+    "Correct the issue's premise rather than claim its reproduction: the exact #69 recipe no longer fails on ai-dev, but the class of defect was reproduced with settings the fixtures do not override."
   ],
-  "last_completed": "PR #61 NEX-139 delivered to the reviewed head 622b0ac and merged to ai-dev. docs/SHOWCASE_WALKTHROUGH.md is the demo script; docs/DEMO_DATA.md documents the tenant and the reset semantics. 36 new tests; full suite 2820 passed / 4 skipped; CI 4/4 green at 622b0ac (runs 46817097082, 46817105220).",
-  "next_action": "Use the seeded demo as the personas and record the next defect that is reproducible from a user-facing surface.",
-  "next_recommended": "A demo-readiness pass over the admin console now that every tab has data.",
-  "next_task": "Survey the product again for a reproducible defect rather than taking backlog order. Blocked work is unchanged: Issue #7 needs a real Jev/System One vendor contract, PR #10 targets main rather than ai-dev, and Issue #18 is tracked without being a prerequisite. The unit/team delete candidate is a product decision, not a slice.",
-  "pr_state": "PR #61 (NEX-139) MERGED into ai-dev (squash). THEMIS APPROVE_WITH_NOTES at 622b0ac, 0 remediation cycles, 2 LOW findings.",
-  "product_commit": "622b0acdea8763812c68e5b1732c27e6fcf56fd0",
-  "product_commit_note": "Reviewed and CI-verified head before the squash merge; the merge commit on ai-dev is a new sha, so the verdict anchors on 622b0ac.",
-  "project_phase": "NEX-139 (PR #61, merged): the admin console opens on a real tenant. The showcase dataset seeded notes and no organization, so the console showed 'no organizations' and no persona had organizational standing; showcase_organization.py now builds Bluestaq Technologies through the application use cases (6 units, 5 teams each with a leader, 6 members across 5 roles, 10 team memberships, 27 audit events), so Structure, Members and Audit have product-produced data. Three silent defects were fixed in the slice: a reset could fail the foreign key on a self-referential table; teams were keyed by slug although a team slug is unique per unit; and the seed predicted its audit-event count instead of measuring it.",
-  "push_status": "pushed to feat/showcase-organization; PR #61 open against ai-dev",
+  "last_completed": "PR #70 (NEX-143) delivered to the reviewed head 974d8a3 and merged to ai-dev as e464348. The suite no longer reads the developer's shell: an autouse fixture clears every Settings field's environment variable and disables .env loading for every test; six new tests include a subprocess proof. PR #68 (NEX-142) was reviewed at 96c38d0 and merged as 0ea7b55. Issue #69 closed.",
+  "next_action": "Review PR #67 (CAC/PKI authentication) against its exact head SHA.",
+  "next_recommended": "Re-slice issue #62 (Ask Bluestaq) against what #66/#68 actually delivered before starting another Ask slice.",
+  "next_task": "PR #67 (feat/cac-authentication) is the next unreviewed in-flight slice; it is security sensitive and large, so it gets a full THEMIS review rather than a fast path. PR #64 needs a rebase. Issue #18 remains tracked without being a prerequisite. Blocked work is unchanged: Issue #7 needs a real vendor contract, and PR #10 targets main.",
+  "pr_state": "PR #70 (NEX-143) MERGED into ai-dev as squash e464348. PR #68 (NEX-142) MERGED as 0ea7b55. PR #67 open, unreviewed. PR #64 open, conflicting. PR #10 open, targets main.",
+  "product_commit": "974d8a329c256b29cd3e487a966aa3ce20c8abbf",
+  "product_commit_note": "Reviewed and CI-verified head before the squash merge; the merge commit on ai-dev is a new sha, so the verdict anchors on 974d8a3.",
+  "project_phase": "NEX-143 (PR #70, e464348) \u2014 the test suite no longer reads the developer's shell: Settings resolved every field from the process environment and a .env in the cwd, so tests asserted whatever the developer exported. An autouse fixture now clears every Settings field's environment variable (derived from Settings.model_fields) and disables .env loading for every test, including Settings constructed inside the CLI. Prior: NEX-142 (PR #68, 0ea7b55) \u2014 the model-backed Ask composer writes prose, never facts; the application derives status, confidence, topic and quotations. Prior: NEX-141, NEX-139, NEX-137, NEX-136, NEX-134 ...",
+  "push_status": "PR #70 merged to ai-dev as e464348; main untouched.",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "risks": [
     "Issue #7 blocked: no reachable authoritative vendor contract for Jev/System One",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision",
-    "Another NEXUS run is working in the same checkout (branch feat/nex-140-systemone): state files can collide, so reconcile from GitHub rather than the working tree"
+    "PR #67 (CAC/PKI authentication) is a large, security-sensitive slice that has not been reviewed; it is the next task",
+    "PR #64 (System One) conflicts with ai-dev and must not be merged without a rebase and review"
   ],
-  "run_id": "NEX-2026-12-01-01",
-  "run_summary": "Resumed the showcase dataset slice and carried it through independent review to the merge: three review findings fixed before the reviewed SHA (MEDIUM the starred-view filter had no caller-scoping test, LOW naive --now, LOW dead code), THEMIS APPROVE_WITH_NOTES at 63cd69f with 0 remediation cycles, merged to ai-dev as 14b7b20. Found on reconciliation that the next recommended slice (NEX-135) already has an open PR (#55, CI green at 4707418) and did not duplicate it.",
+  "run_id": "NEX-2026-12-02-01",
+  "run_summary": "Cold start with no prior conversation history. Rebuilt the baseline from Git and GitHub: local ai-dev was five commits behind origin and CHECKPOINT.json still described 622b0ac. Reviewed PR #68 at 96c38d0 (gates green, two LOW), recorded APPROVE_WITH_NOTES and merged it as 0ea7b55. Implemented issue #69 as NEX-143: corrected the issue's premise (its exact recipe no longer failed) while reproducing the class of defect with ASK_MAX_SCAN and DEFAULT_PAGE_SIZE, then fixed it structurally. PR #70 reviewed at 974d8a3 (APPROVE_WITH_NOTES, one LOW), merged as e464348 and verified; issue #69 closed with the evidence.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
   "task_statuses": {
@@ -167,17 +192,19 @@
     "NEX-131": "DONE. PR #49 merged to ai-dev as 51a0d40. THEMIS APPROVE_WITH_NOTES (reviewed 5e45620, 0 remediation cycles). One MEDIUM self-review defect fixed in-PR with a mutation-proven test (unread roster no longer rendered as empty). 18 new frontend tests (11 fake-authz parity, 7 UI); live sqlite smoke matched the fake on every status code.",
     "NEX-133": "MERGED into ai-dev as 77b489a (PR #53). THEMIS APPROVE_WITH_NOTES at faeb487, 0 remediation cycles; 3 defects fixed in-PR and mutation-proven; 12/12 mutants killed; live sqlite smoke 17/17 and 7/7 at MAX_PAGE_SIZE=5; CI 2/2 green per step.",
     "NEX-134": "MERGED into ai-dev as a739901 (PR #54). THEMIS APPROVE_WITH_NOTES at b238e5c, 1 remediation cycle (a MEDIUM coverage gap: the rejected-draft behaviour was claimed and untested). 2726 backend tests / 317 frontend tests; 26 mutants killed; nexus_merge VERIFIED.",
-    "NEX-136": "VERIFIED: merged to ai-dev as squash 62039da; CI 4/4 green at reviewed head 2f0798b (runs 46761976314 and 46761989296); frontend 331 tests, backend 2776 passed / 4 skipped."
+    "NEX-136": "VERIFIED: merged to ai-dev as squash 62039da; CI 4/4 green at reviewed head 2f0798b (runs 46761976314 and 46761989296); frontend 331 tests, backend 2776 passed / 4 skipped.",
+    "NEX-142": "MERGED into ai-dev as 0ea7b55 (PR #68). THEMIS APPROVE_WITH_NOTES at 96c38d0, 0 remediation cycles, 2 LOW. Backend 3049 collected / exit 0; frontend 404 tests.",
+    "NEX-143": "VERIFIED: merged to ai-dev as squash e464348 (PR #70); CI run 46976783271 green at reviewed head 974d8a3; pytest exit 0 on a clean and a polluted shell; 6 new tests, 3 fail under the fixture mutation; nexus_merge VERIFIED."
   },
-  "timestamp": "2026-12-01T23:10:00+00:00",
-  "tracking_issue": "#2 open (admin platform). Console slices delivered: member lifecycle, reporting line, structure editing (create/move), audit viewer + CSV export, agent approvals, co-signature inbox, team rosters, member invitation, unit/team rename. Remaining candidate: unit/team delete, which needs a product decision (team members, unit children). #7 open (JEV MCP transport slice delivered; real live Jev/System One integration blocked - no authoritative vendor contract exists).",
-  "uncommitted_work": "none after this record commit",
+  "timestamp": "2026-12-02T14:15:00+00:00",
+  "tracking_issue": "#2 open (admin platform) and #7 open (blocked on a vendor contract). #69 closed by PR #70. #62 (Ask Bluestaq) is partially delivered by #66/#68 and needs re-slicing. The remaining #2 console candidate is unit/team delete, which needs a product decision.",
+  "uncommitted_work": "state-record docs commit pending (this file, DECISIONS, EXECUTION_LOG, STATE, BACKLOG, reviews.json)",
   "validation": {
-    "ci": "4/4 green at 622b0ac",
-    "mypy": "no issues in 176 source files",
-    "pytest": "2820 passed, 4 skipped, exit 0",
+    "ci": "4/4 green at 974d8a3 (run 46976783271)",
+    "mypy": "no issues in 202 source files",
+    "pytest": "exit 0 on a clean shell and on a polluted shell; 6 new isolation tests",
     "ruff_check": "all passed",
-    "ruff_format": "420 files already formatted"
+    "ruff_format": "466 files already formatted"
   },
   "validation_status": "green"
 }

@@ -5218,3 +5218,33 @@ strength of it.
 
 **Deliverable:** STATE.md (PR #63 marked merged at `454d78b`), this log entry, and
 this backlog entry. No product paths touched.
+
+## NEX-143 — The test suite no longer reads the developer's shell (issue #69, PR #70)
+
+**Status:** VERIFIED / MERGED (`e464348`).
+
+**Problem.** `Settings` is a `pydantic_settings` model with no env prefix: every field resolves
+from the process environment and a `.env` in the working directory. Tests constructed it and
+asserted defaults for the fields they did not override, so they asserted whatever the developer
+had exported. Issue #69 recorded 52 failures / 1062 errors from the variables `AGENTS.md` tells a
+developer to export for a local run.
+
+**What was actually reproducible.** The issue's exact recipe no longer failed on `ai-dev` (the
+shared fixtures override those names; #68 hermeticised the `ASK_COMPOSER*` tests). The class of
+defect was intact: `ASK_MAX_SCAN=1` failed
+`test_showcase_question_is_answered_from_authorized_notes` and `DEFAULT_PAGE_SIZE=3` failed
+`test_identities_endpoint_lists_the_seven_personas`.
+
+**Fix.** `tests/support/settings_isolation.py` derives every field name from
+`Settings.model_fields`; an autouse fixture in `tests/conftest.py` deletes those variables from the
+environment and sets `Settings.model_config["env_file"] = None` for every test. The class-level
+toggle also covers `Settings()` constructed inside the CLI, which a per-call-site `_env_file=None`
+cannot. Environment-parsing tests keep their coverage with `monkeypatch.setenv`.
+
+**Evidence.** Six tests in `tests/bootstrap/test_settings_isolation.py`, including a subprocess run
+of a real test through the real conftest under a polluted environment. Disabling the fixture body
+fails three of the six. Gates at `974d8a3`: ruff format/check, mypy (202 files) clean; `pytest -q`
+exit 0 on a clean shell and on a shell polluted with the issue's six variables plus
+`DEFAULT_PAGE_SIZE=3`, `ASK_MAX_SCAN=1` and `OPS_OPERATOR_USER_IDS`. CI run `46976783271` green.
+THEMIS `APPROVE_WITH_NOTES`, one LOW (the `.env` channel is closed in process, not across a
+subprocess boundary), 0 remediation cycles. `nexus_merge` `VERIFIED`, `main` unchanged.

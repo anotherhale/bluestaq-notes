@@ -638,3 +638,38 @@ evidence was retrieved poorly is worded well over poor evidence; retrieval, not 
 lever there. No vendor composer endpoint has been exercised: the adapter and its fallback are tested
 against a fake transport, and `diagnostics.composer` exists so the first live answer is checkable
 rather than assumed.
+
+## D-106 — A test's defaults come from the model, not from the shell that started pytest (NEX-143, `e464348`)
+
+**Context.** `Settings` is a `pydantic_settings` model with no env prefix, so every field resolves
+from the process environment and from a `.env` in the working directory. Tests construct it and
+assert defaults for the fields they did not override. Those were not defaults; they were whatever
+the developer had exported. Issue #69 recorded 52 failures and 1062 errors from the variables
+`AGENTS.md` tells a developer to export for a local run. On `ai-dev` that exact list no longer
+fails, because the shared fixtures override most of those names and #68 had already made the
+`ASK_COMPOSER*` settings tests hermetic — but the class of defect was intact: `ASK_MAX_SCAN=1`
+failed an Ask test and `DEFAULT_PAGE_SIZE=3` failed a showcase test. Same commit, same machine,
+different shell, different result.
+
+**Decision.** An autouse fixture clears every `Settings` field's environment variable and disables
+`.env` loading for every test. The names are derived from `Settings.model_fields` (matched
+case-insensitively), so a setting added later is covered automatically rather than depending on
+someone extending a list. Environment-parsing tests keep their coverage by setting what they need
+with `monkeypatch.setenv`, after the fixture has run.
+
+**Why not the alternatives.**
+
+- *Hand-maintain a list of the variables in the README.* It is correct until the next setting is
+  added, and the failure mode is silent: a new field leaks again and no test notices.
+- *Pass `_env_file=None` at every test call site.* It closes the file channel only where a test
+  constructs `Settings`; the CLI constructs it too, and tests drive the CLI in process. Disabling
+  the class-level default is the only place that covers both.
+- *Let each test clean up after itself.* The leak is in the setup, before the test body, so there
+  is nothing for the test to clean.
+
+**Cost, stated plainly.** A test that wants ambient configuration must now say so. That is the
+point, but it means a future test that silently relied on the developer's shell will fail — which
+is the defect being fixed, not a regression. The `.env` channel is closed in process; a subprocess
+that re-reads `.env` from its own cwd is outside a class-level toggle, and no current test spawns
+the service that way. The regression proof is a subprocess run of a real test under a polluted
+environment, so the guarantee is exercised the way a developer would break it.
