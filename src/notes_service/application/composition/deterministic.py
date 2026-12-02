@@ -42,7 +42,7 @@ from notes_service.domain.ask.answer import (
 )
 from notes_service.domain.ask.evidence import MAX_CITATIONS_PER_FINDING
 from notes_service.domain.ask.metrics import Conflict, ConflictKind
-from notes_service.domain.ask.topics import Topic, label_for, priority_for
+from notes_service.domain.ask.topics import Topic, classify, label_for, priority_for
 
 #: A source older than this may describe a world that has moved on. Thirty days
 #: is a month of engineering: long enough that "documented open" stops being a
@@ -142,9 +142,14 @@ class DeterministicAnswerComposer:
                 ),
             )
 
-        ordered = sorted(groups, key=lambda group: (-group.strength, priority_for(group.topic)))[
-            :MAX_FINDINGS
-        ]
+        ordered = sorted(
+            groups,
+            key=lambda group: (
+                self._asked_first(group.topic, brief.question),
+                -group.strength,
+                priority_for(group.topic),
+            ),
+        )[:MAX_FINDINGS]
         findings = tuple(
             self._finding(group, position=index + 1, brief=brief)
             for index, group in enumerate(ordered)
@@ -156,6 +161,19 @@ class DeterministicAnswerComposer:
         )
 
     # -- grouping ---------------------------------------------------------
+
+    @staticmethod
+    def _asked_first(topic: Topic, question: str) -> int:
+        """Whether ``topic`` is the theme the question itself names (0) or not (1).
+
+        A follow-up like "which team owns the observability work?" must lead with
+        observability even when the conversation history has pulled in themes with
+        more sources behind them: the reader asked about one thing. A question that
+        names no theme (the showcase survey, "what is at risk?") leaves the order
+        untouched, so this cannot reorder a broad answer.
+        """
+        named = classify(question)
+        return 0 if named is not Topic.OTHER and topic is named else 1
 
     def _group(self, brief: CompositionBrief) -> list[_Group]:
         by_topic: dict[Topic, list[EvidenceRef]] = {}
