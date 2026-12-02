@@ -704,3 +704,32 @@ and the failure mode is now explicit instead of silent.
 the certificate being presented; one file cannot do it. That is a real operational constraint, and
 it is better to discover it at login with a clear refusal than to believe revocation is being
 enforced when it is not.
+
+## D-108 — An adapter is only as verified as the contract behind it (NEX-140, `c2bf416`)
+
+**Context.** NEX-140 adds a state-aware adapter whose module describes the vendor's wire shapes as
+fact: `state` plus typed questions, `noul` / `choice` / `score` answers, probability distributions,
+`|2p - 1|` as the confidence for a yes/no answer, and an expected rubric level rescaled by
+`len(rubric) - 1`. The PR's own body said "no live Jev call is claimed anywhere", and every test
+uses `httpx.MockTransport`. But the repository documentation still read as if the integration were
+verified, because the only limitation statement predated the adapter.
+
+**Decision.** An implemented adapter and a verified integration are different claims, and the
+repository states which one it holds. `docs/JEV_MCP_INTEGRATION.md` §6.1 records the adapter as
+*implemented, not verified live*: no authoritative vendor contract is present, no live request is
+recorded, and `DECISIONING_PROVIDER=systemone` is not a working production integration until a
+recorded live exchange and a conformance run exist. The stub stays the default. `docs/API.md` and
+`.env.example` repeat the limitation where an operator will meet it.
+
+**Why not remove the adapter until the contract arrives.** The transport, bounds, abstention
+behaviour, selection validation and conformance suite are independent of the wire shape and are
+already reviewed and tested; deleting them would throw away work the contract will need. The risk
+is not the code, it is a reader believing the code proves the integration.
+
+**Why not mark it verified because the shapes are plausible.** Plausibility is what a guessed
+contract looks like. Issue #7 exists precisely because a "working" integration against an invented
+shape fails against the real service, and a passing mock suite would not reveal it.
+
+**Cost, stated plainly.** Enabling `systemone` now is an explicit operator decision to send
+approved facts to an endpoint whose answer shape this repository cannot vouch for. That is visible
+at boot, in the docs, and in the environment template rather than buried in a module docstring.

@@ -15246,3 +15246,43 @@ the ingress address so all CAC logins share one bucket), 1 remediation cycle. Sq
 
 **Next.** PR #64 (System One) conflicts with `ai-dev` and needs a rebase before review; issue #62
 (Ask Bluestaq) should be re-sliced against what #66/#68 delivered.
+
+## 2026-12-02 — NEX-140 reconciliation: the code was already integrated; the documentation was not
+
+**Situation.** PR #64 was recorded in the checkpoint as conflicting with `ai-dev` and blocked on a
+rebase. Reconcile-first found that premise stale: `origin/ai-dev` at `72b08f7` already contained
+every implementation file from the PR head `43b6481`, byte-identical, because PR #66 (Ask
+Bluestaq) was branched from NEX-140 and merged with it. `git diff --stat 43b6481 origin/ai-dev`
+over the NEX-140 path set showed one file, an ai-dev-only Ask test.
+
+**What was done.** A fresh worktree was created from `origin/feat/nex-140-systemone`; `origin/ai-dev`
+was merged in without force-pushing. All four conflicts were additive (`.env.example`,
+`bootstrap/config.py`, `bootstrap/container.py`, `presentation/api/__init__.py`): ai-dev had added
+CAC and Ask settings/validators, Ask wiring, the ask router and `_decision_provider_mode`, while the
+branch carried the System One settings, provider branch, decisioning router and use cases. Every
+hunk keeps both sides; the resulting tree is `ai-dev` plus three documentation files, which is the
+strongest available proof that no ai-dev line was lost.
+
+**Architecture verification.** `ApprovedState` and `ContextHash` refuse direct construction and a
+plain-string state is rejected by `DecisionRequest`; a `RESTRICTED` ceiling is a construction error;
+`DecisionQuestion` is a closed catalogue with no free-text channel; `Decision` carries no authority
+field and `validate_against` rejects unoffered choices; a provider with no approved state abstains;
+https is enforced at construction; declared-length and streamed bodies are bounded; the error body
+is discarded and the key never appears in a repr. Adversarial probes against a `MockTransport`
+confirmed 401, oversized, unoffered-choice, wrong-answer-type and out-of-rubric answers all abstain,
+and the outbound body excluded a CONFIDENTIAL field.
+
+**Documentation gap found and fixed.** The adapter's docstrings assert the vendor's wire shapes as
+fact, but no authoritative contract exists and no live call is recorded. §6.1 of
+`docs/JEV_MCP_INTEGRATION.md` now states what is implemented and what is not; `docs/API.md`
+documents `/decisioning/status` and `/decisioning/scenarios/{name}` and repeats the limitation;
+`.env.example` points at §6.1. D-108 records the rule: an implemented adapter and a verified
+integration are different claims.
+
+**Evidence.** At `f3d18ba`: ruff format (469 files), ruff check and mypy (205 files) clean; full
+pytest exit 0; frontend typecheck, lint, 418 tests and build pass; CI green on `46996628433` (push)
+and `46996636320` (pull_request). THEMIS `APPROVE_WITH_NOTES` at `f3d18ba`, one LOW. Squash-merged
+to `ai-dev` as `c2bf416`; `nexus_merge` `VERIFIED`, `main` unchanged at `48ef6fc`.
+
+**Next.** Issue #62 (Ask Bluestaq) needs re-slicing against #66/#68; issue #7 remains the blocker
+for any live judgment integration.

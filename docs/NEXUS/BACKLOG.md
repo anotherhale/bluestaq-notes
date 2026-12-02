@@ -5277,3 +5277,45 @@ fail without the change; D-107 records the decision.
 CI green on runs `46980274788` and `46980284667`; THEMIS `APPROVE_WITH_NOTES` with two LOW
 (duplicate headers collapse to the last value; anonymous rate limiting keys on the ingress
 address), 1 remediation cycle; `nexus_merge` `VERIFIED`, `main` unchanged.
+
+## NEX-140 — A state-aware decision provider behind the vendor-neutral port (PR #64)
+
+**Status:** CODE MERGED (delivered with PR #66's stack); DOCUMENTATION RECONCILED in `c2bf416`.
+The live vendor contract remains **UNVERIFIED**.
+
+**Problem.** The `DecisionProvider` port only ever received a SHA-256 of the caller's context, so
+a judgment service that evaluates prose could not be asked a real question. Sending the facts
+instead is a declassification decision, and the port had no way to express it without letting every
+call site decide what to disclose.
+
+**Delivered.** `domain/agent/context.py` adds `ContextEnvelope` (named, classified fields; a
+ceiling that cannot be `RESTRICTED`; the digest covers only included fields) and mints
+`ContextHash` / `ApprovedState`, which cannot be constructed from a plain string. `DecisionQuestion`
+is a closed catalogue, so no caller-authored instruction channel exists. `SystemOneDecisionProvider`
+is a third transport behind the same port, reachable only by naming
+`DECISIONING_PROVIDER=systemone`; `Settings` refuses a System One endpoint that was not selected,
+requires the key, enforces https and bounds the timeout. Responses are mapped per answer type
+(`noul` / `choice` / `score`); every malformed shape, wrong answer type, out-of-range probability
+or unknown label abstains. Reads are bounded by the shared `http_bounds` reader, the error body is
+discarded, and the credential never appears in a repr, message or exception.
+
+**Reconciliation finding (2026-12-02).** PR #64 was recorded as "conflicting, needs rebase", but
+`ai-dev` already contained the implementation: PR #66 was branched from NEX-140 and merged with it.
+Every file from `43b6481` is byte-identical in `72b08f7`; the only difference in the NEX-140 path
+set is an Ask-only test. The branch was merged with `ai-dev` (all conflicts additive: CAC, Ask and
+the System One settings/wiring both kept), which reduced the PR to documentation.
+
+**Documentation.** `docs/JEV_MCP_INTEGRATION.md` §6.1 now states what is implemented and, plainly,
+that the wire shape is **not verified against an authoritative vendor contract** and no live
+request is recorded; the adapter's tests use `httpx.MockTransport`. `docs/API.md` documents the
+decisioning surface and repeats the limitation; `.env.example` points at §6.1. The default adapter
+remains the offline stub, which abstains under any real threshold.
+
+**Evidence.** At `f3d18ba`: ruff format (469 files), ruff check and mypy (205 files) clean; full
+pytest exit 0; frontend typecheck/lint/test (418)/build pass; CI green on runs `46996628433` (push)
+and `46996636320` (pull_request). THEMIS `APPROVE_WITH_NOTES` at `f3d18ba` with one LOW (the
+unverified wire shape remains an open risk under issue #7); `nexus_merge` `VERIFIED` at `c2bf416`,
+`main` unchanged at `48ef6fc`.
+
+**Blocked on.** Issue #7: an authoritative Jev/System One contract and test credentials, then a
+recorded live request/response and a conformance run against it.

@@ -3069,5 +3069,89 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "The NEX-140 adapter still asserts a vendor wire shape that no authoritative contract supports; this PR documents the limitation but the risk stays open under issue #7"
+      }
+    ],
+    "notes": [
+      "The NEX-140 implementation was already on ai-dev via the Ask stack (PR #66): every file from 43b6481 is byte-identical in 72b08f7, so this PR is documentation-only (3 files).",
+      "Adversarial probes confirmed: direct ApprovedState/ContextHash construction refused, RESTRICTED ceiling refused, plain-string state refused, free-text question refused, bool/duplicate probabilities refused, https enforced, 401/oversized/unoffered-choice/wrong-type/out-of-rubric all abstain, approved state excludes confidential fields, repr hides the key."
+    ],
+    "pr": 64,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "current ai-dev is integrated into the feature branch"
+      },
+      {
+        "satisfied": true,
+        "text": "conflict resolution preserves CAC, Ask and NEX-140 configuration"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-140 code is vendor-neutral, mints state only via ContextEnvelope, has no free-text channel, stays advisory, abstains safely, is bounded and never logs credentials"
+      },
+      {
+        "satisfied": true,
+        "text": "full backend and frontend validation passes on the integrated SHA"
+      },
+      {
+        "satisfied": true,
+        "text": "the live vendor contract is explicitly recorded as unverified"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "f3d18ba39dd2f543998679a762ef72ed256c6c5d",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm test",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run build",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
