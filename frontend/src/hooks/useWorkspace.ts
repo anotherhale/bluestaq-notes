@@ -47,6 +47,15 @@ export interface ConflictState {
 /** Delay before a keystroke becomes a search request. */
 const SEARCH_DEBOUNCE_MS = 250;
 
+/**
+ * How many notes one list request asks for.
+ *
+ * Sent explicitly rather than inheriting the server default: the list is
+ * paged, and a page size the client did not choose would silently decide how
+ * many notes are reachable before the user has to ask for more.
+ */
+const NOTES_PAGE_SIZE = 20;
+
 export interface Workspace {
   // Demo identity
   demoEnabled: boolean;
@@ -64,6 +73,12 @@ export interface Workspace {
   // Notes
   notes: NoteSummary[];
   notesTotal: number;
+  /** True while another page of the list is in flight (`loadMoreNotes`). */
+  loadingMoreNotes: boolean;
+  /** True when the server holds notes beyond the ones loaded. */
+  hasMoreNotes: boolean;
+  /** Append the next page, preserving the current filters, sort and search. */
+  loadMoreNotes: () => Promise<void>;
   selectedNoteId: string | null;
   selectedNote: Note | null;
   draft: NoteDraft;
@@ -128,6 +143,25 @@ function toApiError(error: unknown): ApiError {
   });
 }
 
+/**
+ * Append a page to the notes already loaded, dropping repeats.
+ *
+ * Offset paging is not a snapshot: a note edited between two requests can slide
+ * from one page into the next, so the same id may arrive twice. Keeping the
+ * first occurrence preserves the order the server gave the list, and the count
+ * stays honest instead of inflating by the overlap.
+ */
+function mergeNotePages(current: NoteSummary[], incoming: NoteSummary[]): NoteSummary[] {
+  const seen = new Set(current.map((note) => note.id));
+  const merged = [...current];
+  for (const note of incoming) {
+    if (seen.has(note.id)) continue;
+    seen.add(note.id);
+    merged.push(note);
+  }
+  return merged;
+}
+
 export function useWorkspace(api: NotesApi): Workspace {
   const [demoEnabled, setDemoEnabled] = useState(false);
   const [demoHeader, setDemoHeader] = useState("X-Demo-User-ID");
@@ -143,6 +177,26 @@ export function useWorkspace(api: NotesApi): Workspace {
 
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [notesTotal, setNotesTotal] = useState(0);
+  const [loadingMoreNotes, setLoadingMoreNotes] = useState(false);
+  /**
+   * How far into the current result set the list has read.
+   *
+   * `offset` counts what the *server* returned, not what survived
+   * deduplication, so an overlapping page still moves the window forward
+   * instead of refetching the same rows forever. `exhausted` is set when a page
+   * comes back empty: the server then has nothing more to give even if `total`
+   * still claims otherwise.
+   *
+   * Invariant: only a load that owns the list writes this (`loadNotes` starts
+   * it, `loadMoreNotes` advances it). Clearing the workspace clears `notes` and
+   * `notesTotal` and leaves the cursor alone — `hasMoreNotes` compares the
+   * cursor against the total, so zero notes means "nothing more" until the next
+   * load lands.
+   */
+  const [notePage, setNotePage] = useState<{ offset: number; exhausted: boolean }>({
+    offset: 0,
+    exhausted: false,
+  });
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [draft, setDraft] = useState<NoteDraft>({ title: "", content: "" });
@@ -186,6 +240,18 @@ export function useWorkspace(api: NotesApi): Workspace {
   // state is the UI affordance, this ref is the correctness backstop.
   const busyRef = useRef(false);
 
+  /**
+   * Generation of the note list currently on screen.
+   *
+   * Every load that replaces the list (a filter or identity change, an explicit
+   * reload, a mutation that re-queries) bumps it. A response carries the
+   * generation it was issued under and is discarded if that has moved on: a
+   * slow page from the previous identity, the previous folder or the previous
+   * search must never land in a workspace it no longer describes.
+   */
+  const noteListGenerationRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+
   const isDirty = useMemo(() => {
     if (!selectedNote) return draft.title.trim().length > 0 || draft.content.length > 0;
     return draft.title !== draftBaseline.title || draft.content !== draftBaseline.content;
@@ -226,7 +292,15 @@ export function useWorkspace(api: NotesApi): Workspace {
   // -- queries ------------------------------------------------------------
 
   const buildQuery = useCallback(
-    (overrides: { view?: NavView; folderId?: string | null; query?: string; sort?: NoteSort } = {}) => {
+    (
+      overrides: {
+        view?: NavView;
+        folderId?: string | null;
+        query?: string;
+        sort?: NoteSort;
+        offset?: number;
+      } = {},
+    ) => {
       const activeView = overrides.view ?? view;
       const folderId = overrides.folderId !== undefined ? overrides.folderId : selectedFolderId;
       const q = overrides.query !== undefined ? overrides.query : debouncedQuery;
@@ -241,7 +315,12 @@ export function useWorkspace(api: NotesApi): Workspace {
       // Build the query incrementally so absent filters are omitted entirely
       // (the client treats a missing key and an undefined value the same, but
       // building it this way keeps `exactOptionalPropertyTypes` happy).
-      const result: NoteListQuery = { view: viewMap[activeView], sort: activeSort };
+      const result: NoteListQuery = {
+        view: viewMap[activeView],
+        sort: activeSort,
+        limit: NOTES_PAGE_SIZE,
+        offset: overrides.offset ?? 0,
+      };
       const trimmed = q.trim();
       if (trimmed) result.q = trimmed;
       // A folder selection implies an owned-notes folder filter. Starred and
@@ -253,28 +332,78 @@ export function useWorkspace(api: NotesApi): Workspace {
     [view, selectedFolderId, debouncedQuery, sort],
   );
 
+  const hasMoreNotes = !notePage.exhausted && notePage.offset < notesTotal;
+
   const loadNotes = useCallback(
     async (overrides: Parameters<typeof buildQuery>[0] = {}) => {
+      // A fresh load replaces the list, so it owns a new generation and any
+      // load-more still in flight for the old one is now stale.
+      const generation = (noteListGenerationRef.current += 1);
       if (!api.selectedIdentity()) {
         setNotes([]);
         setNotesTotal(0);
+        setNotePage({ offset: 0, exhausted: false });
         return;
       }
       setLoadingNotes(true);
       try {
         const result = await api.listNotes(buildQuery(overrides));
-        setNotes(result.items);
+        if (generation !== noteListGenerationRef.current) return;
+        setNotes(mergeNotePages([], result.items));
         setNotesTotal(result.meta.total);
+        setNotePage({
+          offset: result.meta.offset + result.items.length,
+          exhausted: result.items.length === 0,
+        });
       } catch (caught) {
+        if (generation !== noteListGenerationRef.current) return;
         setNotes([]);
         setNotesTotal(0);
+        setNotePage({ offset: 0, exhausted: false });
         setError(toApiError(caught));
       } finally {
-        setLoadingNotes(false);
+        if (generation === noteListGenerationRef.current) setLoadingNotes(false);
       }
     },
     [api, buildQuery],
   );
+
+  /**
+   * Append the next page of the current result set.
+   *
+   * A failure leaves the notes already on screen and the cursor untouched, so
+   * the user can retry; it never half-applies a page.
+   *
+   * `loadingNotes` means a load that replaces the list is in flight. That load
+   * already owns a new generation, so its answer will replace these notes — but
+   * a page requested *now* would go out against the new filters with the old
+   * cursor, and it would land after the replacement, appending a window from the
+   * middle of a list we have only seen the start of.
+   */
+  const loadMoreNotes = useCallback(async (): Promise<void> => {
+    if (loadingMoreRef.current || loadingNotes || !hasMoreNotes) return;
+    if (!api.selectedIdentity()) return;
+    const generation = noteListGenerationRef.current;
+    loadingMoreRef.current = true;
+    setLoadingMoreNotes(true);
+    setError(null);
+    try {
+      const result = await api.listNotes(buildQuery({ offset: notePage.offset }));
+      if (generation !== noteListGenerationRef.current) return;
+      setNotes((prev) => mergeNotePages(prev, result.items));
+      setNotesTotal(result.meta.total);
+      setNotePage({
+        offset: result.meta.offset + result.items.length,
+        exhausted: result.items.length === 0,
+      });
+    } catch (caught) {
+      if (generation !== noteListGenerationRef.current) return;
+      setError(toApiError(caught));
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMoreNotes(false);
+    }
+  }, [api, buildQuery, hasMoreNotes, loadingNotes, notePage.offset]);
 
   const loadFolders = useCallback(async () => {
     if (!api.selectedIdentity()) {
@@ -395,7 +524,10 @@ export function useWorkspace(api: NotesApi): Workspace {
   const selectIdentity = useCallback(
     (userId: string) => {
       // Clear ALL user-specific state so nothing from the previous identity can
-      // linger on screen.
+      // linger on screen. Bumping the generation first is what makes that true
+      // for requests already in flight: their answers are dropped on arrival
+      // instead of being appended to the new user's list.
+      noteListGenerationRef.current += 1;
       api.selectIdentity(userId);
       setSelectedNote(null);
       setSelectedNoteId(null);
@@ -791,6 +923,9 @@ export function useWorkspace(api: NotesApi): Workspace {
     folders,
     notes,
     notesTotal,
+    loadingMoreNotes,
+    hasMoreNotes,
+    loadMoreNotes,
     selectedNoteId,
     selectedNote,
     draft,

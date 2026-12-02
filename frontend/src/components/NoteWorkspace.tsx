@@ -52,6 +52,9 @@ export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
     selectedFolderId,
     notes,
     notesTotal,
+    loadingMoreNotes,
+    hasMoreNotes,
+    loadMoreNotes,
     loadingNotes,
     loadingFolders,
     loadingNote,
@@ -198,10 +201,22 @@ export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
             actions={rowActions}
           />
         )}
-        {notesTotal > notes.length ? (
-          <p className="workspace__pagination-hint">
-            Showing {notes.length} of {notesTotal} notes.
-          </p>
+        {notes.length > 0 ? (
+          <div className="workspace__pagination">
+            <p className="workspace__pagination-hint" aria-live="polite">
+              Showing {notes.length} of {notesTotal} notes.
+            </p>
+            {hasMoreNotes ? (
+              <button
+                type="button"
+                className="button"
+                disabled={loadingMoreNotes || loadingNotes}
+                onClick={() => void loadMoreNotes()}
+              >
+                {loadingMoreNotes ? "Loading…" : "Load more"}
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </section>
 

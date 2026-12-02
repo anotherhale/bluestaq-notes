@@ -287,6 +287,15 @@ const SENSITIVE_CAPABILITIES: ReadonlySet<AgentCapability> = new Set([
 
 const ISO = "2026-11-14T12:00:00Z";
 
+/**
+ * The server's `DEFAULT_PAGE_SIZE` for note lists.
+ *
+ * The fake has to page even when a caller sends no `limit`: a double that
+ * returned every note would let a client silently depend on an unbounded list
+ * that the real route does not provide.
+ */
+const DEFAULT_PAGE_SIZE = 20;
+
 let idCounter = 0;
 function nextId(prefix: string): string {
   idCounter += 1;
@@ -735,6 +744,13 @@ export class FakeApiClient implements NotesApi {
       );
     }
 
+    const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+    const offset = query.offset ?? 0;
+    // The route validates these before it queries (`Query(ge=1)` / `Query(ge=0)`),
+    // so a caller that sends nonsense gets a 422 rather than a quiet clamp.
+    if (limit < 1) throw invalidInput("limit must be at least 1");
+    if (offset < 0) throw invalidInput("offset must be at least 0");
+
     const sort = query.sort ?? "-updated_at";
     const desc = sort.startsWith("-");
     const key = desc ? sort.slice(1) : sort;
@@ -743,10 +759,13 @@ export class FakeApiClient implements NotesApi {
       if (key === "title") cmp = a.title.localeCompare(b.title);
       else if (key === "created_at") cmp = a.created_at.localeCompare(b.created_at);
       else cmp = a.updated_at.localeCompare(b.updated_at);
-      return desc ? -cmp : cmp;
+      // Secondary key mirrors `SqlAlchemyNoteRepository._order_by`: seeded
+      // notes share a timestamp, and a total order is what makes an offset
+      // window exact instead of merely plausible.
+      return (desc ? -cmp : cmp) || a.id.localeCompare(b.id);
     });
 
-    const items = candidates.map((note) => ({
+    const items = candidates.slice(offset, offset + limit).map((note) => ({
       id: note.id,
       owner_id: note.owner_id,
       title: note.title,
@@ -757,7 +776,9 @@ export class FakeApiClient implements NotesApi {
       created_at: note.created_at,
       updated_at: note.updated_at,
     }));
-    return { items, meta: { total: items.length, limit: 20, offset: 0 } };
+    // `total` is the size of the caller's whole authorized, filtered set — not
+    // the page — so a client can tell whether another page exists.
+    return { items, meta: { total: candidates.length, limit, offset } };
   }
 
   async getNote(noteId: string): Promise<Note> {

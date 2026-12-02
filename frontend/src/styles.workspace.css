@@ -364,12 +364,19 @@
   font-weight: 700;
 }
 
+.workspace__pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+}
+
 .workspace__pagination-hint {
   margin: 0;
-  padding: 8px 14px;
   font-size: 12px;
   color: var(--text-muted);
-  border-top: 1px solid var(--border);
 }
 
 /* ---------- Note row ---------- */

@@ -30,7 +30,7 @@ export function NoteList({
   }
 
   return (
-    <ul className="note-list" role="list">
+    <ul className="note-list" role="list" aria-label="Note list">
       {notes.map((note) => {
         const isOwner = currentUserId !== null && note.owner_id === currentUserId;
         const canEdit = isOwner || note.caller_permission === "write";
