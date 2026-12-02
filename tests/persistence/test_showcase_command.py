@@ -57,6 +57,21 @@ def test_a_second_run_reports_that_it_added_nothing(
     assert "36 notes" not in out
 
 
+def test_a_reset_run_reports_the_whole_dataset_again(
+    database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["init-db"]) == 0
+    assert cli.main(["showcase", "--now", "2026-12-01T12:00:00+00:00"]) == 0
+    capsys.readouterr()
+
+    assert cli.main(["showcase", "--reset", "--now", "2026-12-01T12:00:00+00:00"]) == 0
+
+    # The snapshot must be taken after the reset: taken before it, a rebuild
+    # would report "added nothing" for a database it had just wiped and refilled.
+    out = capsys.readouterr().out
+    assert "wrote 7 users, 26 folders, 36 notes, 57 shares, 50 stars" in out
+
+
 def test_a_second_run_does_not_duplicate_rows(database: Path) -> None:
     assert cli.main(["init-db"]) == 0
     assert cli.main(["showcase", "--now", "2026-12-01T12:00:00+00:00"]) == 0
