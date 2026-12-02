@@ -13,6 +13,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
 import { FolderNameDialog } from "../components/FolderNameDialog";
 import type { Folder } from "../api/types";
+import { NOTES_PAGE_SIZE } from "../api/pagination";
 import { freeSlot } from "./layout";
 import { BoardCanvas } from "./BoardCanvas";
 import { NoteTray } from "./NoteTray";
@@ -27,8 +28,22 @@ import {
 
 export interface BoardViewProps {
   boards: Boards;
-  /** Notes available to the user (from the workspace). */
+  /**
+   * The board's dataset: every note the caller can read.
+   *
+   * Not the list's page — the tray must offer any note a card can hold, and the
+   * list is both paged and filtered by its current view.
+   */
   notes: readonly BoardNote[];
+  /** Size of the whole accessible set, for the tray's prefix notice. */
+  notesTotal?: number;
+  notesLoading?: boolean;
+  /** False when the read stopped at its cap before reaching `notesTotal`. */
+  notesComplete?: boolean;
+  /** False until the dataset has been read once: "not yet", not "none". */
+  notesLoaded?: boolean;
+  notesError?: string | null;
+  onRetryNotes?: () => void;
   noteDetail: (noteId: string) => BoardNoteDetail | undefined;
   /** Ask the workspace to load a note's content (for previews); idempotent. */
   requestNoteDetail: (noteId: string) => void;
@@ -53,6 +68,12 @@ const MAX_ZOOM = 2;
 export function BoardView({
   boards,
   notes,
+  notesTotal = 0,
+  notesLoading = false,
+  notesComplete = true,
+  notesLoaded = true,
+  notesError = null,
+  onRetryNotes,
   noteDetail,
   requestNoteDetail,
   folders,
@@ -79,16 +100,30 @@ export function BoardView({
 
   const { activeBoard } = boards;
 
-  // Warm previews for every card once (the tray also warms its own notes).
+  // Warm previews for every card once (the tray warms what the user reaches for).
   const cardNoteIds = activeBoard?.cards.map((card) => card.noteId).join(",") ?? "";
   useEffect(() => {
     if (!cardNoteIds) return;
     for (const noteId of cardNoteIds.split(",")) requestNoteDetail(noteId);
   }, [cardNoteIds, requestNoteDetail]);
 
+  /**
+   * Warm only the head of the tray — never the whole dataset.
+   *
+   * The dataset is every note the user can read, so warming all of it would put
+   * one `GET /notes/{id}` per note on a single board open: on a large account
+   * that is hundreds of requests, well past the per-user rate limit, and the
+   * 429s would silently blank the tray's own previews. One page is what the tray
+   * used to cost; the rest warms as the user reaches for it (`onRequestPreview`).
+   */
+  const previewHead = notes
+    .slice(0, NOTES_PAGE_SIZE)
+    .map((note) => note.id)
+    .join(",");
   useEffect(() => {
-    for (const note of notes) requestNoteDetail(note.id);
-  }, [notes, requestNoteDetail]);
+    if (!previewHead) return;
+    for (const noteId of previewHead.split(",")) requestNoteDetail(noteId);
+  }, [previewHead, requestNoteDetail]);
 
   // -- pan / zoom ---------------------------------------------------------
 
@@ -310,7 +345,14 @@ export function BoardView({
           <div className="board-view__body">
             <NoteTray
               notes={notes}
+              notesTotal={notesTotal}
+              loading={notesLoading}
+              complete={notesComplete}
+              loaded={notesLoaded}
+              error={notesError}
+              onRetry={onRetryNotes}
               noteDetail={noteDetail}
+              onRequestPreview={requestNoteDetail}
               isOnBoard={boards.isOnBoard}
               onAddNote={(noteId) => {
                 // Keyboard/pointer-free path: drop it at the next free slot.

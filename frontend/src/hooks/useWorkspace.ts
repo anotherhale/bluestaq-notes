@@ -17,7 +17,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { NotesApi } from "../api/client";
-import { ApiError, isApiError } from "../api/errors";
+import { ApiError, toApiError } from "../api/errors";
+import { NOTES_PAGE_SIZE } from "../api/pagination";
 import type {
   CurrentUser,
   DemoIdentity,
@@ -31,6 +32,7 @@ import type {
   PermissionLevel,
   User,
 } from "../api/types";
+import { collectBoardNotes } from "../board/boardNotes";
 
 /** The top-level navigation destinations shown in the sidebar. */
 export type NavView = "drive" | "all" | "starred" | "shared";
@@ -46,15 +48,6 @@ export interface ConflictState {
 
 /** Delay before a keystroke becomes a search request. */
 const SEARCH_DEBOUNCE_MS = 250;
-
-/**
- * How many notes one list request asks for.
- *
- * Sent explicitly rather than inheriting the server default: the list is
- * paged, and a page size the client did not choose would silently decide how
- * many notes are reachable before the user has to ask for more.
- */
-const NOTES_PAGE_SIZE = 20;
 
 export interface Workspace {
   // Demo identity
@@ -93,6 +86,23 @@ export interface Workspace {
    */
   noteDetail: (noteId: string) => Note | undefined;
   requestNoteDetail: (noteId: string) => void;
+
+  /**
+   * The board's dataset: every note the caller can read, not the list's page.
+   *
+   * The list is paged and filtered by the current view/folder/search, so its
+   * `notes` is a prefix of a query — not "the notes this user can place on a
+   * board". The tray walks the accessible set to the end when the board is
+   * opened; `complete` is false when the walk stopped at its page cap.
+   */
+  boardNotes: NoteSummary[];
+  boardNotesTotal: number;
+  boardNotesLoading: boolean;
+  boardNotesComplete: boolean;
+  /** False until a read has been attempted, so "no notes" is never assumed. */
+  boardNotesLoaded: boolean;
+  boardNotesError: ApiError | null;
+  loadBoardNotes: () => Promise<void>;
 
   // Sharing (owner view)
   permissions: Permission[];
@@ -133,14 +143,6 @@ export interface Workspace {
   grantPermission: (userId: string, level: PermissionLevel) => Promise<boolean>;
   revokePermission: (userId: string) => Promise<boolean>;
   dismissError: () => void;
-}
-
-function toApiError(error: unknown): ApiError {
-  if (isApiError(error)) return error;
-  return new ApiError({
-    message: error instanceof Error ? error.message : "Unexpected error",
-    status: 0,
-  });
 }
 
 /**
@@ -202,6 +204,21 @@ export function useWorkspace(api: NotesApi): Workspace {
   const [draft, setDraft] = useState<NoteDraft>({ title: "", content: "" });
 
   /**
+   * The board's dataset (see `loadBoardNotes`).
+   *
+   * Kept separate from `notes` because it answers a different question: `notes`
+   * is the current list page, this is every note the caller may place on a
+   * board. It carries its own generation for the same reason the list does — an
+   * answer issued for the previous identity must not land in the new one.
+   */
+  const [boardNotes, setBoardNotes] = useState<NoteSummary[]>([]);
+  const [boardNotesTotal, setBoardNotesTotal] = useState(0);
+  const [boardNotesLoading, setBoardNotesLoading] = useState(false);
+  const [boardNotesComplete, setBoardNotesComplete] = useState(true);
+  const [boardNotesLoaded, setBoardNotesLoaded] = useState(false);
+  const [boardNotesError, setBoardNotesError] = useState<ApiError | null>(null);
+
+  /**
    * The document as it was loaded (or last saved), which is what "dirty" is
    * measured against.
    *
@@ -251,6 +268,7 @@ export function useWorkspace(api: NotesApi): Workspace {
    */
   const noteListGenerationRef = useRef(0);
   const loadingMoreRef = useRef(false);
+  const boardNotesGenerationRef = useRef(0);
 
   const isDirty = useMemo(() => {
     if (!selectedNote) return draft.title.trim().length > 0 || draft.content.length > 0;
@@ -405,6 +423,55 @@ export function useWorkspace(api: NotesApi): Workspace {
     }
   }, [api, buildQuery, hasMoreNotes, loadingNotes, notePage.offset]);
 
+  /**
+   * Read the board's dataset: every note the caller may place on a board.
+   *
+   * The list's cursor cannot serve this. It advances only when the user asks,
+   * and it carries the list's view, folder and search — so `notes` is a prefix
+   * of a query, not "the notes this user can read". `view=all` is the
+   * accessible set the server already defines (owned plus shared), in the
+   * server's default order. The list's `sort` is deliberately *not* passed: the
+   * board renders that sort control, and tying the dataset read to it re-walks
+   * every page on each change — fifty requests on a thousand-note account, spent
+   * by a control that does not change which notes exist. The tray's order is its
+   * own; placing a note never depends on it.
+   *
+   * Bounded and generation-guarded: the walk stops at `BOARD_NOTES_MAX_PAGES`
+   * and says so, and an answer issued for another identity is dropped on
+   * arrival. A failed page keeps what the walk already read, so the tray stays
+   * usable and the user can retry; the old dataset is kept only when the walk
+   * read nothing at all, because replacing it with nothing would be worse.
+   */
+  const loadBoardNotes = useCallback(async (): Promise<void> => {
+    const generation = (boardNotesGenerationRef.current += 1);
+    if (!api.selectedIdentity()) {
+      setBoardNotes([]);
+      setBoardNotesTotal(0);
+      setBoardNotesComplete(true);
+      setBoardNotesLoaded(false);
+      setBoardNotesError(null);
+      setBoardNotesLoading(false);
+      return;
+    }
+    setBoardNotesLoading(true);
+    setBoardNotesError(null);
+    const result = await collectBoardNotes(
+      (offset, limit) => api.listNotes({ view: "all", limit, offset }),
+      { isStale: () => generation !== boardNotesGenerationRef.current },
+    );
+    if (generation !== boardNotesGenerationRef.current) return;
+    if (result.error && result.items.length === 0) {
+      setBoardNotesError(result.error);
+    } else {
+      setBoardNotes(result.items);
+      setBoardNotesTotal(result.total);
+      setBoardNotesComplete(result.complete);
+      setBoardNotesError(result.error);
+    }
+    setBoardNotesLoaded(true);
+    setBoardNotesLoading(false);
+  }, [api]);
+
   const loadFolders = useCallback(async () => {
     if (!api.selectedIdentity()) {
       setFolders([]);
@@ -528,6 +595,16 @@ export function useWorkspace(api: NotesApi): Workspace {
       // for requests already in flight: their answers are dropped on arrival
       // instead of being appended to the new user's list.
       noteListGenerationRef.current += 1;
+      // The board's dataset is a second generation-guarded read of the same
+      // kind: bump it and clear it, or the previous identity's notes would
+      // survive the switch (and their in-flight walk would repopulate it).
+      boardNotesGenerationRef.current += 1;
+      setBoardNotes([]);
+      setBoardNotesTotal(0);
+      setBoardNotesComplete(true);
+      setBoardNotesLoaded(false);
+      setBoardNotesError(null);
+      setBoardNotesLoading(false);
       api.selectIdentity(userId);
       setSelectedNote(null);
       setSelectedNoteId(null);
@@ -932,6 +1009,13 @@ export function useWorkspace(api: NotesApi): Workspace {
     isDirty,
     noteDetail,
     requestNoteDetail,
+    boardNotes,
+    boardNotesTotal,
+    boardNotesLoading,
+    boardNotesComplete,
+    boardNotesLoaded,
+    boardNotesError,
+    loadBoardNotes,
     permissions,
     shareCandidates,
     loadingIdentities,
