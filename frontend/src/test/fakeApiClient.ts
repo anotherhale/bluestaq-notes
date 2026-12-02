@@ -36,6 +36,8 @@ import type {
   AuditExportFile,
   AuditQuery,
   AuditResult,
+  AuthMethods,
+  CacIdentityLinkInput,
   CurrentUser,
   DemoIdentityList,
   ExternalIdentity,
@@ -204,6 +206,16 @@ function toWireIdentity(identity: FakeExternalIdentity): ExternalIdentity {
   };
 }
 
+/** Stable non-EDIPI stand-in for the server's peppered CAC subject hash. */
+function fakeCacSubject(edipi: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of edipi) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `cac:v1:${hash.toString(16).padStart(8, "0")}`;
+}
+
 /** A registered service principal, owned by one user. Mirrors `AgentRow`. */
 interface FakeAgent {
   id: string;
@@ -349,7 +361,9 @@ export class FakeApiClient implements NotesApi {
   private agents: FakeAgent[] = [];
   private approvals: FakeApproval[] = [];
   private selected: string | null = null;
+  private sessionUserId: string | null = null;
   private demoEnabled: boolean;
+  private cacEnabled: boolean;
 
   /** Set to true to simulate the backend being unreachable (status 0). */
   public failNetwork = false;
@@ -362,8 +376,18 @@ export class FakeApiClient implements NotesApi {
   public askCalls: { question: string; history: string[] }[] = [];
   private askTurns = 0;
 
-  constructor(options: { demoEnabled?: boolean; users?: FakeUser[] } = {}) {
+  constructor(
+    options: {
+      demoEnabled?: boolean;
+      users?: FakeUser[];
+      /** Simulates an ambient OIDC/CAC session with no demo identity. */
+      sessionUserId?: string;
+      cacEnabled?: boolean;
+    } = {},
+  ) {
     this.demoEnabled = options.demoEnabled ?? true;
+    this.sessionUserId = options.sessionUserId ?? null;
+    this.cacEnabled = options.cacEnabled ?? false;
     this.users =
       options.users ??
       [
@@ -649,8 +673,9 @@ export class FakeApiClient implements NotesApi {
   }
 
   private currentUserId(): string {
-    if (!this.selected) throw unauthenticated();
-    return this.selected;
+    const id = this.selected ?? this.sessionUserId;
+    if (!id) throw unauthenticated();
+    return id;
   }
 
   private user(userId: string): FakeUser | null {
@@ -706,6 +731,25 @@ export class FakeApiClient implements NotesApi {
     return this.selected;
   }
 
+  async getAuthMethods(): Promise<AuthMethods> {
+    this.guard();
+    return {
+      cac_enabled: this.cacEnabled,
+      oidc_login_enabled: false,
+      demo_enabled: this.demoEnabled,
+    };
+  }
+
+  loginUrl(provider: "cac" | "oidc"): string {
+    return `/api/v1/auth/${provider}/login`;
+  }
+
+  async logout(): Promise<void> {
+    this.guard();
+    this.selected = null;
+    this.sessionUserId = null;
+  }
+
   async getDemoIdentities(): Promise<DemoIdentityList> {
     this.guard();
     if (!this.demoEnabled) {
@@ -724,8 +768,9 @@ export class FakeApiClient implements NotesApi {
 
   async getCurrentUser(): Promise<CurrentUser | null> {
     this.guard();
-    if (!this.selected) return null;
-    const user = this.user(this.selected);
+    const id = this.selected ?? this.sessionUserId;
+    if (!id) return null;
+    const user = this.user(id);
     if (!user) throw unauthenticated();
     return { id: user.id, email: user.email, display_name: user.display_name, status: user.status };
   }
@@ -1634,6 +1679,42 @@ export class FakeApiClient implements NotesApi {
       id: nextId("ident"),
       user_id: userId,
       provider,
+      subject,
+      created_at: ISO,
+      live_sessions: 0,
+    };
+    this.externalIdentities.push(identity);
+    return toWireIdentity(identity);
+  }
+
+  async linkMemberCacIdentity(
+    organizationId: string,
+    userId: string,
+    input: CacIdentityLinkInput,
+  ): Promise<ExternalIdentity> {
+    this.guard();
+    this.requireIdentityAdmin(organizationId, userId);
+    const edipi = input.edipi.trim();
+    // Mirrors the default server-side EDIPI policy: ten ASCII digits.
+    if (!/^[0-9]{10}$/.test(edipi)) {
+      throw invalidInput("invalid CAC identity reference");
+    }
+    // The real backend stores an opaque, peppered hash. The fake only needs a
+    // stable non-EDIPI stand-in so the UI never receives the identifier.
+    const subject = fakeCacSubject(edipi);
+    const existing = this.externalIdentities.find(
+      (identity) => identity.provider === "cac" && identity.subject === subject,
+    );
+    if (existing) {
+      if (existing.user_id === userId) {
+        return toWireIdentity(existing);
+      }
+      throw invalidInput("this CAC is already associated with another account");
+    }
+    const identity: FakeExternalIdentity = {
+      id: nextId("ident"),
+      user_id: userId,
+      provider: "cac",
       subject,
       created_at: ISO,
       live_sessions: 0,

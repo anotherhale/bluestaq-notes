@@ -46,7 +46,18 @@ Authentication is independent of the Notes domain and is expressed as an
 - **Routing (`RoutingIdentityProvider`)** — if a bearer token is present, the
   request is treated as OIDC and a failure is **final**; it is never retried
   against demo auth. This prevents downgrading a rejected token into a demo
-  identity. **Invalid authentication never falls back to demo.**
+  identity. A presented session cookie is authoritative, and any CAC assertion
+  header is authoritative: a forged CAC header fails closed rather than becoming
+  a demo identity. **Invalid authentication never falls back to demo.**
+- **CAC/PKI (`CacIdentityProvider`)** — a trusted TLS ingress validates the
+  browser's client certificate and forwards it with a shared secret over a
+  protected internal channel. The provider accepts the assertion only from a
+  configured ingress address with that secret, then re-validates the certificate
+  (chain, validity, clientAuth EKU, revocation). The EDIPI is hashed with a
+  deployment pepper and looked up in `external_identities`; unknown identities
+  are rejected (no auto-provisioning), and the associated user must be active
+  with tenant access. The raw EDIPI is never stored, returned, or logged. See
+  `docs/CAC_AUTHENTICATION.md`.
 
 A missing or invalid credential yields `401` with `WWW-Authenticate: Bearer`.
 
@@ -134,8 +145,9 @@ cannot exhaust another's budget. Limits are configurable
 - Structured logging (JSON by default) with a correlation id on every line.
 - Access logs record method, path, status, duration, and the authenticated
   `user_id`.
-- **Never logged:** passwords, tokens, secrets, note content, or request bodies.
-  The demo header is not logged; only the resolved user id is.
+- **Never logged:** passwords, tokens, secrets, note content, request bodies,
+  client certificates, private keys, PINs, or raw CAC identity references
+  (EDIPI). The demo header is not logged; only the resolved user id is.
 - The `X-Request-ID` value is validated (bounded length, printable ASCII) before
   use, preventing log injection.
 

@@ -6,19 +6,49 @@ documentation is served at `/docs` (Swagger UI) and the schema at
 
 ## Authentication
 
-Every `/api/v1` endpoint requires authentication.
+Every `/api/v1` data endpoint requires authentication.
 
 - **Development/testing:** send the seeded user's id in the `X-Demo-User-ID`
   header. This is **development-only** and is refused when
   `ENVIRONMENT=production`.
 - **Production:** send `Authorization: Bearer <jwt>` (OIDC; see
   `docs/SECURITY.md`).
+- **Browser sessions:** OIDC authorization-code + PKCE and CAC/PKI logins both
+  set the same `notes_session` cookie. Send it back with `credentials: include`.
+  See `docs/CAC_AUTHENTICATION.md` for the CAC trust model.
 
 Missing or invalid credentials → `401` with `WWW-Authenticate: Bearer`.
+
+**Unauthenticated exceptions:** `GET /api/v1/auth/methods` (login capability
+discovery), `GET /api/v1/demo/identities` (development demo discovery),
+`GET /api/v1/auth/login` and `GET /api/v1/auth/callback` (OIDC entry points),
+`GET /api/v1/auth/cac/login` (trusted-ingress CAC entry point), and the health
+probes. These are login/bootstrap surfaces, not data endpoints.
 
 **Exception — the tool gateway** (`/api/v1/agents/tools/*`) is agent-facing: it
 accepts only `Authorization: Bearer <agent token>` and deliberately ignores
 `X-Demo-User-ID`. See [Tool gateway](#tool-gateway-agents).
+
+### `GET /api/v1/auth/methods`
+
+Unauthenticated capability discovery for the login page.
+
+**200**
+```json
+{
+  "cac_enabled": true,
+  "oidc_login_enabled": false,
+  "demo_enabled": false
+}
+```
+
+### `GET /api/v1/auth/cac/login`
+
+Completes a CAC login from the certificate assertion a trusted ingress
+forwarded, then sets the session cookie and redirects to `/`. Returns `404` when
+CAC is not enabled. This route is for the ingress, not for direct browser
+`fetch` calls: certificate selection and PIN entry happen during the TLS
+handshake.
 
 ## Error envelope
 

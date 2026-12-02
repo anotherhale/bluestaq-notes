@@ -9,6 +9,7 @@ in production. Failing fast here is safer than failing open at runtime.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from enum import StrEnum
 from typing import Annotated, Literal
@@ -109,6 +110,59 @@ class Settings(BaseSettings):
     oidc_scopes: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["openid", "profile", "email"]
     )
+
+    # -- CAC / PKI authentication -----------------------------------------
+    # Off by default. A deployment opts in explicitly *and* supplies every
+    # dependency the adapter needs; the validator below refuses a half-configured
+    # deployment at boot rather than failing open on the first login.
+    #
+    # The trust model: a TLS-terminating ingress (nginx, an ALB, ...) validates
+    # the client certificate against the trusted CAs and forwards the *verified*
+    # certificate to this service over a protected internal channel. The service
+    # re-validates that certificate and only accepts the assertion when the
+    # request came from a configured ingress address and carried the shared
+    # ingress secret. Client-supplied identity headers alone never authenticate.
+    auth_cac_enabled: bool = False
+    #: Provider name recorded on the external identity and the session. Must not
+    #: collide with the built-in mechanisms.
+    cac_provider_name: str = "cac"
+    #: PEM bundle containing the trusted root(s) and any intermediates.
+    cac_trusted_ca_bundle_path: str | None = None
+    #: Source addresses (IP or CIDR, or a literal test client name) allowed to
+    #: assert a verified client certificate. Empty means nobody.
+    cac_trusted_ingress_addresses: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    #: Shared secret the trusted ingress must present. A browser cannot know it,
+    #: so a forged identity header from the public side fails closed.
+    cac_ingress_shared_secret: str | None = Field(default=None, repr=False)
+    cac_ingress_secret_header: str = "X-CAC-Ingress-Auth"
+    #: Header carrying the verified client certificate (PEM, URL-encoded).
+    cac_certificate_header: str = "X-Client-Certificate"
+    #: Header the ingress sets to "SUCCESS" once it has validated the chain.
+    cac_certificate_verified_header: str = "X-Client-Cert-Verified"
+    #: Secret used to derive the opaque identity key from the certificate's
+    #: EDIPI. Keeps the raw DoD identifier out of storage, logs and API responses.
+    cac_identity_pepper: str | None = Field(default=None, repr=False)
+    #: Where the stable person identifier (EDIPI) lives in the certificate.
+    cac_identity_source: Literal["subject_cn", "san_other_name", "san_upn", "subject_dn"] = (
+        "subject_cn"
+    )
+    #: Regex with one capture group selecting the EDIPI from the source value.
+    cac_edipi_pattern: str = r"(\d{10})"
+    #: Tolerance for small clock differences when checking validity.
+    cac_clock_skew_seconds: int = 60
+    #: Require the clientAuth extended key usage (and digitalSignature usage).
+    cac_require_client_auth_eku: bool = True
+    #: Revocation checking. ``none`` performs no check; ``crl`` reads a CRL PEM.
+    cac_revocation_mode: Literal["none", "crl"] = "none"
+    #: What to do when revocation cannot be determined (missing/stale CRL).
+    cac_revocation_failure_mode: Literal["fail_open", "fail_closed"] = "fail_closed"
+    cac_crl_path: str | None = None
+    #: Statically revoked certificate serial numbers (hex). Useful for a demo
+    #: and for tests; a CRL is the production mechanism.
+    cac_revoked_serials: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    #: Development/demo only: permit a self-signed certificate and skip the CA
+    #: bundle requirement. Refused in production.
+    cac_allow_development_certificate: bool = False
 
     # Session cookie. ``Secure`` is forced on in production by the validator
     # below, because a session cookie sent over plain HTTP is replayable.
@@ -237,6 +291,8 @@ class Settings(BaseSettings):
         "oidc_algorithms",
         "oidc_scopes",
         "ops_operator_user_ids",
+        "cac_trusted_ingress_addresses",
+        "cac_revoked_serials",
         mode="before",
     )
     @classmethod
@@ -513,6 +569,104 @@ class Settings(BaseSettings):
         if value < 1024:
             raise ValueError("max_request_body_bytes must be at least 1024")
         return value
+
+    @field_validator("cac_edipi_pattern")
+    @classmethod
+    def _validate_cac_edipi_pattern(cls, value: str) -> str:
+        """Require a usable regex with exactly one capture group.
+
+        The group is what becomes the identity key; without one the extractor
+        would silently fall back to the whole value or fail at login. A bad
+        pattern is a boot error, not a runtime one.
+        """
+        try:
+            compiled = re.compile(value)
+        except re.error as exc:
+            raise ValueError(f"cac_edipi_pattern is not a valid regex: {exc}") from exc
+        if compiled.groups != 1:
+            raise ValueError("cac_edipi_pattern must contain exactly one capture group")
+        return value
+
+    @field_validator(
+        "cac_ingress_secret_header",
+        "cac_certificate_header",
+        "cac_certificate_verified_header",
+    )
+    @classmethod
+    def _validate_cac_header_name(cls, value: str) -> str:
+        """Reject a header name the transport cannot represent.
+
+        The header names are deployment configuration, so a typo would make the
+        provider read a header that never arrives and deny every login. Failing
+        at boot names the bad value instead.
+        """
+        text = value.strip()
+        if not text or any(ch.isspace() or ord(ch) < 0x21 for ch in text):
+            raise ValueError("CAC header names must be non-empty HTTP tokens")
+        return text
+
+    @field_validator("cac_provider_name")
+    @classmethod
+    def _validate_cac_provider_name(cls, value: str) -> str:
+        text = value.strip().lower()
+        if not text or len(text) > 64:
+            raise ValueError("cac_provider_name must be 1-64 characters")
+        if not text[0].isalnum() or not all(ch.isalnum() or ch in "._-" for ch in text):
+            raise ValueError("cac_provider_name must be a lowercase identifier of [a-z0-9._-]")
+        if text in {"demo", "oidc", "session"}:
+            raise ValueError(f"cac_provider_name {text!r} collides with a built-in provider")
+        return text
+
+    @model_validator(mode="after")
+    def _validate_cac_configuration(self) -> Settings:
+        """Refuse a half-configured CAC deployment at boot.
+
+        CAC is disabled by default. Enabling it without a trust anchor, a trusted
+        ingress, or a way to derive an opaque identity would either fail every
+        login or, worse, leave a component that trusts an unauthenticated
+        header. Each requirement is checked here so the failure is a startup
+        error naming the missing setting.
+        """
+        if not self.auth_cac_enabled:
+            # An unenabled deployment may still carry partial values from a
+            # template; they are inert. Only an actively enabled configuration
+            # is held to the full contract.
+            return self
+
+        if self.cac_allow_development_certificate and self.environment.is_production:
+            raise ValueError(
+                "cac_allow_development_certificate must be false in production: it skips "
+                "CA trust and is for local demonstrations only"
+            )
+
+        required: dict[str, object] = {
+            "cac_trusted_ingress_addresses": self.cac_trusted_ingress_addresses,
+            "cac_ingress_shared_secret": self.cac_ingress_shared_secret,
+            "cac_identity_pepper": self.cac_identity_pepper,
+        }
+        if not self.cac_allow_development_certificate:
+            required["cac_trusted_ca_bundle_path"] = self.cac_trusted_ca_bundle_path
+        missing = sorted(name for name, value in required.items() if not value)
+        if missing:
+            raise ValueError(f"auth_cac_enabled requires {', '.join(missing)}")
+
+        if self.cac_ingress_shared_secret is not None and len(self.cac_ingress_shared_secret) < 32:
+            raise ValueError("cac_ingress_shared_secret must be at least 32 characters")
+        if self.cac_identity_pepper is not None and len(self.cac_identity_pepper) < 32:
+            raise ValueError("cac_identity_pepper must be at least 32 characters")
+
+        if self.cac_revocation_mode == "crl" and not self.cac_crl_path:
+            raise ValueError("cac_revocation_mode=crl requires cac_crl_path")
+
+        if self.environment.is_production and any(
+            entry.strip() in {"*", "0.0.0.0/0", "::/0"}
+            for entry in self.cac_trusted_ingress_addresses
+        ):
+            raise ValueError(
+                "cac_trusted_ingress_addresses must name explicit ingress addresses in "
+                "production (a wildcard would let any source assert a certificate)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _enforce_security_invariants(self) -> Settings:

@@ -19,6 +19,8 @@ interface AppHeaderProps {
   onSortChange: (sort: NoteSort) => void;
   onSelectIdentity: (userId: string) => void;
   onRefresh: () => void;
+  /** Present when the user signed in through OIDC/CAC, not the demo switcher. */
+  onLogout?: (() => void | Promise<void>) | undefined;
   switchingDisabled: boolean;
 }
 
@@ -41,6 +43,7 @@ export function AppHeader({
   onSortChange,
   onSelectIdentity,
   onRefresh,
+  onLogout,
   switchingDisabled,
 }: AppHeaderProps) {
   return (
@@ -128,6 +131,14 @@ export function AppHeader({
             disabled={switchingDisabled}
             onSelect={onSelectIdentity}
           />
+        ) : onLogout ? (
+          <button
+            type="button"
+            className="button button--ghost"
+            onClick={() => void onLogout()}
+          >
+            Log out
+          </button>
         ) : (
           <p className="app-header__no-demo">Demo identity selection is disabled by the server.</p>
         )}

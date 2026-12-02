@@ -359,11 +359,11 @@ describe("App — error handling", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not reach the backend/i);
   });
 
-  it("explains when the server has demo auth disabled", async () => {
+  it("explains when no login mechanism is configured", async () => {
     const api = new FakeApiClient({ demoEnabled: false });
     render(<App api={api} />);
 
-    expect(await screen.findByText(/demo identity selection is disabled/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no login mechanism is configured/i)).toBeInTheDocument();
   });
 });
 

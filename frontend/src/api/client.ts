@@ -26,6 +26,8 @@ import type {
   AuditEventList,
   AuditExportFile,
   AuditQuery,
+  AuthMethods,
+  CacIdentityLinkInput,
   CurrentUser,
   DemoIdentityList,
   ExternalIdentity,
@@ -71,6 +73,16 @@ import type {
  * HTTP; tests substitute a FakeApiClient with the same shape.
  */
 export interface NotesApi {
+  /** Which login mechanisms this deployment offers (unauthenticated). */
+  getAuthMethods(): Promise<AuthMethods>;
+  /**
+   * Absolute URL for a full-page login navigation. CAC and OIDC both need a
+   * top-level navigation: the browser's certificate/PIN UI and the IdP redirect
+   * do not work from a fetch.
+   */
+  loginUrl(provider: "cac" | "oidc"): string;
+  /** End the browser session and clear the local identity. */
+  logout(): Promise<void>;
   /** Whether demo identity selection is available, and the header to use. */
   getDemoIdentities(): Promise<DemoIdentityList>;
   /** Resolve the currently selected identity, or null if none is selected. */
@@ -168,6 +180,16 @@ export interface NotesApi {
     organizationId: string,
     userId: string,
     input: ExternalIdentityLinkInput,
+  ): Promise<ExternalIdentity>;
+  /**
+   * Associate a CAC with an existing member, enabling CAC login for that
+   * account. `manage_memberships`, and the target must not outrank the caller.
+   * The EDIPI is hashed server-side and never returned. 404 when CAC is off.
+   */
+  linkMemberCacIdentity(
+    organizationId: string,
+    userId: string,
+    input: CacIdentityLinkInput,
   ): Promise<ExternalIdentity>;
   /**
    * Unlink an identity, revoking the sessions established through it.
@@ -316,14 +338,28 @@ async function toApiError(response: Response): Promise<ApiError> {
 export class HttpNotesApi implements NotesApi {
   private readonly baseUrl: string;
   private demoUserId: string | null;
+  /**
+   * True once a request proved an ambient browser session (OIDC or CAC).
+   *
+   * The client does not know *how* the session was created -- that is the
+   * backend's business -- only that the cookie works. Until it is proven, an
+   * authenticated call fails fast instead of firing a request the server would
+   * reject with 401.
+   */
+  private sessionActive: boolean;
 
   constructor(baseUrl: string = resolveBaseUrl()) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.demoUserId = null;
+    this.sessionActive = false;
   }
 
   selectIdentity(userId: string | null): void {
     this.demoUserId = userId;
+    if (userId !== null) {
+      // A demo identity is a header credential; it does not need the cookie.
+      this.sessionActive = false;
+    }
   }
 
   selectedIdentity(): string | null {
@@ -362,11 +398,12 @@ export class HttpNotesApi implements NotesApi {
     options: { body?: unknown; requireAuth?: boolean } = {},
   ): Promise<Response> {
     const requireAuth = options.requireAuth ?? true;
-    if (requireAuth && !this.demoUserId) {
-      // No identity selected: this is an authentication failure, not a network
-      // one. Represent it consistently so the UI can prompt for a user.
+    if (requireAuth && !this.demoUserId && !this.sessionActive) {
+      // No identity and no proven session: this is an authentication failure,
+      // not a network one. Represent it consistently so the UI can prompt for a
+      // login.
       throw new ApiError({
-        message: "No demo identity selected",
+        message: "Not authenticated",
         status: 401,
         code: "unauthenticated",
       });
@@ -384,6 +421,9 @@ export class HttpNotesApi implements NotesApi {
       response = await fetch(`${this.baseUrl}${path}`, {
         method,
         headers,
+        // The session cookie is HttpOnly and same-origin by default; including
+        // credentials also makes a cross-origin dev API work when CORS allows it.
+        credentials: "include",
         ...(body !== undefined ? { body } : {}),
       });
     } catch (cause) {
@@ -402,6 +442,38 @@ export class HttpNotesApi implements NotesApi {
     return response;
   }
 
+  async getAuthMethods(): Promise<AuthMethods> {
+    try {
+      return await this.request<AuthMethods>("GET", "/api/v1/auth/methods", {
+        requireAuth: false,
+      });
+    } catch (error) {
+      // An older backend has no discovery route. Treat that as "no browser
+      // login" rather than failing the whole bootstrap; the demo selector is
+      // discovered separately and still works.
+      if (error instanceof ApiError && error.isNotFound) {
+        return { cac_enabled: false, oidc_login_enabled: false, demo_enabled: false };
+      }
+      throw error;
+    }
+  }
+
+  loginUrl(provider: "cac" | "oidc"): string {
+    const path = provider === "cac" ? "/api/v1/auth/cac/login" : "/api/v1/auth/login";
+    return `${this.baseUrl}${path}`;
+  }
+
+  async logout(): Promise<void> {
+    try {
+      await this.request<void>("POST", "/api/v1/auth/logout", { requireAuth: false });
+    } finally {
+      // Even if the network call failed, the local identity must not survive a
+      // user's explicit logout.
+      this.demoUserId = null;
+      this.sessionActive = false;
+    }
+  }
+
   async getDemoIdentities(): Promise<DemoIdentityList> {
     try {
       return await this.request<DemoIdentityList>("GET", "/api/v1/demo/identities", {
@@ -418,10 +490,24 @@ export class HttpNotesApi implements NotesApi {
   }
 
   async getCurrentUser(): Promise<CurrentUser | null> {
-    if (!this.demoUserId) {
-      return null;
+    if (this.demoUserId) {
+      return this.request<CurrentUser>("GET", "/api/v1/me");
     }
-    return this.request<CurrentUser>("GET", "/api/v1/me");
+    try {
+      // No demo identity: probe for an ambient OIDC/CAC session. A 401 is the
+      // normal "not signed in" answer, not an error.
+      const user = await this.request<CurrentUser>("GET", "/api/v1/me", {
+        requireAuth: false,
+      });
+      this.sessionActive = true;
+      return user;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        this.sessionActive = false;
+        return null;
+      }
+      throw error;
+    }
   }
 
   listUsers(query: UserListQuery = {}): Promise<UserList> {
@@ -652,6 +738,20 @@ export class HttpNotesApi implements NotesApi {
       `/api/v1/organizations/${encodeURIComponent(
         organizationId,
       )}/members/${encodeURIComponent(userId)}/identities`,
+      { body: input },
+    );
+  }
+
+  linkMemberCacIdentity(
+    organizationId: string,
+    userId: string,
+    input: CacIdentityLinkInput,
+  ): Promise<ExternalIdentity> {
+    return this.request<ExternalIdentity>(
+      "POST",
+      `/api/v1/organizations/${encodeURIComponent(
+        organizationId,
+      )}/members/${encodeURIComponent(userId)}/cac-identity`,
       { body: input },
     );
   }

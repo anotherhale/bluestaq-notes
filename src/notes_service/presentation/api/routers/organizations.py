@@ -21,7 +21,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
 
+from notes_service.application.errors import InvalidInput, ResourceNotFound
 from notes_service.application.ports.organization_audit import AuditQuery
+from notes_service.domain.errors import ValidationError
 from notes_service.domain.identity.value_objects import ExternalIdentityId, UserId
 from notes_service.domain.organization.audit import AuditAction, AuditResult
 from notes_service.domain.organization.audit_export import to_csv
@@ -31,6 +33,7 @@ from notes_service.domain.organization.value_objects import (
     OrganizationUnitId,
     TeamId,
 )
+from notes_service.infrastructure.identity.cac.subject import extract_identity_reference
 from notes_service.presentation.dependencies import (
     ContainerDep,
     CorrelationIdDep,
@@ -40,6 +43,7 @@ from notes_service.presentation.dependencies import (
 from notes_service.presentation.schemas import (
     AuditEventListResponse,
     AuditEventResponse,
+    CacIdentityLinkRequest,
     ExternalIdentityLinkRequest,
     ExternalIdentityListResponse,
     ExternalIdentityResponse,
@@ -606,12 +610,64 @@ def link_member_identity(
     principal: PrincipalDep,
     container: ContainerDep,
 ) -> ExternalIdentityResponse:
+    if payload.provider.strip().lower() == container.settings.cac_provider_name:
+        # A CAC subject is derived from the certificate with a deployment pepper.
+        # Accepting a caller-supplied subject here would let an operator store a
+        # link that can never be produced by a real certificate, and would make
+        # the protected mapping look configurable from the outside.
+        raise InvalidInput(
+            "CAC identities must be associated through the member's cac-identity endpoint"
+        )
     identity = container.link_external_identity().run(
         principal,
         organization_id=OrganizationId(str(organization_id)),
         user_id=UserId(str(user_id)),
         provider=payload.provider,
         subject=payload.subject,
+    )
+    return ExternalIdentityResponse.from_domain(identity)
+
+
+@router.post(
+    "/{organization_id}/members/{user_id}/cac-identity",
+    response_model=ExternalIdentityResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Associate a CAC identity with a member (admin-managed)",
+    dependencies=[RateLimitDep],
+)
+def link_member_cac_identity(
+    organization_id: UUID,
+    user_id: UUID,
+    payload: CacIdentityLinkRequest,
+    principal: PrincipalDep,
+    container: ContainerDep,
+) -> ExternalIdentityResponse:
+    """Associate a verified CAC identity with an existing tenant member.
+
+    The operator supplies the member's EDIPI; this boundary immediately turns it
+    into the same opaque subject the CAC login adapter derives, and delegates the
+    authorization and audit rules to the existing identity-linking use case. No
+    user is created and no permission is changed: the association only says which
+    existing account a verified certificate may authenticate as.
+    """
+    settings = container.settings
+    hasher = container.cac_identity_hasher
+    if not settings.auth_cac_enabled or hasher is None:
+        # A deployment without CAC must not advertise an association surface.
+        raise ResourceNotFound("not found")
+
+    try:
+        reference = extract_identity_reference(payload.edipi, pattern=settings.cac_edipi_pattern)
+    except ValidationError as exc:
+        # Never echo the submitted value; it is a person identifier.
+        raise InvalidInput("invalid CAC identity reference") from exc
+
+    identity = container.link_external_identity().run(
+        principal,
+        organization_id=OrganizationId(str(organization_id)),
+        user_id=UserId(str(user_id)),
+        provider=settings.cac_provider_name,
+        subject=hasher.opaque_subject(reference),
     )
     return ExternalIdentityResponse.from_domain(identity)
 

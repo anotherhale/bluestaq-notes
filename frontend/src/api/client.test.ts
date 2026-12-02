@@ -37,7 +37,12 @@ describe("HttpNotesApi", () => {
     expect(headers["X-Demo-User-ID"]).toBe("11111111-1111-1111-1111-111111111111");
   });
 
-  it("omits the demo header and reports 401 when no identity is selected", async () => {
+  it("probes for an ambient session without the demo header and fails closed", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(401, {
+        error: { code: "unauthenticated", message: "authentication required" },
+      }),
+    );
     const api = new HttpNotesApi("http://backend.test");
 
     expect(await api.getCurrentUser()).toBeNull();
@@ -46,8 +51,13 @@ describe("HttpNotesApi", () => {
       status: 401,
       code: "unauthenticated",
     });
-    // No request should have been attempted without an identity.
-    expect(fetchMock).not.toHaveBeenCalled();
+    // Exactly one probe (/me) is allowed; authenticated calls never fire without
+    // either a demo identity or a proven session.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://backend.test/api/v1/me");
+    const headers = init.headers as Record<string, string>;
+    expect(headers["X-Demo-User-ID"]).toBeUndefined();
   });
 
   it("parses the backend error envelope into an ApiError", async () => {
