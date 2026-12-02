@@ -126,6 +126,10 @@ describe("useWorkspace — board notes", () => {
     act(() => result.current.selectIdentity(FAKE_BOB));
     await waitFor(() => expect(result.current.currentUser?.id).toBe(FAKE_BOB));
     expect(result.current.boardNotes).toEqual([]);
+    // The old dataset is gone `and` so is the claim that a read has happened:
+    // a tray shown this flag as true would say "No notes available to place."
+    // for an identity whose notes have not been looked for yet.
+    expect(result.current.boardNotesLoaded).toBe(false);
 
     // Alice's page now arrives: it must not be applied to Bob's workspace.
     api.releaseAll();
@@ -145,6 +149,29 @@ describe("useWorkspace — board notes", () => {
     });
     await waitFor(() => expect(result.current.boardNotes).toHaveLength(1));
     expect(result.current.boardNotes[0]?.title).toBe("Bob private");
+  });
+
+  it("stops claiming the dataset was read when the identity changes", async () => {
+    const api = new GatedNotes();
+    seedNotes(api, FAKE_ALICE, 2);
+    const result = await boot(api);
+    await act(async () => {
+      await result.current.loadBoardNotes();
+    });
+    await waitFor(() => expect(result.current.boardNotesLoaded).toBe(true));
+
+    // Hold Bob's own reads, so the switch itself is the only thing that can
+    // clear the flag: a tray left believing "read" would say the new identity
+    // has no notes to place before anything was looked for.
+    api.gate = true;
+    act(() => result.current.selectIdentity(FAKE_BOB));
+    await waitFor(() => expect(result.current.currentUser?.id).toBe(FAKE_BOB));
+
+    expect(result.current.boardNotes).toEqual([]);
+    expect(result.current.boardNotesLoaded).toBe(false);
+
+    api.gate = false;
+    api.releaseAll();
   });
 
   it("keeps the notes already read when a later read fails, and recovers on retry", async () => {

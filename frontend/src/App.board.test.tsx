@@ -61,7 +61,7 @@ describe("App — board tray dataset", () => {
   it("does not read every note's content just because the board opened", async () => {
     const api = new FakeApiClient();
     for (let index = 1; index <= 45; index += 1) {
-      api.seedNote(FAKE_ALICE, `Note ${String(index).padStart(2, "0")}`);
+      api.seedNote(FAKE_ALICE, `Note ${String(index).padStart(2, "0")}`, "Body text", null);
     }
     const getNote = vi.spyOn(api, "getNote");
     const user = await boot(api);
@@ -77,8 +77,38 @@ describe("App — board tray dataset", () => {
     });
     // …but previews stay bounded by one page rather than one read per note: the
     // backend rate-limits per user, so an unbounded warm-up would 429 and blank
-    // the very previews it was fetching.
-    expect(getNote.mock.calls.length).toBeLessThanOrEqual(NOTES_PAGE_SIZE);
+    // the very previews it was fetching. Both bounds matter: the ceiling stops
+    // the storm, the floor stops a "fix" that reads nothing and leaves the head
+    // of the tray blank until the user reaches for each note.
+    expect(getNote.mock.calls.length).toBe(NOTES_PAGE_SIZE);
+    const headPreview = tray.querySelector(".tray__preview");
+    await waitFor(() => {
+      expect(headPreview).not.toBeNull();
+      expect(headPreview?.textContent).not.toBe("");
+    });
+  });
+
+  it("does not re-read the dataset when the list's sort changes under an open board", async () => {
+    const api = new FakeApiClient();
+    for (let index = 1; index <= 33; index += 1) {
+      api.seedNote(FAKE_ALICE, `Note ${String(index).padStart(2, "0")}`);
+    }
+    const listNotes = vi.spyOn(api, "listNotes");
+    const user = await boot(api);
+
+    const tray = await openBoard(user);
+    await waitFor(() => {
+      expect(within(tray).getAllByRole("button", { name: /^Add .* to board$/ })).toHaveLength(33);
+    });
+    const datasetReads = () => listNotes.mock.calls.filter(([query]) => query?.view === "all");
+    const before = datasetReads().length;
+
+    // The board renders the list's sort control. Changing it re-pages the list,
+    // which is correct; re-walking the board's whole dataset would spend the
+    // per-user request budget on a control that changes no note's existence.
+    await user.selectOptions(screen.getByLabelText("Sort notes"), "updated_at");
+    await waitFor(() => expect(datasetReads().length).toBe(before));
+    expect(within(tray).getAllByRole("button", { name: /^Add .* to board$/ })).toHaveLength(33);
   });
 
   it("offers a note shared with the user while the list is in Drive", async () => {

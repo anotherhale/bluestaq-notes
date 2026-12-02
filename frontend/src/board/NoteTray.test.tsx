@@ -113,14 +113,14 @@ describe("NoteTray", () => {
   it("declares a capped read as the first N of M", () => {
     renderTray({ complete: false, notesTotal: 60 });
 
-    expect(screen.getByText("Showing the first 2 of 60 notes.")).toBeInTheDocument();
+    expect(screen.getByText("Showing the first 2 of 60 notes you can read.")).toBeInTheDocument();
   });
 
   it("says how much of a half-read set arrived when the read stopped on an error", () => {
     renderTray({ complete: false, notesTotal: 33, error: "Could not reach the backend" });
 
     expect(
-      screen.getByText("Showing the 2 notes that could be read of 33."),
+      screen.getByText("Showing the 2 notes read of the 33 you can read."),
     ).toBeInTheDocument();
   });
 
@@ -128,6 +128,22 @@ describe("NoteTray", () => {
     renderTray({ complete: true, notesTotal: 2 });
 
     expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument();
+  });
+
+  it("counts the whole readable set, not the folder, when it declares a cap", () => {
+    // A capped read plus a folder filter: the numbers describe the dataset the
+    // tray walked, so a folder holding three of them does not look like a tray
+    // hiding notes it never read.
+    const notes = [
+      note("a", "folder-1"),
+      note("b", "folder-1"),
+      note("c", "folder-1"),
+      note("elsewhere"),
+    ];
+    renderTray({ notes, notesTotal: 60, complete: false, folderFilter: "folder-1" });
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getByText("Showing the first 4 of 60 notes you can read.")).toBeInTheDocument();
   });
 
   it("filters by folder across the whole dataset, including notes past the first page", () => {

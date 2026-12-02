@@ -429,9 +429,12 @@ export function useWorkspace(api: NotesApi): Workspace {
    * The list's cursor cannot serve this. It advances only when the user asks,
    * and it carries the list's view, folder and search — so `notes` is a prefix
    * of a query, not "the notes this user can read". `view=all` is the
-   * accessible set the server already defines (owned plus shared). The list's
-   * `sort` is passed on purpose: the tray then shows the order the user chose,
-   * and it is the same total order the server pages by.
+   * accessible set the server already defines (owned plus shared), in the
+   * server's default order. The list's `sort` is deliberately *not* passed: the
+   * board renders that sort control, and tying the dataset read to it re-walks
+   * every page on each change — fifty requests on a thousand-note account, spent
+   * by a control that does not change which notes exist. The tray's order is its
+   * own; placing a note never depends on it.
    *
    * Bounded and generation-guarded: the walk stops at `BOARD_NOTES_MAX_PAGES`
    * and says so, and an answer issued for another identity is dropped on
@@ -453,7 +456,7 @@ export function useWorkspace(api: NotesApi): Workspace {
     setBoardNotesLoading(true);
     setBoardNotesError(null);
     const result = await collectBoardNotes(
-      (offset, limit) => api.listNotes({ view: "all", sort, limit, offset }),
+      (offset, limit) => api.listNotes({ view: "all", limit, offset }),
       { isStale: () => generation !== boardNotesGenerationRef.current },
     );
     if (generation !== boardNotesGenerationRef.current) return;
@@ -467,7 +470,7 @@ export function useWorkspace(api: NotesApi): Workspace {
     }
     setBoardNotesLoaded(true);
     setBoardNotesLoading(false);
-  }, [api, sort]);
+  }, [api]);
 
   const loadFolders = useCallback(async () => {
     if (!api.selectedIdentity()) {

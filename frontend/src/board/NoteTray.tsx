@@ -169,8 +169,8 @@ export function NoteTray({
           {!complete && !loading ? (
             <p className="tray__more" role="status">
               {error
-                ? `Showing the ${notes.length} notes that could be read of ${notesTotal}.`
-                : `Showing the first ${notes.length} of ${notesTotal} notes.`}
+                ? `Showing the ${notes.length} note${notes.length === 1 ? "" : "s"} read of the ${notesTotal} you can read.`
+                : `Showing the first ${notes.length} of ${notesTotal} notes you can read.`}
             </p>
           ) : null}
         </>
