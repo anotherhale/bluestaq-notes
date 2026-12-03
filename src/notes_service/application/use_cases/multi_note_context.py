@@ -60,6 +60,9 @@ MAX_TOTAL_EXCERPT_CHARS = 1_000
 #: Search is the weakest signal, so it may contribute only a few candidates.
 MAX_SEARCH_RESULTS = 5
 
+#: Notes shared with the caller are a fallback signal, bounded like search.
+MAX_SHARED_CANDIDATES = 5
+
 #: Discovery is bounded before any note is loaded, so a project with thousands of
 #: notes cannot turn one review into an unbounded scan.
 MAX_DISCOVERY_CANDIDATES = 60
@@ -71,6 +74,7 @@ _REASON_ORDER = {
     "label": 3,
     "history": 4,
     "search": 5,
+    "shared": 6,
 }
 
 _WORD = re.compile(r"[a-z0-9]{4,}")
@@ -187,7 +191,11 @@ class MultiNoteContextAssembler(UseCase):
         ) & self._active_organization_ids(uow, anchor.owner_id)
 
         candidates, anchor_historical = self._discover(
-            uow, principal=principal, anchor=anchor, tenant_orgs=tenant_orgs
+            uow,
+            principal=principal,
+            anchor=anchor,
+            question=question,
+            tenant_orgs=tenant_orgs,
         )
         selected, considered = self._select(
             uow,
@@ -222,6 +230,7 @@ class MultiNoteContextAssembler(UseCase):
         *,
         principal: Principal,
         anchor: Note,
+        question: DecisionQuestion,
         tenant_orgs: set[OrganizationId],
     ) -> tuple[dict[NoteId, _Candidate], bool]:
         candidates: dict[NoteId, _Candidate] = {}
@@ -231,7 +240,14 @@ class MultiNoteContextAssembler(UseCase):
             other_id = relationship.other_end(anchor.id)
             outgoing = relationship.points_from(anchor.id)
             historical = outgoing and relationship.relationship_type.makes_target_historical
-            if not outgoing and relationship.relationship_type.makes_target_historical:
+            if (
+                not outgoing
+                and relationship.relationship_type.makes_target_historical
+                and self._find_readable_note(uow, principal=principal, note_id=other_id) is not None
+            ):
+                # Marking the anchor historical says another note supersedes it.
+                # Only do that when the caller may read the other note; otherwise
+                # the flag leaks the existence of an inaccessible note.
                 anchor_historical = True
             self._add(
                 candidates,
@@ -273,6 +289,19 @@ class MultiNoteContextAssembler(UseCase):
             ):
                 self._add(candidates, note.id, reason="search", score=10)
 
+        # A note explicitly shared with the caller is a legal candidate, but
+        # sharing is not relevance: only add one whose title already shares
+        # vocabulary with the anchor or the question.
+        for note in uow.notes.list_accessible(
+            principal.user_id,
+            limit=MAX_SHARED_CANDIDATES,
+            offset=0,
+            sort="-updated_at",
+            view="shared",
+        ):
+            if _relevance(note, anchor=anchor, question=question) > 0:
+                self._add(candidates, note.id, reason="shared", score=5)
+
         candidates.pop(anchor.id, None)
         return candidates, anchor_historical
 
@@ -287,6 +316,11 @@ class MultiNoteContextAssembler(UseCase):
     ) -> None:
         candidate = candidates.get(note_id)
         if candidate is None:
+            if len(candidates) >= MAX_DISCOVERY_CANDIDATES:
+                # Bound the candidate set before any note is loaded. Discovery
+                # order is relationship, project, team, label, search, so the
+                # strongest signals survive a crowded tenant.
+                return
             candidate = _Candidate(note_id=note_id)
             candidates[note_id] = candidate
         candidate.reasons.add(reason)
@@ -334,14 +368,6 @@ class MultiNoteContextAssembler(UseCase):
         if not tenant_orgs:
             return False
         return bool(self._active_organization_ids(uow, note.owner_id) & tenant_orgs)
-
-    @staticmethod
-    def _active_organization_ids(uow: UnitOfWork, user_id: object) -> set[OrganizationId]:
-        return {
-            membership.organization_id
-            for membership in uow.organization_memberships.list_for_user(user_id)  # type: ignore[arg-type]
-            if membership.status.value == "active"
-        }
 
     # -- facts ------------------------------------------------------------
 

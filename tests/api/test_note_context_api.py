@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from notes_service.bootstrap.config import DatabaseProvider, Environment, Settings
-from notes_service.infrastructure.db.models import NotePermissionRow
+from notes_service.infrastructure.db.models import NotePermissionRow, NoteRelationshipRow
 from notes_service.infrastructure.db.showcase_content import SHOWCASE_USERS, showcase_note_id
 from notes_service.infrastructure.db.showcase_note_context import (
     ANCHOR_KEY,
@@ -146,6 +146,66 @@ def test_revoked_permission_is_respected_at_assembly_time(
     assert "Security Review — Authentication" not in {
         source["title"] for source in review.json()["sources"]
     }
+
+
+def test_incoming_private_supersede_does_not_mark_the_anchor_historical(
+    make_client: object, session_factory: sessionmaker[Session]
+) -> None:
+    """An inaccessible note's edge must not leak its existence through a flag."""
+    private_id = uuid.UUID(str(showcase_note_id("cicd-improvements")))
+    with session_factory() as session:
+        session.add(
+            NoteRelationshipRow(
+                id=uuid.uuid4(),
+                from_note_id=private_id,
+                to_note_id=uuid.UUID(_ANCHOR),
+                relationship_type="supersedes",
+                created_by=uuid.UUID(_IDS["sarah"]),
+                created_at=_REFERENCE,
+            )
+        )
+        session.commit()
+
+    with make_client() as client:  # type: ignore[operator]
+        context = client.get(f"/api/v1/notes/{_ANCHOR}/context", headers=_as("alex"))
+        review = client.post(
+            f"/api/v1/decisioning/notes/{_ANCHOR}/review?question=sharing_risk_category",
+            headers=_as("alex"),
+        )
+        assert context.status_code == 200, context.text
+        assert review.status_code == 200, review.text
+
+    assert context.json()["is_historical"] is False
+    assert review.json()["anchor"]["historical"] is False
+    assert "CI/CD Improvements" not in context.text
+    assert "CI/CD Improvements" not in review.text
+
+
+def test_context_does_not_leak_organization_metadata_across_tenants(
+    make_client: object, session_factory: sessionmaker[Session]
+) -> None:
+    """A collaborator who can read the note is not thereby in its tenant."""
+    with session_factory() as session:
+        session.add(
+            NotePermissionRow(
+                id=uuid.uuid4(),
+                note_id=uuid.UUID(_ANCHOR),
+                user_id=uuid.UUID(_IDS["james"]),
+                permission="read",
+                granted_by=uuid.UUID(_IDS["alex"]),
+                created_at=_REFERENCE,
+            )
+        )
+        session.commit()
+
+    with make_client() as client:  # type: ignore[operator]
+        response = client.get(f"/api/v1/notes/{_ANCHOR}/context", headers=_as("james"))
+        assert response.status_code == 200, response.text
+        body = response.json()
+
+    assert body["projects"] == []
+    assert body["teams"] == []
+    assert body["labels"] == []
 
 
 def test_context_is_404_for_an_unreadable_note(make_client: object) -> None:

@@ -9,8 +9,10 @@ from notes_service.application.ports.authorization import Action, AuthorizationP
 from notes_service.application.ports.clock import Clock
 from notes_service.application.ports.repositories import UnitOfWork
 from notes_service.domain.identity.principal import Principal
+from notes_service.domain.identity.value_objects import UserId
 from notes_service.domain.notes.note import Note
 from notes_service.domain.notes.value_objects import NoteId
+from notes_service.domain.organization.value_objects import OrganizationId
 
 UnitOfWorkFactory = Callable[[], UnitOfWork]
 
@@ -76,6 +78,19 @@ class UseCase:
         if not self._can_read_note(principal=principal, note=note):
             return None
         return note
+
+    @staticmethod
+    def _active_organization_ids(uow: UnitOfWork, user_id: UserId) -> set[OrganizationId]:
+        """The organizations a user may currently act in.
+
+        Suspended and archived memberships are excluded here so tenant checks
+        and context discovery agree on what "same tenant" means.
+        """
+        return {
+            membership.organization_id
+            for membership in uow.organization_memberships.list_for_user(user_id)
+            if membership.status.value == "active"
+        }
 
     def _load_note_for_action(
         self,

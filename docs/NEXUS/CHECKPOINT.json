@@ -1,29 +1,5 @@
 {
-  "active_task": {
-    "base_sha": "17a3f44cc0e2a66945f7b069a89e84bd08847be4",
-    "branch": "feat/nex-81-multi-note-context",
-    "evidence": {
-      "backend": "3215 passed, 7 skipped (pytest, full suite)",
-      "frontend": "428 passed (37 files), build ok",
-      "gates": "ruff format --check 507 files clean; ruff check clean; mypy 219 files clean",
-      "migration": "alembic head a4f1c2d3e4b5; upgrade/downgrade covered by the migration tests"
-    },
-    "id": "NEX-81",
-    "implementation_sha": "1a7d5c3782776aca233516afc447ef73cade579d",
-    "issue": 81,
-    "status": "IMPLEMENTED - pending THEMIS review of the exact SHA and PR integration",
-    "title": "Permission-aware multi-note context for Jev",
-    "work_packages": {
-      "api_integration": "done",
-      "baseline_and_demo_scenario": "done",
-      "context_assembler_and_disclosure": "done",
-      "domain_persistence_migration": "done",
-      "minimal_frontend": "done",
-      "showcase_seed": "done",
-      "tests_and_documentation": "done",
-      "themis_review_and_integration": "pending"
-    }
-  },
+  "active_task": "NEX-81 -- permission-aware multi-note context for Jev; branch feat/nex-81-multi-note-context, base 17a3f44, implementation 1a7d5c3. IMPLEMENTED with green local gates; THEMIS review of the exact SHA and PR to ai-dev are pending.",
   "blockers": [
     "Issue #7: still no authoritative vendor contract for Jev/System One. The adapter has now been observed against the live endpoint for every shape the catalogue emits, but an observation is not a contract and no data-handling term has been agreed for note text leaving the process.",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"

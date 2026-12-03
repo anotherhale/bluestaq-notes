@@ -19,6 +19,7 @@ const REASON_LABELS: Record<string, string> = {
   label: "label",
   history: "history",
   search: "search",
+  shared: "shared with you",
 };
 
 function describeReason(reason: string): string {

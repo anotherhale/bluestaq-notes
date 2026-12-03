@@ -50,7 +50,8 @@ inferred as a new edge.
 
 `MultiNoteContextAssembler` is an application use case. It discovers candidates
 from the anchor, typed relationships, shared projects, teams, labels, bounded
-text search, and history, then:
+text search, history, and notes explicitly shared with the caller (only when
+their title already overlaps the anchor or question), then:
 
 1. Loads each candidate through the tenant-scoped note-read policy.
 2. Drops unreadable candidates silently — no title, id, owner, or count leaks.

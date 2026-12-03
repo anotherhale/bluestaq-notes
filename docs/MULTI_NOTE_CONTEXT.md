@@ -68,7 +68,7 @@ missing rows.
 
 ## What must be absent
 
-- **CI/CD Improvements** is private to David and linked to the anchor's project
+- **CI/CD Improvements** is private to Sarah and linked to the anchor's project
   and team. It must not appear in the note context or in the judgment, and its
   title, id, and owner must not appear in response metadata or logs.
 - **Security Review — Authentication** is readable by Alex (Emily shared it
@@ -79,7 +79,7 @@ missing rows.
 Verify with:
 
 ```bash
-curl -s -H "X-Demo-User-ID: a1111111-1111-4111-8111-111111111111" \
+curl -s -H "X-Demo-User-ID: 11111111-1111-1111-1111-111111111111" \
   http://127.0.0.1:8000/api/v1/notes/$(python -c "from notes_service.infrastructure.db.showcase_content import showcase_note_id; print(showcase_note_id('platform-architecture-overview'))")/context
 ```
 

@@ -267,7 +267,7 @@ note content.
 
 The showcase seed also builds the organization around notes:
 `showcase_note_context.py` creates two projects (`atlas-platform`,
-`customer-portal`), six reusable labels (`architecture`, `decision`, `risk`,
+`beacon-rollout`), six reusable labels (`architecture`, `decision`, `risk`,
 `meeting`, `action-item`, `release`), project/team/label links for a coherent
 engineering story, and nine typed relationships from the anchor
 `platform-architecture-overview` (`updates` the Q4 strategy, `references`
@@ -276,7 +276,7 @@ reliability goals and the retention policy, and so on).
 Associations are **discovery signals, not permissions**. In particular:
 
 - `cicd-improvements` is attached to the anchor's project and team but is private
-  to David, so it must never appear in Alex's context or judgment.
+  to Sarah, so it must never appear in Alex's context or judgment.
 - `security-review-authentication` is readable by Alex (Emily shared it READ) but
   not owned by Alex; the owner-only disclosure policy keeps it out of Jev even
   though Alex can read it.

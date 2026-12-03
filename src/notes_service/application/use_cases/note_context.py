@@ -16,7 +16,6 @@ from notes_service.application.ports.authorization import Action
 from notes_service.application.ports.repositories import UnitOfWork
 from notes_service.application.use_cases.base import UseCase
 from notes_service.domain.identity.principal import Principal
-from notes_service.domain.identity.value_objects import UserId
 from notes_service.domain.notes.label import Label, LabelId
 from notes_service.domain.notes.note import Note
 from notes_service.domain.notes.project import Project, ProjectId, ProjectStatus
@@ -84,9 +83,21 @@ class GetNoteContext(UseCase):
     def run(self, principal: Principal, *, note_id: NoteId) -> NoteContextView:
         with self._uow_factory() as uow:
             note = self._load_note_for_read(uow, principal=principal, note_id=note_id)
-            projects = uow.note_context.list_projects_for_note(note.id)
-            labels = uow.note_context.list_labels_for_note(note.id)
-            teams = self._teams_for_note(uow, note.id)
+            # Organization metadata is tenant-scoped. A collaborator from another
+            # tenant may read the note but must not learn the owner's projects,
+            # labels or teams from a different tenant.
+            caller_orgs = self._active_organization_ids(uow, principal.user_id)
+            projects = [
+                project
+                for project in uow.note_context.list_projects_for_note(note.id)
+                if project.organization_id in caller_orgs
+            ]
+            labels = [
+                label
+                for label in uow.note_context.list_labels_for_note(note.id)
+                if label.organization_id in caller_orgs
+            ]
+            teams = self._teams_for_note(uow, note.id, caller_orgs)
             related, is_historical = self._related_for_note(uow, principal, note)
             uow.commit()
 
@@ -113,11 +124,13 @@ class GetNoteContext(UseCase):
             is_historical=is_historical,
         )
 
-    def _teams_for_note(self, uow: UnitOfWork, note_id: NoteId) -> list[Team]:
+    def _teams_for_note(
+        self, uow: UnitOfWork, note_id: NoteId, caller_orgs: set[OrganizationId]
+    ) -> list[Team]:
         teams = []
         for team_id in uow.note_context.list_team_ids_for_note(note_id):
             team = uow.teams.get(team_id)
-            if team is not None:
+            if team is not None and team.organization_id in caller_orgs:
                 teams.append(team)
         teams.sort(key=lambda team: (str(team.name), str(team.id)))
         return teams
@@ -322,14 +335,6 @@ class OrganizeNoteContext(UseCase):
             organization_ids,
             what=what,
         )
-
-    @staticmethod
-    def _active_organization_ids(uow: UnitOfWork, user_id: UserId) -> set[OrganizationId]:
-        return {
-            membership.organization_id
-            for membership in uow.organization_memberships.list_for_user(user_id)
-            if membership.status.value == "active"
-        }
 
 
 __all__ = [

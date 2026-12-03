@@ -140,8 +140,12 @@ This repository uses the **Pantheon** skill framework, not NEXUS. Read
   silently absent, not a 403 and not a title in provenance.
 - **Read permission is not external-disclosure approval.** The assembler applies
   `ASK_JUDGMENT_SCOPE` separately: `none` sends metadata only, `excerpts` sends
-  bounded text via the one `bounded_text` helper. A readable-but-not-ownable note
+  bounded text via the one `bounded_text` helper. A readable-but-not-owned note
   (e.g. a security review shared READ) stays out of Jev.
+- **Tenant metadata is filtered on read too.** `GET /notes/{id}/context` only
+  returns projects, teams, and labels in organizations the caller is an active
+  member of; a cross-tenant collaborator can read the note without learning the
+  owner's other tenant's organization. The assembler applies the same rule.
 - `MULTI_NOTE_CONTEXT_ENABLED` defaults **false** and preserves the single-note
   contract exactly. Enabling it must not change the disclosure scope.
 - Typed relationships are directed; `supersedes`/`updates` mark the target
