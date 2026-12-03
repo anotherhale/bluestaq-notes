@@ -30,7 +30,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 
-from notes_service.domain.agent.context import MAX_FIELD_VALUE_LENGTH
+from notes_service.domain.agent.context import MAX_FIELD_VALUE_LENGTH, bounded_text
 from notes_service.domain.ask.topics import Topic
 from notes_service.domain.errors import ValidationError
 
@@ -129,13 +129,7 @@ class EvidenceItem:
 
 def _bounded(text: str, limit: int) -> str:
     """Truncate on a word boundary, marking that the passage continues."""
-    if len(text) <= limit:
-        return text
-    window = text[:limit]
-    space = window.rfind(" ")
-    if space > 0:
-        window = window[:space]
-    return window.rstrip(" ,;:-") + "\u2026"
+    return bounded_text(text, limit)
 
 
 __all__ = [

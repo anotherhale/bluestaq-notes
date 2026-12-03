@@ -24,6 +24,7 @@ from notes_service.domain.agent.context import (
     ContextField,
     DataClassification,
     WithholdingReason,
+    bounded_text,
 )
 from notes_service.domain.agent.decisioning import DecisionKind, DecisionRequest
 from notes_service.domain.errors import ValidationError
@@ -222,6 +223,51 @@ class TestEvaluationCarriesTheExclusionRecord:
 
         assert evaluation.excluded_context_fields == ("owner_email",)
         assert evaluation.context_hash == envelope.context_hash
+
+
+class TestBoundedText:
+    """The cap's own renderer: a cut passage must say it was cut, inside the cap.
+
+    Two surfaces disclose note text — Ask's evidence excerpts and a note review's
+    excerpt — and they used to bound it differently (one with a mark, one with a
+    hard slice). These pin the shared renderer's two properties, both of which a
+    previous implementation got wrong: the mark is present, and the marked value
+    still fits the cap so the envelope does not withhold it as over cap.
+    """
+
+    def test_short_text_is_returned_unchanged(self) -> None:
+        assert bounded_text("renewal due in March") == "renewal due in March"
+
+    def test_a_cut_value_ends_in_a_marker(self) -> None:
+        assert bounded_text("a" * 500).endswith("\u2026")
+
+    def test_a_cut_value_never_exceeds_the_cap(self) -> None:
+        # The defect this prevents: a 201-character render is over cap, so
+        # from_candidates withholds the field and the provider is shown nothing.
+        for text in ("a" * 5000, "word " * 500, "a" * 199 + " " + "b" * 500):
+            assert len(bounded_text(text, MAX_FIELD_VALUE_LENGTH)) <= MAX_FIELD_VALUE_LENGTH
+
+    def test_a_marked_value_still_travels_in_an_envelope(self) -> None:
+        value = bounded_text("a" * 5000, MAX_FIELD_VALUE_LENGTH)
+        envelope = ContextEnvelope.from_candidates(
+            [("content_excerpt", DataClassification.INTERNAL, value)]
+        )
+
+        assert "content_excerpt" in [f.name for f in envelope.included_fields]
+        assert envelope.over_cap_field_names == ()
+
+    def test_a_word_boundary_is_preferred_when_one_is_available(self) -> None:
+        # The cut lands mid-word, so a hard slice and a word-boundary cut differ:
+        # "alpha betag…" versus "alpha…".
+        assert bounded_text("alpha betagamma", 12) == "alpha\u2026"
+        assert bounded_text("alpha beta gamma", 12) == "alpha beta\u2026"
+
+    def test_a_non_positive_limit_is_refused(self) -> None:
+        # text[:-1] is a slice, not an empty window, so a zero limit used to
+        # return a value longer than the limit it was given.
+        for limit in (0, -1):
+            with pytest.raises(ValidationError):
+                bounded_text("abcdef", limit)
 
 
 class TestWithholdingAnOverCapValue:

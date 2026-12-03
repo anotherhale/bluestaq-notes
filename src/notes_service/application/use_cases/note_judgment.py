@@ -33,6 +33,7 @@ from notes_service.domain.agent.context import (
     MAX_FIELD_VALUE_LENGTH,
     ContextEnvelope,
     DataClassification,
+    bounded_text,
 )
 from notes_service.domain.agent.decisioning import (
     AbstentionReason,
@@ -61,15 +62,25 @@ _HTML_TAG = re.compile(r"<[^>]+>")
 
 
 def plain_text(content: str) -> str:
-    """Sanitised note HTML as a single line of text, bounded to the field cap.
+    """Sanitised note HTML as one line of text, bounded and marked at the cap.
 
     ``NoteContent`` is already sanitised on construction, so this strips markup
     rather than defending against it; the bound is what makes the excerpt a
-    reference instead of the note.
+    reference instead of the note. The bound is the shared one, so a review and an
+    Ask excerpt disclose the same amount of the same note, and a cut passage ends
+    in an ellipsis the provider can see.
     """
+    return bounded_text(_flatten(content), MAX_FIELD_VALUE_LENGTH)
+
+
+def _flatten(content: str) -> str:
     text = html.unescape(_HTML_TAG.sub(" ", content))
-    text = " ".join(text.split())
-    return text[:MAX_FIELD_VALUE_LENGTH]
+    return " ".join(text.split())
+
+
+def excerpt_is_truncated(content: str) -> bool:
+    """Whether the excerpt sent for this note was cut, so the answer can say so."""
+    return len(_flatten(content)) > MAX_FIELD_VALUE_LENGTH
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +111,7 @@ class NoteJudgment:
     state_fields: tuple[str, ...]
     excluded_context_fields: tuple[str, ...]
     over_cap_context_fields: tuple[str, ...]
+    excerpt_truncated: bool
 
 
 class ReviewNoteWithJudgment(UseCase):
@@ -154,6 +166,11 @@ class ReviewNoteWithJudgment(UseCase):
             # the provider call must not run inside an open transaction.
             facts = _facts(note, principal=principal, scope=self._judgment_scope)
             note_version = int(note.version)
+            excerpt_truncated = (
+                self.enabled
+                and self._judgment_scope == SCOPE_EXCERPTS
+                and excerpt_is_truncated(str(note.content))
+            )
             uow.commit()
 
         envelope = ContextEnvelope.from_candidates(facts)
@@ -167,6 +184,7 @@ class ReviewNoteWithJudgment(UseCase):
             model=self._model,
             scope=self._judgment_scope,
             enabled=self.enabled,
+            excerpt_truncated=excerpt_truncated,
         )
 
 
@@ -214,6 +232,7 @@ def _judgment(
     model: str | None,
     scope: str,
     enabled: bool,
+    excerpt_truncated: bool,
 ) -> NoteJudgment:
     decision = evaluation.decision
     return NoteJudgment(
@@ -241,6 +260,7 @@ def _judgment(
         state_fields=tuple(sorted(field.name for field in envelope.included_fields)),
         excluded_context_fields=envelope.excluded_field_names,
         over_cap_context_fields=envelope.over_cap_field_names,
+        excerpt_truncated=excerpt_truncated,
     )
 
 
@@ -274,5 +294,6 @@ __all__ = [
     "NOTE_QUESTIONS",
     "NoteJudgment",
     "ReviewNoteWithJudgment",
+    "excerpt_is_truncated",
     "plain_text",
 ]

@@ -16,6 +16,23 @@ async function clientWithNote(): Promise<{ api: FakeApiClient; noteId: string }>
   return { api, noteId: note.id };
 }
 
+/** The fields an `excerpts`-scope review adds: the text is echoed in `state`. */
+function excerptsState(excerpt: string, overrides: Record<string, unknown> = {}) {
+  return {
+    scope: "excerpts",
+    state: `caller_is_owner: true\ncollaborator_count: 0\ncontent_excerpt: ${excerpt}\nnote_age_days: 0\nnote_title: Vendor renewal\nsharing_scope: owner_only`,
+    state_fields: [
+      "caller_is_owner",
+      "collaborator_count",
+      "content_excerpt",
+      "note_age_days",
+      "note_title",
+      "sharing_scope",
+    ],
+    ...overrides,
+  };
+}
+
 describe("JudgmentPanel", () => {
   it("shows the provider's opinion with confidence, threshold, and evidence", async () => {
     const { api, noteId } = await clientWithNote();
@@ -28,6 +45,50 @@ describe("JudgmentPanel", () => {
     expect(screen.getByText(/confidence 0\.80 · threshold 0\.50/)).toBeInTheDocument();
     expect(screen.getByText(/is unchanged and nothing was granted/)).toBeInTheDocument();
     expect(screen.getByText(/What was sent/)).toBeInTheDocument();
+    expect(screen.queryByText(/cut at the disclosure limit/)).not.toBeInTheDocument();
+  });
+
+  it("says so when the excerpt it judged was cut", async () => {
+    const { api, noteId } = await clientWithNote();
+    const answer = api.reviewNote.bind(api);
+    api.reviewNote = async (id, question) => ({
+      ...(await answer(id, question)),
+      ...excerptsState("…", { excerpt_truncated: true }),
+    });
+    const user = userEvent.setup();
+    render(<JudgmentPanel api={api} noteId={noteId} noteTitle="Vendor renewal" />);
+
+    await user.click(screen.getByRole("button", { name: "Get a second opinion" }));
+
+    // An opinion about a passage is not an opinion about the note, and the panel
+    // must not let the reader assume the whole note was considered.
+    expect(await screen.findByText(/cut at the disclosure limit/)).toBeInTheDocument();
+  });
+
+  it("shows no cut notice on a disabled review", async () => {
+    const { api, noteId } = await clientWithNote();
+    const answer = api.reviewNote.bind(api);
+    api.reviewNote = async (id, question) => ({
+      ...(await answer(id, question)),
+      // The shape a disabled review actually has: the scope allows text, the
+      // switch is off, so nothing was sent and the server reports no cut. The
+      // excerpt is still echoed (issue #78), which is why it is in state here.
+      ...excerptsState("…", { excerpt_truncated: false }),
+      enabled: false,
+      outcome: "abstained",
+      accepted: false,
+      confidence: 0,
+      latency_ms: 0,
+      abstention_reason: "disabled",
+      explanation: "Withheld: decisioning is disabled, so no provider was asked.",
+    });
+    const user = userEvent.setup();
+    render(<JudgmentPanel api={api} noteId={noteId} noteTitle="Vendor renewal" />);
+
+    await user.click(screen.getByRole("button", { name: "Get a second opinion" }));
+
+    expect(await screen.findByText("No opinion")).toBeInTheDocument();
+    expect(screen.queryByText(/cut at the disclosure limit/)).not.toBeInTheDocument();
   });
 
   it("asks the question the user selected", async () => {

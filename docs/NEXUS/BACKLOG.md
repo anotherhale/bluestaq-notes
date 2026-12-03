@@ -5596,3 +5596,63 @@ failure banner that outlived the note it described. See
 **Still open:** issue #7. A live observation is not a vendor contract; shapes the
 adapter never exercises remain unverified, and no data-handling term has been
 agreed for note text leaving the process.
+
+---
+
+## NEX-151 — One disclosure bound for note text, and a cut that shows (THEMIS finding on NEX-150)
+
+| Field | Value |
+| --- | --- |
+| Phase | 5 — product surface (System One decisioning) |
+| Priority | P1 |
+| Status | **IMPLEMENTED** |
+| Dependencies | NEX-150 (the review endpoint), ADR-012 (context assembly before judgment) |
+
+**Objective:** close the first LOW finding from the NEX-150 review — *the excerpt
+is truncated before the envelope, so an over-cap excerpt is silently a prefix* —
+and the latent defect behind it, where a marked render exceeded the cap and was
+withheld instead of sent.
+
+**Acceptance criteria**
+
+- One renderer bounds text that leaves the process; Ask's excerpts and a review's
+  excerpt both use it.
+- A cut is marked in the value, so the provider and the echoed approved state both
+  show that the passage continues.
+- The rendered value never exceeds `MAX_FIELD_VALUE_LENGTH`, so a cut excerpt is
+  sent rather than classified as over cap and withheld.
+- The review response reports `excerpt_truncated`, and the panel says so.
+- Tests fail if the mark is removed or if the value is allowed to exceed the cap.
+
+**Outcome:** delivered as `bounded_text` in `domain/agent/context.py`;
+`ask._bounded` and `evidence._bounded` delegate to it; `plain_text` uses it and
+`NoteJudgment.excerpt_truncated` reports the cut. `TestBoundedText` plus the
+note-judgment and panel tests pin it. Mutation counts are quoted with the suite and
+the mutation they were measured on: on the committed content (3 196 tests) a
+`return text[:limit]` cut fails five, a dropped mark fails five, and a mark
+appended past the cap fails six; four was the count at `dd8a4f3`, before the tests
+strengthened. See D-115 and `EXECUTION_LOG.md` run `NEX-2026-12-02-09`.
+
+**Note:** the pre-existing `evidence._bounded` could return 201 characters, and a
+201-character field is withheld by `ContextEnvelope.from_candidates` — so a long,
+unbroken excerpt was dropped rather than truncated. This was verified against the
+envelope, not inferred.
+
+**Review:** THEMIS, at the exact head, `APPROVE_WITH_NOTES` — no CRITICAL or HIGH
+findings. The MEDIUM was a real gap in the tests, not the code: the
+`scope == excerpts` guard on `excerpt_truncated` was untested, so a metadata-only
+response could one day claim a cut when no text left the process. Remediated
+together with three LOW findings — a non-positive limit escaping the cap
+guarantee, a word-boundary test a hard cut also satisfied, and a panel notice
+shown for a `disabled` abstention — plus this run record. Every mutation now fails
+the test written for it; see D-115.
+
+**Second review:** a fresh THEMIS review of the remediated head
+`6f12809` returned `APPROVE_WITH_NOTES` again, with one MEDIUM: the `disabled`
+case had been filtered in the *client* (`abstention_reason !== "disabled"`) while
+the server still reported `excerpt_truncated: true` for a review where nothing was
+sent. The flag is now computed from `enabled` in the use case, the client renders
+the field, `docs/API.md` states both no-text cases, and a domain test pins
+`disabled + excerpts + long → excerpt_truncated is False` (it fails if `enabled`
+is removed from the guard). That correction is reviewed separately; see the
+follow-up entry in `EXECUTION_LOG.md`.

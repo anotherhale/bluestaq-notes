@@ -742,7 +742,8 @@ malformed id — is `404`, and no fact about it reaches a provider.
   "state": "caller_is_owner: true\ncollaborator_count: 0\n…",
   "state_fields": ["caller_is_owner", "collaborator_count", "content_excerpt", "…"],
   "excluded_context_fields": [],
-  "over_cap_context_fields": []
+  "over_cap_context_fields": [],
+  "excerpt_truncated": true
 }
 ```
 
@@ -755,8 +756,20 @@ claim: a `decided` answer below the threshold, a provider error, or a provider
 The provider sees an **envelope, not the note**. `scope` is `none` by default
 (metadata only); note text is included only when the operator sets
 `ASK_JUDGMENT_SCOPE=excerpts`, the same switch Ask uses, and then only a bounded
-plain-text excerpt. `state` is echoed so a reviewer can see exactly what left the
-process. No user id, note id or organisation id is ever sent.
+plain-text excerpt. `state` is echoed so a reviewer can see what the request
+carries. When decisioning is disabled the excerpt is still present in `state`
+though no provider was called — the echo is the *prepared* envelope, and issue
+#78 tracks making that distinction explicit. No user id, note id or organisation
+id is ever sent.
+
+`excerpt_truncated` says whether that excerpt was **cut** at the disclosure cap
+(200 characters, the context field cap). The cut is marked in the text itself with
+an ellipsis, and the cap is shared with Ask's evidence excerpts — so a review and
+an Ask answer about the same note disclose the same amount of it. `true` means the
+text sent was the opening passage, not the whole note. It is `false` whenever no
+text was sent, which is two cases: `scope` is `none`, or decisioning is disabled.
+The flag describes what left the process, so when nothing left there is nothing
+for it to describe.
 
 Errors: `401` unauthenticated; `404` unknown or unreadable note; `422` a question
 outside the closed set; `429` rate limited.

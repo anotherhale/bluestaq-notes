@@ -12,6 +12,8 @@ Three things are worth proving at the HTTP boundary that a unit test cannot:
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -154,7 +156,28 @@ def _fake_systemone(request: httpx.Request) -> httpx.Response:
 
 @pytest.fixture
 def systemone_client(engine: Any, seeded: None, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    """An app whose container selects System One, with the socket faked."""
+    """An app whose container selects System One, with the socket faked.
+
+    Built without a scope override, so these tests exercise the default an
+    operator gets by saying nothing — the setting that must keep text in-process.
+    """
+    with _systemone_test_client(engine, monkeypatch) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def systemone_excerpts_client(
+    engine: Any, seeded: None, monkeypatch: pytest.MonkeyPatch
+) -> TestClient:
+    """The same app with the operator's disclosure switch on."""
+    with _systemone_test_client(engine, monkeypatch, scope="excerpts") as test_client:
+        yield test_client
+
+
+@contextmanager
+def _systemone_test_client(
+    engine: Any, monkeypatch: pytest.MonkeyPatch, *, scope: str | None = None
+) -> Iterator[TestClient]:
     from notes_service.bootstrap import app as app_module
     from notes_service.bootstrap.container import build_container as real_build
     from notes_service.infrastructure.decisioning import stateful_factory
@@ -167,6 +190,7 @@ def systemone_client(engine: Any, seeded: None, monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr(stateful_factory, "SystemOneDecisionProvider", _provider)
 
+    overrides = {} if scope is None else {"ask_judgment_scope": scope}
     settings = Settings(
         environment=Environment.TESTING,
         database_provider=DatabaseProvider.SQLITE,
@@ -180,6 +204,7 @@ def systemone_client(engine: Any, seeded: None, monkeypatch: pytest.MonkeyPatch)
         decisioning_provider="systemone",
         decisioning_systemone_api_key="sk-test",
         decisioning_systemone_model="jev-1.13-free",
+        **overrides,
     )
     monkeypatch.setattr(
         app_module, "build_container", lambda _settings: real_build(settings, engine=engine)
@@ -274,6 +299,29 @@ def test_note_review_returns_an_advisory_with_its_evidence(systemone_client: Tes
     # Default scope: the note's text never leaves the process.
     assert "content_excerpt" not in body["state_fields"]
     assert "12%" not in body["state"]
+    assert body["excerpt_truncated"] is False
+
+
+def test_note_review_reports_when_the_excerpt_it_sent_was_cut(
+    systemone_excerpts_client: TestClient,
+) -> None:
+    note_id = _create_note(
+        systemone_excerpts_client, title="Long", content="<p>" + "a" * 5000 + "</p>"
+    )
+
+    response = systemone_excerpts_client.post(
+        f"/api/v1/decisioning/notes/{note_id}/review", headers=auth_headers(ALICE)
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    # The excerpt travels, it is marked as cut, and the cut fits inside the cap —
+    # otherwise the envelope would withhold the field and the provider would be
+    # asked about a note whose text it never saw.
+    assert "content_excerpt" in body["state_fields"]
+    assert body["over_cap_context_fields"] == []
+    assert "\u2026" in body["state"]
+    assert body["excerpt_truncated"] is True
 
 
 def test_note_review_asks_only_about_a_note_the_caller_can_read(
