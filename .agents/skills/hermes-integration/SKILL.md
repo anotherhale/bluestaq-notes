@@ -49,7 +49,7 @@ replaceable adapters in `infrastructure/`, and explicit selection in
   inferred from a configured endpoint.
 - Repositories and `UnitOfWork` — one model and one migration for SQLite and
   PostgreSQL.
-- `src/api/client.ts` is the only frontend module that calls `fetch`; components
+- `frontend/src/api/client.ts` is the only frontend module that calls `fetch`; components
   depend on the `NotesApi` interface.
 
 Never couple domain code to a vendor. An adapter passing a conformance suite is

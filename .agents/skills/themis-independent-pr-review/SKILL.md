@@ -120,7 +120,7 @@ Determine whether validation is meaningful and specific to the reviewed SHA:
 - Confirm tests target the changed behavior and commit.
 - Check coverage for regression and failure modes.
 - Evaluate assertions, mocks, fixtures, skipped tests, brittle assumptions, and
-  integration gaps. The frontend fake client (`src/test/fakeApiClient.ts`) must
+  integration gaps. The frontend fake client (`frontend/src/test/fakeApiClient.ts`) must
   mirror the backend's authorization rules; a fake that is more permissive than
   the server proves nothing.
 - Run safe checks only when the environment and instructions permit.

@@ -7,9 +7,9 @@ Issue #11 requires two things of this repository that no test held:
   contradicts branch policy".
 
 The second clause is the hard one. The former ``NEXUS.md`` said *"PRs target
-`main` and stay
-unmerged for human review"* while the same file said *"never merge into `main`"*
--- a contradiction that is invisible to every gate because prose is not compiled.
+`main` and stay unmerged for human review"* while the same file said *"never
+merge into `main`"* -- a contradiction that is invisible to every gate because
+prose is not compiled.
 Meanwhile CI's ``push`` trigger listed ``main`` and ``feature/**`` only, so the
 integration branch would have received no push run at all, and an autonomous
 branch outside those prefixes got CI only from the ``pull_request`` event. That
@@ -28,9 +28,9 @@ holds the prose and the workflow to it:
 The last check is where a naive test fails. The first version of it enumerated
 phrasings -- ``"PRs target main"``, ``"merge PRs into main"`` -- and passed a
 suite of 9 cases while *every* prohibition had been deleted from the
-coordinator document. It
-asserted the absence of one thing and claimed the presence of another. A review
-found three more phrasings it missed. Enumerating English does not converge, so
+coordinator document. It asserted the absence of one thing and claimed the
+presence of another. A review found three more phrasings it missed. Enumerating
+English does not converge, so
 the rule is structural instead: a sentence that names the release branch and
 carries an action is a contradiction unless the same sentence negates it or
 attributes it to the owner. That holds for "we merge work into main", "approved

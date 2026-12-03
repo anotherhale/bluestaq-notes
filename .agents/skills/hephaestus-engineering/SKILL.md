@@ -110,7 +110,7 @@ Follow the slice across layers:
   timeouts, credential handling.
 - **API:** status codes, error envelopes, authentication/authorization outcomes,
   concurrency conflicts, pagination and filtering contracts.
-- **Frontend:** component behavior against `src/test/fakeApiClient.ts`, which
+- **Frontend:** component behavior against `frontend/src/test/fakeApiClient.ts`, which
   must mirror the backend's authorization rules; never weaken the fake to make a
   test pass.
 

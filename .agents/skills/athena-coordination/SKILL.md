@@ -224,8 +224,11 @@ the present. When both cannot be true, escalate rather than pick one.
 If a run may have stopped, ask the supervisor before starting a fresh session:
 
 ```bash
-python -m nexus_watch --heartbeat docs/NEXUS/heartbeat.json --remember
+python -m nexus_watch --heartbeat <heartbeat file> --remember
 ```
+
+The heartbeat file is written by the running session (default
+`docs/NEXUS/heartbeat.json`); it does not exist until a run has beaten once.
 
 - `0` — `CONTINUE`: healthy. Do not start a second run beside it.
 - `12` — `RECOVER`: dead, expired, stalled, or no heartbeat. Start a fresh
