@@ -3472,5 +3472,100 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_merge/cli.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "release_before has the same shape of hole and cannot be derived after the fact; documented in the tool and filed as NEX-149"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_merge/cli.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "a rebase merge now fails closed with exit 1 instead of verifying; deliberate, since ancestry cannot be established, but it is a behaviour change"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_merge/cli.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "deriving the parent costs one extra GitHub API call per verification"
+      }
+    ],
+    "notes": [
+      "The defect is not theoretical: a fabricated --integration-before produced VERIFIED for PR #73 during this session, and the same command now exits 1 naming f0cda43.",
+      "Ordering is preserved: an unmerged PR still reports NOT_MERGED and a merge into main still reports WRONG_BASE before any question about ancestry.",
+      "The module-level outcome enum is unchanged, so the skill's documented exit codes and the contract test that derives them from the enum stay honest."
+    ],
+    "pr": 74,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "the before-ref the verdict depends on is observed, not accepted from the caller"
+      },
+      {
+        "satisfied": true,
+        "text": "a supplied value that disagrees with the observation is refused, not believed"
+      },
+      {
+        "satisfied": true,
+        "text": "ancestry that cannot be established fails closed rather than passing"
+      },
+      {
+        "satisfied": true,
+        "text": "the change is confined to the tool and its tests; no application behaviour moves"
+      },
+      {
+        "satisfied": true,
+        "text": "the guidance a coordinator follows describes the new contract"
+      },
+      {
+        "satisfied": true,
+        "text": "no unresolved CRITICAL or HIGH findings"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "f85cd088e45cdfdbeadb36606fb01c7f12875ff7",
+    "validation": [
+      {
+        "command": "pytest (3158 passed, 7 skipped)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "tests/merge and tests/architecture/test_merge_contract.py (74 passed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "negative control: the same CLI tests against the pre-change cli.py (18 failed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff format --check, ruff check, mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "smoke test against PR #73: derived parent f0cda43, VERIFIED; fabricated value exit 1",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CI push 47012227468 and pull_request 47012261906 at f85cd08 (3 jobs each, success)",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

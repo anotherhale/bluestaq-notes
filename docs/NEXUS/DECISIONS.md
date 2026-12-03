@@ -868,3 +868,41 @@ migrations must agree on, and it is the part that was wrong both times.
   the invariant that can actually be wrong.
 - *Add the checks to the models only and let `create_all` carry them.* That is
   precisely the state that produced the defect.
+
+## D-112 — A gate that takes its evidence from the party it judges cannot fail (NEX-148, `d17d7e7`)
+
+**Context.** `nexus_merge` exists to prove a merge landed on `ai-dev` and left
+`main` alone. It read the *after* refs itself and took the *before* refs from the
+command line, unchecked. `integration_advanced` is `integration_before !=
+integration_after`, so any SHA that merely differed from the new head satisfied it.
+This session ran the gate against PR #73 with a fabricated SHA and received
+`VERIFIED`, a claim about a value that appears nowhere in the repository.
+
+**Decision.** The before-ref is **observed**: the PR's merge commit comes from
+GitHub and its first parent is the head the branch had when the merge landed.
+`--integration-before` survives as an optional cross-check — supplied and correct
+it passes, supplied and wrong it exits `1` naming the true parent — so the flag
+can no longer be evidence, only a claim that is tested. Where ancestry cannot be
+established (a rebase merge, a parentless commit) the tool fails closed rather than
+inventing a before-state.
+
+**Alternatives rejected.**
+
+- *Leave the flag and document the risk.* A documented hole in the gate is still a
+  hole: the tool is run by an agent under time pressure, and "pass the SHA you
+  observed" is exactly the instruction a careless run satisfies by copying the
+  value it is trying to prove.
+- *Check that the supplied value is an ancestor of the new head.* Better, but it
+  still lets the caller choose the starting point; a value far enough back is an
+  ancestor and still reads as "advanced". The merge commit's parent is the only
+  observation that names the actual starting point.
+- *Require `git fetch` and walk history locally.* The clone's refspec maps only
+  `refs/heads/main`, so `origin/ai-dev` can be a frozen snapshot that agrees with
+  itself — the reason the existing code reads refs with `ls-remote` and not
+  `rev-parse`.
+
+**Consequence, and what is still open.** `--release-before` has the same shape and
+cannot be derived after the fact: it is compared for equality with the live
+`main`, so a caller who copies the observed value always passes. That is now
+stated in the tool rather than implied away, and NEX-149 carries the fix — chain
+each run to the release head the previous run recorded.

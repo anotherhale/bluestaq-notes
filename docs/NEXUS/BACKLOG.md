@@ -5466,3 +5466,52 @@ by `current_schema()`; squash-merged to `ai-dev` as `a53be16`; `nexus_merge`
 the branch it just read, so a fabricated value still produces `VERIFIED` — the
 tool resolves the *after* refs itself but not the *before* ones. Recorded as
 NEX-148.
+
+---
+
+## NEX-148 — `nexus_merge` observes the before-ref instead of accepting it
+
+| Field | Value |
+| --- | --- |
+| Phase | 4 |
+| Priority | P0 |
+| Status | **VERIFIED / COMMITTED** (PR #74, squash `d17d7e7`) |
+| Dependencies | none |
+
+**Objective:** close the hole that let the merge-verification gate accept its own
+evidence. `integration_advanced` is `integration_before != integration_after`, and
+`integration_before` came from `--integration-before` unvalidated, so any SHA that
+differed from the new head read as "the branch advanced".
+
+**Architecture refs:** `tools/nexus_merge/cli.py`, `tools/nexus_merge/__init__.py`,
+`.agents/skills/athena-coordination/SKILL.md`,
+`tests/architecture/test_merge_contract.py`.
+
+**Acceptance criteria**
+
+- The before-ref the verdict depends on is read from the repository, not supplied.
+- A supplied `--integration-before` that disagrees with the observation exits `1`.
+- Ancestry that cannot be established (a rebase merge, a parentless commit) fails
+  closed rather than passing.
+- The verdict's ordering is unchanged: `NOT_MERGED`, then `WRONG_BASE`, before
+  anything about ancestry or CI.
+- The coordinator guidance describes the new contract.
+
+**Required tests:** `tests/merge/test_merge_cli.py::TestTheBeforeRefIsObservedNotAsserted`
+(seven cases), the existing merge CLI and verify suites, and the merge contract.
+
+**Security considerations:** this is the gate that decides whether work may be
+recorded as delivered. A gate whose evidence is supplied by the party it judges
+cannot fail, and this repository's whole integration policy rests on it.
+
+**Outcome:** implemented on `fix/nexus-merge-derive-before`; THEMIS
+`APPROVE_WITH_NOTES` at `f85cd08` (three LOW, 0 remediation cycles); squash-merged
+to `ai-dev` as `d17d7e7`; `nexus_merge` `VERIFIED` — using its own new behaviour,
+which derived the parent rather than being told it. Negative control: the new CLI
+tests fail 18/28 against the pre-change `cli.py`.
+
+**Follow-up (NEX-149):** `--release-before` is still caller-supplied and compared
+for equality with the live `main`, so a caller who copies the observed value always
+passes that check. The durable fix is to chain each run to the release head the
+previous run recorded, so a `main` that moved between runs surfaces as
+`RELEASE_MOVED` instead of being absorbed into a fresh "before" value.

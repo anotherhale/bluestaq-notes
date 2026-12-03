@@ -15513,3 +15513,81 @@ NEX-148 (`nexus_merge` must derive or validate `--integration-before`) is the
 highest-value item because it is enforcement tooling, not product. Issues #62 and
 #7 still need re-slicing and a vendor contract; the remaining #2 console
 candidate (unit/team delete) still needs a product decision.
+
+---
+
+## Run NEX-2026-12-02-06
+
+| Field | Value |
+| --- | --- |
+| Run ID | `NEX-2026-12-02-06` |
+| Timestamp | 2026-12-02T17:05Z |
+| Branch | `fix/nexus-merge-derive-before` → `ai-dev` |
+| Starting commit | `5830084` |
+| Ending commit | `d17d7e7` (squash merge of PR #74) |
+| Phase | 4 — enforcement tooling |
+
+### Task selection
+
+Not from the backlog: from this session's own evidence. The previous run's
+`nexus_merge` invocation was given a fabricated `--integration-before` and returned
+`VERIFIED`. That is a defect in the gate the entire integration policy rests on,
+so it outranks any product work.
+
+### NEX-148 — `nexus_merge` observes the before-ref instead of accepting it
+
+**Found.** `MergeFacts.integration_advanced` is `integration_before !=
+integration_after`; `integration_before` came from `--integration-before` and was
+never checked. Any SHA that differed from the new head satisfied the test, so a
+fabricated value produced a `VERIFIED` merge. The tool's docstring claimed the
+opposite — "it resolves the refs itself so a caller cannot pass in a convenient
+answer" — which was true for the after-refs only.
+
+**Fix.** The before-ref is now read: `gh pr view --json mergeCommit`, then the
+first parent of that commit from `gh api`. `--integration-before` becomes an
+optional cross-check that exits `1` when it disagrees. A merged PR with no merge
+commit (rebase merge) or a parentless commit fails closed. Verdict ordering is
+untouched: `NOT_MERGED`, then `WRONG_BASE`, before ancestry or CI.
+
+### Evidence
+
+Negative control: the updated CLI tests against the pre-change `cli.py` fail
+**18 of 28**; against the new CLI, 28 pass. Full suite **3158 passed, 7 skipped**
+(seven new), `tests/merge` plus the merge contract **74 passed**, `ruff format
+--check` 484 files, `ruff check` clean, `mypy` clean. CI green on push
+`47012227468` and pull_request `47012261906` at `f85cd08`.
+
+Real-world check, both directions:
+
+```
+$ python -m nexus_merge --pr 73 --release-before 48ef6fc…
+{"outcome": "VERIFIED", "integration_after": "5830084", …}
+
+$ python -m nexus_merge --pr 73 --integration-before 1234… --release-before 48ef6fc…
+{"error": "--integration-before '1234…' is not the parent of PR #73's merge commit
+ ('f0cda432…'); the branch advanced from the merge commit's parent, not from the
+ value supplied"}                                                            rc=1
+```
+
+### Review
+
+THEMIS `APPROVE_WITH_NOTES` at `f85cd08`, three LOW, no CRITICAL or HIGH, 0
+remediation cycles. The LOW findings are recorded in the ledger: the release-ref
+hole (now NEX-149), the deliberate fail-closed change for rebase merges, and one
+extra API call per verification.
+
+### Integration
+
+Squash-merged to `ai-dev` as `d17d7e7`; verified with the tool's **own new
+behaviour** — `nexus_merge --pr 74` derived `f85cd08`'s parent from the merge
+commit rather than being told it, returning `VERIFIED` with `main` unchanged at
+`48ef6fc`. That is the first merge in this repository whose before-state was
+observed rather than asserted.
+
+### Next
+
+NEX-149 (chain the release-ref check to recorded state) is the remaining piece of
+this class of defect and is small. Beyond it, every open item needs input: issue #7
+(vendor contract), issue #62 (re-slicing), PR #10 (targets `main`), and the #2
+unit/team delete candidate (product decision). Issue #18 stays tracked reliability
+work and is not a prerequisite for any of this.
