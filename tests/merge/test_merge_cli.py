@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -72,12 +74,24 @@ class _Fake:
         )
 
 
-def run(monkeypatch: pytest.MonkeyPatch, fake: _Fake, **kw: str) -> int:
+def run(
+    monkeypatch: pytest.MonkeyPatch, fake: _Fake, tmp_path: Path | None = None, **kw: str
+) -> int:
     monkeypatch.setattr(subprocess, "run", fake)
     argv = ["--pr", "19"]
     if kw.get("integration_before") is not None:
         argv += ["--integration-before", kw["integration_before"]]
-    argv += ["--release-before", kw.get("release_before", M)]
+    if kw.get("release_before") is not None:
+        argv += ["--release-before", kw["release_before"]]
+    checkpoint = kw.get("checkpoint")
+    if checkpoint is None:
+        # The release comparison is anchored to recorded state, so every case needs
+        # a checkpoint. Default it to the head the fakes report for main.
+        base = Path(tmp_path) if tmp_path is not None else Path(tempfile.mkdtemp())
+        path = base / "CHECKPOINT.json"
+        path.write_text(json.dumps({"release_head": kw.get("release_head", M)}))
+        checkpoint = str(path)
+    argv += ["--checkpoint", checkpoint]
     return cli.main(argv)
 
 
@@ -217,6 +231,54 @@ class TestTheBeforeRefIsObservedNotAsserted:
     ) -> None:
         fake = _Fake({"ai-dev": B, "main": M}, parents=[])
         assert run(monkeypatch, fake) == cli.EXIT_ERROR
+
+
+class TestTheReleaseRefIsAnchoredToRecordedState:
+    """``release_before`` cannot be derived after the fact, so it is compared with
+    the head the previous verification recorded. A caller who copies the observed
+    ``main`` therefore proves nothing, and a ``main`` that moved between runs
+    surfaces as ``RELEASE_MOVED``.
+    """
+
+    def test_the_recorded_head_is_what_main_is_compared_with(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert run(monkeypatch, _Fake({"ai-dev": B, "main": M}), release_head=M) == cli.EXIT_OK
+
+    def test_a_main_that_moved_since_the_record_is_release_moved(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fake = _Fake({"ai-dev": B, "main": A})
+        assert run(monkeypatch, fake, release_head=M) == cli.EXIT_RELEASE_MOVED
+        assert "main moved" in capsys.readouterr().out
+
+    def test_copying_the_observed_head_does_not_override_the_record(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # The old hole: pass the live main as "before" and the equality check can
+        # never fail. The record wins now.
+        fake = _Fake({"ai-dev": B, "main": A})
+        code = run(monkeypatch, fake, release_head=M, release_before=A)
+        assert code == cli.EXIT_ERROR
+        assert "not the main head recorded" in capsys.readouterr().out
+
+    def test_a_checkpoint_without_a_recorded_head_is_an_error(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "CHECKPOINT.json"
+        path.write_text(json.dumps({"run_id": "x"}))
+        code = run(monkeypatch, _Fake({"ai-dev": B, "main": M}), checkpoint=str(path))
+        assert code == cli.EXIT_ERROR
+
+    def test_a_missing_checkpoint_is_an_error(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        code = run(
+            monkeypatch,
+            _Fake({"ai-dev": B, "main": M}),
+            checkpoint=str(tmp_path / "absent.json"),
+        )
+        assert code == cli.EXIT_ERROR
 
 
 def test_a_red_build_exits_ci_not_green(monkeypatch: pytest.MonkeyPatch) -> None:

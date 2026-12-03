@@ -11,11 +11,11 @@ the new head satisfied ``integration_advanced``: a fabricated SHA produced
 ``VERIFIED`` for a real merge. The value is now read as the first parent of the
 PR's merge commit, and a supplied value that disagrees with it is refused.
 
-``--release-before`` is still supplied by the caller, and cannot be derived after
-the fact. It is compared for equality with the live ``main``, which means a caller
-who copies the observed value always passes that check. The gap is documented
-rather than papered over: the durable fix is to chain each run to the release head
-the previous run recorded (NEX-149).
+``--release-before`` is anchored too, though it cannot be derived after the fact:
+the comparison is made against the ``release_head`` the previous verification
+recorded in ``docs/NEXUS/CHECKPOINT.json``, so a ``main`` that moved between runs
+surfaces as ``RELEASE_MOVED`` instead of being absorbed into a freshly copied
+"before" value. A supplied value that disagrees with the record is refused.
 
 Exit codes follow the convention ``nexus_coord``, ``nexus_review`` and
 ``nexus_select`` use. ``2`` is left unused: it means "lease held" in
@@ -23,8 +23,8 @@ Exit codes follow the convention ``nexus_coord``, ``nexus_review`` and
 
 - ``0`` — VERIFIED: merged into the integration branch, release branch unchanged.
 - ``1`` — usage or environment error: a failed ref read, a merged PR with no merge
-  commit, or a ``--integration-before`` that disagrees with the merge commit's
-  parent.
+  commit, a ``--integration-before`` that disagrees with the merge commit's parent,
+  or a checkpoint with no ``release_head`` to compare against.
 - ``8`` — NOT_MERGED: the PR is not merged, or the integration branch did not move.
 - ``9`` — WRONG_BASE: the PR merged into something other than ``ai-dev``. A merge
   into ``main`` lands here, and must never be recorded as delivered.
@@ -42,6 +42,7 @@ import argparse
 import json
 import subprocess
 import sys
+from pathlib import Path
 from typing import NoReturn
 
 from nexus_ci import CiError, read_ci
@@ -176,6 +177,33 @@ def _ci_state(pr: int) -> CiState:
         raise OSError(str(exc)) from exc
 
 
+def _recorded_release_head(path: Path) -> str:
+    """The release head the last verification recorded, from the checkpoint.
+
+    ``release_before`` cannot be derived after the fact the way
+    ``integration_before`` can, so it is anchored to durable state instead: each
+    run compares ``main`` with the head the previous run recorded. A ``main`` that
+    moved between runs then surfaces as ``RELEASE_MOVED`` rather than being
+    absorbed into a freshly copied "before" value.
+    """
+    if not path.exists():
+        raise OSError(
+            f"no checkpoint at {path}; the release head a verification compares "
+            "against is recorded there as release_head"
+        )
+    try:
+        payload = json.loads(path.read_text())
+    except json.JSONDecodeError as exc:
+        raise OSError(f"checkpoint {path} is not valid JSON: {exc}") from exc
+    head = payload.get("release_head") if isinstance(payload, dict) else None
+    if not isinstance(head, str) or not head.strip():
+        raise OSError(
+            f"checkpoint {path} records no release_head; record the {RELEASE_BRANCH} "
+            "head you last observed so the next verification can detect a move"
+        )
+    return head.strip()
+
+
 def _cmd_verify(args: argparse.Namespace) -> int:
     merged, base, merge_commit = _pr_facts(args.pr)
     integration_after = _ref(args.remote, INTEGRATION_BRANCH)
@@ -196,13 +224,20 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             f"#{args.pr}'s merge commit ({integration_before!r}); the branch advanced "
             "from the merge commit's parent, not from the value supplied"
         )
+    release_before = _recorded_release_head(args.checkpoint)
+    if args.release_before is not None and args.release_before != release_before:
+        raise OSError(
+            f"--release-before {args.release_before!r} is not the {RELEASE_BRANCH} head "
+            f"recorded in {args.checkpoint} ({release_before!r}); the comparison is made "
+            "against the recorded value, not against the value supplied"
+        )
     facts = MergeFacts(
         pr=args.pr,
         merged=merged,
         base_branch=base,
         integration_before=integration_before,
         integration_after=integration_after,
-        release_before=args.release_before,
+        release_before=release_before,
         release_after=_ref(args.remote, RELEASE_BRANCH),
         ci=_ci_state(args.pr),
     )
@@ -242,8 +277,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--release-before",
-        required=True,
-        help=f"{RELEASE_BRANCH} head observed before the merge",
+        default=None,
+        help=(
+            f"optional: the {RELEASE_BRANCH} head you believe the merge started from. The "
+            "value recorded in --checkpoint is what the verdict compares against; a value "
+            "that disagrees is refused rather than believed"
+        ),
+    )
+    parser.add_argument(
+        "--checkpoint",
+        type=Path,
+        default=Path("docs/NEXUS/CHECKPOINT.json"),
+        help=(
+            "checkpoint holding release_head, the release head the last verification "
+            "recorded (default: docs/NEXUS/CHECKPOINT.json)"
+        ),
     )
     args = parser.parse_args(argv)
 

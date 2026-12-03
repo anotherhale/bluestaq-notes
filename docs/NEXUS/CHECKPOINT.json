@@ -237,6 +237,8 @@
   "project_phase": "NEX-148 (PR #74, d17d7e7) \u2014 nexus_merge derives the before-ref from the PR's merge commit and refuses a disagreeing claim; NEX-147 (PR #73, a53be16) \u2014 CHECK-constraint parity plus revision f2c8a91d6e07; NEX-146 (PR #72, 362ed17) \u2014 PostgreSQL timestamp parity and the backend-postgres CI job.",
   "push_status": "PR #74 merged to ai-dev as d17d7e7; main untouched at 48ef6fc.",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
+  "release_head": "48ef6fcec86aaba99466b1e89cff3bf993b68064",
+  "release_head_note": "The main head the last nexus_merge verification observed. nexus_merge compares the live main against this value, so a main that moved between verifications is reported as RELEASE_MOVED. Update it only after a verification returns VERIFIED (or deliberately, when the owner promotes ai-dev into main).",
   "risks": [
     "Issue #7 blocked: no authoritative vendor contract for Jev/System One. The adapter's wire shapes are plausible but unverified, and enabling systemone sends approved facts to an endpoint this repository cannot vouch for.",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision",
