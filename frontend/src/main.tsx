@@ -6,6 +6,7 @@ import "./styles.css";
 import "./styles.workspace.css";
 import "./styles.admin.css";
 import "./styles.ask.css";
+import "./styles.note-context.css";
 
 const container = document.getElementById("root");
 if (!container) {

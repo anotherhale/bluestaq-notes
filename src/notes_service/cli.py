@@ -26,6 +26,9 @@ from notes_service.infrastructure.db.base import Base
 from notes_service.infrastructure.db.engine import create_db_engine, create_session_factory
 from notes_service.infrastructure.db.models import UserRow  # noqa: F401  (register tables)
 from notes_service.infrastructure.db.seed import seed_demo_data, seed_demo_users
+from notes_service.infrastructure.db.showcase_note_context import (
+    seed_showcase_note_context,
+)
 from notes_service.infrastructure.db.showcase_organization import (
     ORGANIZATION_NAME,
     seed_showcase_organization,
@@ -104,6 +107,7 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
         written = row_delta(before, count_rows(session))
 
     organization = seed_showcase_organization(factory, now=now)
+    note_context = seed_showcase_note_context(factory, now=now)
 
     # Counted, not read off the dataset: seeding is idempotent, so the authored
     # dataset describes rows a second run never inserted.
@@ -122,6 +126,12 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
         f"{organization.units} units, {organization.teams} teams, "
         f"{organization.members} members, {organization.team_memberships} team memberships, "
         f"{organization.audit_events} audit events written"
+    )
+    print(
+        f"showcase note context: {note_context.projects} projects, "
+        f"{note_context.labels} labels, {note_context.project_links} project links, "
+        f"{note_context.team_links} team links, {note_context.label_links} label links, "
+        f"{note_context.relationships} typed relationships"
     )
     return 0
 

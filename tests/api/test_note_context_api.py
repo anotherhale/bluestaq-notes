@@ -1,0 +1,225 @@
+"""The multi-note demo over HTTP: associations, related notes, and Jev's context.
+
+The tests run against the real container, the real authorization provider, and
+the seeded showcase organization. They are deliberately negative-first: the
+private ``cicd-improvements`` note and the readable-but-not-disclosable security
+review must not appear in the judgment, whatever else the response says.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
+
+from notes_service.bootstrap.config import DatabaseProvider, Environment, Settings
+from notes_service.infrastructure.db.models import NotePermissionRow
+from notes_service.infrastructure.db.showcase_content import SHOWCASE_USERS, showcase_note_id
+from notes_service.infrastructure.db.showcase_note_context import (
+    ANCHOR_KEY,
+    seed_showcase_note_context,
+)
+from notes_service.infrastructure.db.showcase_organization import seed_showcase_organization
+from notes_service.infrastructure.db.showcase_seed import seed_showcase_data
+from tests.conftest import auth_headers
+
+_REFERENCE = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+_IDS = {spec.key: spec.id for spec in SHOWCASE_USERS}
+_ANCHOR = str(showcase_note_id(ANCHOR_KEY))
+
+
+def _settings(**overrides: object) -> Settings:
+    base = {
+        "_env_file": None,
+        "environment": Environment.TESTING,
+        "database_provider": DatabaseProvider.SQLITE,
+        "database_url": "sqlite://",
+        "auth_demo_enabled": True,
+        "rate_limit_enabled": False,
+        "log_json": False,
+        "log_level": "WARNING",
+        "decisioning_enabled": True,
+        "decisioning_min_confidence": 0.5,
+        "multi_note_context_enabled": True,
+        "ask_judgment_scope": "excerpts",
+    }
+    base.update(overrides)
+    return Settings(**base)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def showcase(session_factory: sessionmaker[Session]) -> None:
+    with session_factory() as session:
+        seed_showcase_data(session, now=_REFERENCE)
+        session.commit()
+    seed_showcase_organization(session_factory, now=_REFERENCE)
+    seed_showcase_note_context(session_factory, now=_REFERENCE)
+
+
+@pytest.fixture
+def make_client(
+    engine: object,
+    showcase: None,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from notes_service.bootstrap import app as app_module
+    from notes_service.bootstrap.container import build_container as real_build
+
+    def _make(**overrides: object) -> TestClient:
+        effective = _settings(**overrides)
+        monkeypatch.setattr(
+            app_module,
+            "build_container",
+            lambda _settings: real_build(effective, engine=engine),
+        )
+        return TestClient(app_module.create_app(effective))
+
+    return _make
+
+
+def _as(key: str) -> dict[str, str]:
+    return auth_headers(_IDS[key])
+
+
+def test_context_lists_projects_teams_labels_and_typed_relationships(
+    make_client: object,
+) -> None:
+    with make_client() as client:  # type: ignore[operator]
+        response = client.get(f"/api/v1/notes/{_ANCHOR}/context", headers=_as("alex"))
+        assert response.status_code == 200, response.text
+        body = response.json()
+
+    assert [project["slug"] for project in body["projects"]] == ["atlas-platform"]
+    assert {team["name"] for team in body["teams"]} == {
+        "Platform Engineering",
+        "Architecture & Infrastructure",
+    }
+    assert {label["slug"] for label in body["labels"]} == {"architecture", "decision"}
+
+    by_title = {item["title"]: item for item in body["related"]}
+    assert by_title["Q4 Engineering Strategy"]["relationship"] == "updates"
+    assert by_title["Q4 Engineering Strategy"]["historical"] is True
+    assert by_title["Q4 Engineering Strategy"]["direction"] == "outgoing"
+    assert body["is_historical"] is False
+
+    # Emily's note is readable by Alex (READ share) and related, but Alex does not
+    # own it: it belongs in the note context and not in Jev's disclosure.
+    security = by_title["Security Review — Authentication"]
+    assert security["caller_permission"] == "read"
+
+
+def test_context_hides_a_relationship_the_caller_cannot_read(make_client: object) -> None:
+    """A private note's title must not leak through a relationship edge."""
+    with make_client() as client:  # type: ignore[operator]
+        response = client.get(f"/api/v1/notes/{_ANCHOR}/context", headers=_as("alex"))
+        assert response.status_code == 200, response.text
+        titles = {item["title"] for item in response.json()["related"]}
+    assert "CI/CD Improvements" not in titles
+
+
+def test_revoked_permission_is_respected_at_assembly_time(
+    make_client: object, session_factory: sessionmaker[Session]
+) -> None:
+    security_id = uuid.UUID(str(showcase_note_id("security-review-authentication")))
+    with session_factory() as session:
+        session.query(NotePermissionRow).filter(
+            NotePermissionRow.note_id == security_id,
+            NotePermissionRow.user_id == uuid.UUID(_IDS["alex"]),
+        ).delete()
+        session.commit()
+
+    with make_client() as client:  # type: ignore[operator]
+        context = client.get(f"/api/v1/notes/{_ANCHOR}/context", headers=_as("alex"))
+        review = client.post(
+            f"/api/v1/decisioning/notes/{_ANCHOR}/review?question=sharing_risk_category",
+            headers=_as("alex"),
+        )
+        assert context.status_code == 200, context.text
+        assert review.status_code == 200, review.text
+
+    assert "Security Review — Authentication" not in {
+        item["title"] for item in context.json()["related"]
+    }
+    assert "Security Review — Authentication" not in {
+        source["title"] for source in review.json()["sources"]
+    }
+
+
+def test_context_is_404_for_an_unreadable_note(make_client: object) -> None:
+    with make_client() as client:  # type: ignore[operator]
+        response = client.get(f"/api/v1/notes/{_ANCHOR}/context", headers=_as("james"))
+        assert response.status_code == 404
+
+
+def test_jev_includes_multiple_authorized_sources_and_excludes_private_notes(
+    make_client: object,
+) -> None:
+    with make_client() as client:  # type: ignore[operator]
+        response = client.post(
+            f"/api/v1/decisioning/notes/{_ANCHOR}/review?question=sharing_risk_category",
+            headers=_as("alex"),
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+
+    assert body["advisory_only"] is True
+    assert body["multi_note"] is True
+    assert body["provider_mode"] == "stub"
+    assert body["provider_name"] == "stub"
+    assert body["scope"] == "excerpts"
+    assert body["anchor"]["note_id"] == _ANCHOR
+
+    titles = {source["title"] for source in body["sources"]}
+    assert len(titles) >= 2
+    assert "Q4 Engineering Strategy" in titles
+    assert "System Reliability Goals" in titles
+    # Private (no share) and readable-but-not-disclosed must both be absent.
+    assert "CI/CD Improvements" not in titles
+    assert "Security Review — Authentication" not in titles
+
+    # Every included source states at least one reason and a timestamp. The
+    # aggregate excerpt budget can cut the last source's text while keeping its
+    # metadata, and the response says so rather than pretending it was sent.
+    assert any(source["excerpt_included"] for source in body["sources"])
+    for source in body["sources"]:
+        assert source["reasons"]
+        assert source["updated_at"]
+    assert body["context_truncated"] is True
+
+    assert "CI/CD Improvements" not in body["state"]
+    assert "Security Review — Authentication" not in body["state"]
+
+
+def test_metadata_only_scope_sends_no_excerpt(make_client: object) -> None:
+    with make_client(ask_judgment_scope="none") as client:  # type: ignore[operator]
+        response = client.post(
+            f"/api/v1/decisioning/notes/{_ANCHOR}/review?question=sharing_risk_category",
+            headers=_as("alex"),
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+
+    assert body["scope"] == "none"
+    assert all(source["excerpt_included"] is False for source in body["sources"])
+    assert "content_excerpt" not in body["state_fields"]
+    assert not any(field.endswith("_excerpt") for field in body["state_fields"])
+
+
+def test_disabled_multi_note_context_keeps_the_single_note_contract(
+    make_client: object,
+) -> None:
+    with make_client(multi_note_context_enabled=False) as client:  # type: ignore[operator]
+        response = client.post(
+            f"/api/v1/decisioning/notes/{_ANCHOR}/review?question=sharing_risk_category",
+            headers=_as("alex"),
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+
+    assert body["multi_note"] is False
+    assert body["anchor"] is None
+    assert body["sources"] == []
+    assert body["context_truncated"] is False

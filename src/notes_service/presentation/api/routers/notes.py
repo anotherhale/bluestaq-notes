@@ -15,6 +15,7 @@ from notes_service.presentation.dependencies import (
     RateLimitDep,
 )
 from notes_service.presentation.schemas import (
+    NoteContextResponse,
     NoteCreateRequest,
     NoteListResponse,
     NoteMoveRequest,
@@ -96,6 +97,25 @@ def create_note(
 def get_note(note_id: UUID, principal: PrincipalDep, container: ContainerDep) -> NoteResponse:
     note = container.get_note().run(principal, note_id=NoteId(str(note_id)))
     return NoteResponse.from_domain(note, caller_id=principal.user_id)
+
+
+@router.get(
+    "/{note_id}/context",
+    response_model=NoteContextResponse,
+    summary="Projects, teams, labels and related notes for a readable note",
+    dependencies=[RateLimitDep],
+)
+def get_note_context(
+    note_id: UUID, principal: PrincipalDep, container: ContainerDep
+) -> NoteContextResponse:
+    """The organization around one note, filtered to what the caller may read.
+
+    A relationship to a note the caller cannot read is silently absent: the
+    relationship is not a permission, and naming the target would leak its
+    existence.
+    """
+    view = container.get_note_context().run(principal, note_id=NoteId(str(note_id)))
+    return NoteContextResponse.from_domain(view)
 
 
 @router.put(

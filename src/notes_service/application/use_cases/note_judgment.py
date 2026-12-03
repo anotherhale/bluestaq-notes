@@ -22,18 +22,24 @@ already allowed to open:
 
 from __future__ import annotations
 
-import html
-import re
 from dataclasses import dataclass
 from datetime import datetime
 
 from notes_service.application.use_cases.base import UseCase
 from notes_service.application.use_cases.decisioning import DecisionEvaluation, EvaluateDecision
+from notes_service.application.use_cases.multi_note_context import (
+    AssembledContext,
+    ContextSource,
+    MultiNoteContextAssembler,
+)
 from notes_service.domain.agent.context import (
     MAX_FIELD_VALUE_LENGTH,
+    SCOPE_EXCERPTS,
+    SCOPE_NONE,
     ContextEnvelope,
     DataClassification,
-    bounded_text,
+    plain_text,
+    plain_text_is_truncated,
 )
 from notes_service.domain.agent.decisioning import (
     AbstentionReason,
@@ -54,33 +60,10 @@ NOTE_QUESTIONS: tuple[DecisionQuestion, ...] = (
 
 DEFAULT_NOTE_QUESTION = DecisionQuestion.SHARING_RISK_CATEGORY
 
-#: The two scopes the caller may be shown under. ``none`` sends metadata only.
-SCOPE_NONE = "none"
-SCOPE_EXCERPTS = "excerpts"
-
-_HTML_TAG = re.compile(r"<[^>]+>")
-
-
-def plain_text(content: str) -> str:
-    """Sanitised note HTML as one line of text, bounded and marked at the cap.
-
-    ``NoteContent`` is already sanitised on construction, so this strips markup
-    rather than defending against it; the bound is what makes the excerpt a
-    reference instead of the note. The bound is the shared one, so a review and an
-    Ask excerpt disclose the same amount of the same note, and a cut passage ends
-    in an ellipsis the provider can see.
-    """
-    return bounded_text(_flatten(content), MAX_FIELD_VALUE_LENGTH)
-
-
-def _flatten(content: str) -> str:
-    text = html.unescape(_HTML_TAG.sub(" ", content))
-    return " ".join(text.split())
-
 
 def excerpt_is_truncated(content: str) -> bool:
     """Whether the excerpt sent for this note was cut, so the answer can say so."""
-    return len(_flatten(content)) > MAX_FIELD_VALUE_LENGTH
+    return plain_text_is_truncated(content, MAX_FIELD_VALUE_LENGTH)
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +95,15 @@ class NoteJudgment:
     excluded_context_fields: tuple[str, ...]
     over_cap_context_fields: tuple[str, ...]
     excerpt_truncated: bool
+    #: The adapter kind (``stub``, ``http``, ``mcp``, ``systemone``). Distinct
+    #: from ``provider_name``: "a provider is configured" and "a vendor answered"
+    #: are different claims.
+    provider_mode: str = "stub"
+    #: Whether this review assembled more than the anchor note.
+    multi_note: bool = False
+    anchor: ContextSource | None = None
+    sources: tuple[ContextSource, ...] = ()
+    context_truncated: bool = False
 
 
 class ReviewNoteWithJudgment(UseCase):
@@ -123,6 +115,8 @@ class ReviewNoteWithJudgment(UseCase):
         evaluate_decision: EvaluateDecision,
         model: str | None = None,
         judgment_scope: str = SCOPE_NONE,
+        provider_mode: str = "stub",
+        multi_note_context: MultiNoteContextAssembler | None = None,
         **base: object,
     ) -> None:
         super().__init__(**base)  # type: ignore[arg-type]
@@ -131,6 +125,8 @@ class ReviewNoteWithJudgment(UseCase):
         self._evaluate_decision = evaluate_decision
         self._model = model
         self._judgment_scope = judgment_scope
+        self._provider_mode = provider_mode
+        self._multi_note_context = multi_note_context
 
     @property
     def provider_name(self) -> str:
@@ -160,17 +156,30 @@ class ReviewNoteWithJudgment(UseCase):
             # this use case does not ask is invalid input, not a missing record.
             raise ValueError("question is not available for a note review")
 
+        assembled: AssembledContext | None = None
         with self._uow_factory() as uow:
             note = self._load_note_for_read(uow, principal=principal, note_id=note_id)
             # Detach the facts this use case needs before the session closes;
             # the provider call must not run inside an open transaction.
-            facts = _facts(note, principal=principal, scope=self._judgment_scope)
-            note_version = int(note.version)
-            excerpt_truncated = (
-                self.enabled
-                and self._judgment_scope == SCOPE_EXCERPTS
-                and excerpt_is_truncated(str(note.content))
-            )
+            if self._multi_note_context is not None:
+                assembled = self._multi_note_context.assemble(
+                    uow,
+                    principal=principal,
+                    anchor=note,
+                    question=question,
+                    scope=self._judgment_scope,
+                )
+                facts = assembled.facts
+                note_version = int(note.version)
+                excerpt_truncated = assembled.anchor.excerpt_truncated
+            else:
+                facts = _facts(note, principal=principal, scope=self._judgment_scope)
+                note_version = int(note.version)
+                excerpt_truncated = (
+                    self.enabled
+                    and self._judgment_scope == SCOPE_EXCERPTS
+                    and excerpt_is_truncated(str(note.content))
+                )
             uow.commit()
 
         envelope = ContextEnvelope.from_candidates(facts)
@@ -185,6 +194,8 @@ class ReviewNoteWithJudgment(UseCase):
             scope=self._judgment_scope,
             enabled=self.enabled,
             excerpt_truncated=excerpt_truncated,
+            provider_mode=self._provider_mode,
+            assembled=assembled,
         )
 
 
@@ -233,6 +244,8 @@ def _judgment(
     scope: str,
     enabled: bool,
     excerpt_truncated: bool,
+    provider_mode: str,
+    assembled: AssembledContext | None,
 ) -> NoteJudgment:
     decision = evaluation.decision
     return NoteJudgment(
@@ -261,6 +274,11 @@ def _judgment(
         excluded_context_fields=envelope.excluded_field_names,
         over_cap_context_fields=envelope.over_cap_field_names,
         excerpt_truncated=excerpt_truncated,
+        provider_mode=provider_mode,
+        multi_note=assembled is not None,
+        anchor=assembled.anchor if assembled is not None else None,
+        sources=assembled.sources if assembled is not None else (),
+        context_truncated=assembled.truncated if assembled is not None else False,
     )
 
 

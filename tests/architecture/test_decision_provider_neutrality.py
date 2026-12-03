@@ -151,6 +151,7 @@ def test_context_module_is_pure_domain() -> None:
     imports = _imported_modules(path)
     allowed_prefixes = (
         "hashlib",
+        "html",
         "json",
         "re",
         "dataclasses",

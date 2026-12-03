@@ -128,6 +128,30 @@ This repository uses the **Pantheon** skill framework, not NEXUS. Read
   allowed via `CORS_ALLOW_ORIGINS`. This trips people up when wiring the
   frontend; the error looks like a network/CORS failure in the browser console.
 
+### Note context and multi-note judgment (NEX-81)
+
+- Projects, labels, and typed note relationships are explicit tenant-scoped
+  tables (`projects`, `labels`, `note_projects`, `note_teams`, `note_labels`,
+  `note_relationships`). Folders are still personal organisation and are never
+  repurposed as projects/teams/labels.
+- **An association never grants a read.** Project/team/label/relationship
+  membership only discovers a candidate; `MultiNoteContextAssembler` re-loads it
+  through the normal note-read policy. A private note linked to the anchor is
+  silently absent, not a 403 and not a title in provenance.
+- **Read permission is not external-disclosure approval.** The assembler applies
+  `ASK_JUDGMENT_SCOPE` separately: `none` sends metadata only, `excerpts` sends
+  bounded text via the one `bounded_text` helper. A readable-but-not-ownable note
+  (e.g. a security review shared READ) stays out of Jev.
+- `MULTI_NOTE_CONTEXT_ENABLED` defaults **false** and preserves the single-note
+  contract exactly. Enabling it must not change the disclosure scope.
+- Typed relationships are directed; `supersedes`/`updates` mark the target
+  historical. Self-links and cross-tenant edges are rejected by the domain/use
+  case, and duplicate edges by a unique constraint.
+- `OrganizeNoteContext` is owner-only and has no HTTP route yet; the showcase
+  seed is its only caller. A future editor route must call it rather than writing
+  association rows directly.
+- Demo walkthrough: `docs/MULTI_NOTE_CONTEXT.md`; decision: ADR-020.
+
 ### Folders, stars, search, rich text (added on top of the above)
 
 - **Folders are flat and owner-scoped** (`domain/notes/folder.py`). No parent

@@ -42,6 +42,7 @@ import type {
   Membership,
   MembershipList,
   Note,
+  NoteContext,
   NoteCreateInput,
   NoteList,
   NoteListQuery,
@@ -97,6 +98,12 @@ export interface NotesApi {
   listNotes(query?: NoteListQuery): Promise<NoteList>;
   createNote(input: NoteCreateInput): Promise<Note>;
   getNote(noteId: string): Promise<Note>;
+  /**
+   * Projects, teams, labels and typed related notes for a note the caller can
+   * read. Unreadable related notes are silently absent; a related note is opened
+   * through {@link getNote}, which re-checks authorization.
+   */
+  getNoteContext(noteId: string): Promise<NoteContext>;
   /**
    * Ask the configured judgment provider one closed question about a note the
    * caller can read. The answer is advisory: it grants nothing and writes
@@ -545,6 +552,13 @@ export class HttpNotesApi implements NotesApi {
 
   getNote(noteId: string): Promise<Note> {
     return this.request<Note>("GET", `/api/v1/notes/${encodeURIComponent(noteId)}`);
+  }
+
+  getNoteContext(noteId: string): Promise<NoteContext> {
+    return this.request<NoteContext>(
+      "GET",
+      `/api/v1/notes/${encodeURIComponent(noteId)}/context`,
+    );
   }
 
   reviewNote(noteId: string, question?: NoteJudgmentQuestion): Promise<NoteJudgment> {

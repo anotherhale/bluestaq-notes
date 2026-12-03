@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { JudgmentPanel } from "./JudgmentPanel";
 import { FakeApiClient } from "../test/fakeApiClient";
@@ -63,6 +63,68 @@ describe("JudgmentPanel", () => {
     // An opinion about a passage is not an opinion about the note, and the panel
     // must not let the reader assume the whole note was considered.
     expect(await screen.findByText(/cut at the disclosure limit/)).toBeInTheDocument();
+  });
+
+  it("lists the notes actually included, their reasons, and their disclosure", async () => {
+    const { api, noteId } = await clientWithNote();
+    const answer = api.reviewNote.bind(api);
+    api.reviewNote = async (id, question) => ({
+      ...(await answer(id, question)),
+      multi_note: true,
+      provider_mode: "stub",
+      context_truncated: true,
+      anchor: {
+        note_id: id,
+        title: "Vendor renewal",
+        updated_at: "2026-11-01T10:00:00Z",
+        reasons: ["anchor"],
+        historical: false,
+        excerpt_included: true,
+        excerpt_truncated: false,
+      },
+      sources: [
+        {
+          note_id: "related-1",
+          title: "Q4 Engineering Strategy",
+          updated_at: "2026-11-15T10:00:00Z",
+          reasons: ["relationship:updates", "project:atlas-platform"],
+          historical: true,
+          excerpt_included: true,
+          excerpt_truncated: true,
+        },
+        {
+          note_id: "related-2",
+          title: "System Reliability Goals",
+          updated_at: "2026-11-10T10:00:00Z",
+          reasons: ["relationship:references"],
+          historical: false,
+          excerpt_included: false,
+          excerpt_truncated: false,
+        },
+      ],
+    });
+    const onOpenNote = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <JudgmentPanel
+        api={api}
+        noteId={noteId}
+        noteTitle="Vendor renewal"
+        onOpenNote={onOpenNote}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Get a second opinion" }));
+
+    expect(await screen.findByText(/Notes included in the judgment/)).toBeInTheDocument();
+    expect(screen.getByText(/related updates, project atlas-platform/)).toBeInTheDocument();
+    expect(screen.getByText(/excerpt cut/)).toBeInTheDocument();
+    expect(screen.getAllByText(/metadata only/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/assembled context was cut/)).toBeInTheDocument();
+    expect(screen.getByText(/stub \(stub\)/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Q4 Engineering Strategy" }));
+    expect(onOpenNote).toHaveBeenCalledWith("related-1");
   });
 
   it("shows no cut notice on a disabled review", async () => {

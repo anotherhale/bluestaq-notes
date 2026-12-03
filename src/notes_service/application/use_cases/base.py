@@ -59,6 +59,24 @@ class UseCase:
             raise ResourceNotFound("note not found")
         return note
 
+    def _find_readable_note(
+        self, uow: UnitOfWork, *, principal: Principal, note_id: NoteId
+    ) -> Note | None:
+        """Return a note only if the caller may read it, else ``None``.
+
+        The silent counterpart to :meth:`_load_note_for_read`, for candidate sets
+        where an unreadable note is *omitted* rather than refused: context
+        assembly and a note's related-note list must not turn a relationship into
+        a 404 oracle. The readability decision still happens here, so there is
+        one policy call site rather than a second, subtly different one.
+        """
+        note = uow.notes.get(note_id)
+        if note is None:
+            return None
+        if not self._can_read_note(principal=principal, note=note):
+            return None
+        return note
+
     def _load_note_for_action(
         self,
         uow: UnitOfWork,

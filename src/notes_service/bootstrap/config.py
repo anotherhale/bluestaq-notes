@@ -255,6 +255,18 @@ class Settings(BaseSettings):
     #: each item, which is a disclosure decision an operator has to make explicitly.
     ask_judgment_scope: str = "none"
 
+    # -- multi-note judgment context ---------------------------------------
+    #: Feature switch. Disabled by default so the existing single-note review is
+    #: unchanged. When enabled, a note review assembles a bounded set of related,
+    #: independently authorized notes; the disclosure scope above still decides
+    #: whether text is sent, and the external-disclosure policy still decides
+    #: whether a readable note may be sent at all.
+    multi_note_context_enabled: bool = False
+    multi_note_max_sources: int = 5
+    multi_note_max_excerpt_chars: int = 200
+    multi_note_max_total_excerpt_chars: int = 1000
+    multi_note_max_search_results: int = 5
+
     #: Which answer composer to use. ``deterministic`` (the default) is offline,
     #: makes no external call, and is also the fallback under any other choice.
     #: ``model`` sends the bounded brief — the question plus the authorized,
@@ -377,6 +389,36 @@ class Settings(BaseSettings):
         allowed = {"none", "excerpts"}
         if value not in allowed:
             raise ValueError(f"ask_judgment_scope must be one of {sorted(allowed)}, got {value!r}")
+        return value
+
+    @field_validator("multi_note_max_sources")
+    @classmethod
+    def _validate_multi_note_max_sources(cls, value: int) -> int:
+        """The assembler's envelope ceiling is five sources plus the anchor."""
+        if not 1 <= value <= 5:
+            raise ValueError("multi_note_max_sources must be between 1 and 5")
+        return value
+
+    @field_validator("multi_note_max_excerpt_chars")
+    @classmethod
+    def _validate_multi_note_max_excerpt_chars(cls, value: int) -> int:
+        """One note's excerpt may not exceed the shared context-field bound."""
+        if not 1 <= value <= 200:
+            raise ValueError("multi_note_max_excerpt_chars must be between 1 and 200")
+        return value
+
+    @field_validator("multi_note_max_total_excerpt_chars")
+    @classmethod
+    def _validate_multi_note_max_total_excerpt_chars(cls, value: int) -> int:
+        if not 1 <= value <= 10_000:
+            raise ValueError("multi_note_max_total_excerpt_chars must be between 1 and 10000")
+        return value
+
+    @field_validator("multi_note_max_search_results")
+    @classmethod
+    def _validate_multi_note_max_search_results(cls, value: int) -> int:
+        if not 1 <= value <= 20:
+            raise ValueError("multi_note_max_search_results must be between 1 and 20")
         return value
 
     @field_validator("ask_max_scan")

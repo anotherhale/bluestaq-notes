@@ -1002,6 +1002,138 @@ class OperatorAccessRow(Base):
     )
 
 
+# ---------------------------------------------------------------------------
+# Note organization: projects, labels, teams and typed relationships.
+#
+# These tables are metadata and discovery signals. None of them grants read
+# access: the note-read policy is still the only authority over content.
+# ---------------------------------------------------------------------------
+
+
+class ProjectRow(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUIDType, primary_key=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType,
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    slug: Mapped[str] = mapped_column(String(63), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "slug", name="uq_projects_organization_id_slug"),
+        CheckConstraint("status IN ('planned','active','archived')", name="status_valid"),
+        CheckConstraint("length(name) >= 1", name="name_not_empty"),
+        Index("ix_projects_org_status", "organization_id", "status"),
+    )
+
+
+class NoteProjectRow(Base):
+    __tablename__ = "note_projects"
+
+    note_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("notes.id", ondelete="CASCADE"), primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+
+
+class LabelRow(Base):
+    __tablename__ = "labels"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUIDType, primary_key=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType,
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    slug: Mapped[str] = mapped_column(String(63), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "slug", name="uq_labels_organization_id_slug"),
+        CheckConstraint("length(name) >= 1", name="name_not_empty"),
+    )
+
+
+class NoteLabelRow(Base):
+    __tablename__ = "note_labels"
+
+    note_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("notes.id", ondelete="CASCADE"), primary_key=True
+    )
+    label_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("labels.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+
+
+class NoteTeamRow(Base):
+    __tablename__ = "note_teams"
+
+    note_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("notes.id", ondelete="CASCADE"), primary_key=True
+    )
+    team_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType,
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+
+
+class NoteRelationshipRow(Base):
+    __tablename__ = "note_relationships"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUIDType, primary_key=True)
+    from_note_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("notes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    to_note_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("notes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    relationship_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "from_note_id",
+            "to_note_id",
+            "relationship_type",
+            name="uq_note_relationships_edge",
+        ),
+        CheckConstraint("from_note_id <> to_note_id", name="relationship_not_self"),
+        CheckConstraint(
+            "relationship_type IN "
+            "('relates_to','references','supersedes','updates','derived_from')",
+            name="relationship_type_valid",
+        ),
+    )
+
+
 __all__ = [
     "AgentRow",
     "AgentRunRow",
@@ -1011,10 +1143,15 @@ __all__ = [
     "DelegationRow",
     "ExternalIdentityRow",
     "FolderRow",
+    "LabelRow",
     "LoginTransactionRow",
+    "NoteLabelRow",
     "NotePermissionRow",
+    "NoteProjectRow",
+    "NoteRelationshipRow",
     "NoteRow",
     "NoteStarRow",
+    "NoteTeamRow",
     "OperatorAccessRow",
     "OperatorGrantRow",
     "OrganizationAuditRow",
@@ -1022,6 +1159,7 @@ __all__ = [
     "OrganizationRow",
     "OrganizationUnitRow",
     "PolicyVersionRow",
+    "ProjectRow",
     "TeamMembershipRow",
     "TeamRow",
     "ToolInvocationRow",
