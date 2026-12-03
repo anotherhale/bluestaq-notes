@@ -181,6 +181,38 @@ def test_the_excerpts_scope_sends_bounded_plain_text(harness: Harness) -> None:
     excerpt = plain_text("<p>renewal <strong>due</strong> in March</p>")
     assert excerpt == "renewal due in March"
     assert len(plain_text("x" * 5000)) == MAX_FIELD_VALUE_LENGTH
+    # The cut is marked, so the provider is not answering a sentence that looks
+    # finished, and the note review says the same thing the provider saw.
+    assert plain_text("x" * 5000).endswith("\u2026")
+    assert result.excerpt_truncated is True
+
+
+def test_a_long_excerpt_is_sent_cut_and_marked_rather_than_withheld(harness: Harness) -> None:
+    alice = principal_for(ALICE)
+    note_id = harness.create_note(alice, title="Long", content="<p>" + "a" * 5000 + "</p>")
+    provider = _RecordingProvider()
+
+    result = harness.review(alice, note_id=note_id, provider=provider, scope=SCOPE_EXCERPTS)
+
+    # The marker must fit inside the field cap. If it did not, the envelope would
+    # classify the excerpt as over cap and withhold it, and the provider would be
+    # asked about a note whose text it never saw.
+    assert "content_excerpt" in result.state_fields
+    assert result.over_cap_context_fields == ()
+    sent = provider.requests[0].state.text  # type: ignore[union-attr]
+    assert "\u2026" in sent
+    assert result.excerpt_truncated is True
+
+
+def test_a_short_excerpt_is_not_reported_as_truncated(harness: Harness) -> None:
+    alice = principal_for(ALICE)
+    note_id = harness.create_note(alice, title="Short", content="<p>renewal due in March</p>")
+    provider = _RecordingProvider()
+
+    result = harness.review(alice, note_id=note_id, provider=provider, scope=SCOPE_EXCERPTS)
+
+    assert result.excerpt_truncated is False
+    assert "\u2026" not in result.state
 
 
 def test_an_unreadable_note_is_not_found_and_the_provider_is_never_asked(

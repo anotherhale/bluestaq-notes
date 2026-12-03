@@ -93,6 +93,12 @@ export function JudgmentPanel({ api, noteId, noteTitle }: JudgmentPanelProps) {
             {Math.round(judgment.latency_ms)} ms · note v{judgment.note_version}
           </p>
           <p className="judgment__explanation">{judgment.explanation}</p>
+          {judgment.excerpt_truncated ? (
+            <p className="judgment__truncated">
+              The excerpt was cut at the disclosure limit, so this opinion is about the opening
+              passage of the note, not all of it.
+            </p>
+          ) : null}
           <p className="judgment__advisory">
             Advisory only — “{noteTitle}” is unchanged and nothing was granted.
           </p>

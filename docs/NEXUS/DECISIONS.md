@@ -986,3 +986,67 @@ against a threshold the model does not control.
 **Consequence.** A UI can show an opinion and, beside it, whether the application
 used it — and a provider that declines is visibly different from one that broke.
 Issue #7 stays open: a live observation is not a contract.
+
+---
+
+## D-115 — One bound for text that leaves the process, and the mark fits inside it (NEX-151)
+
+**Context.** Two surfaces disclose note text to a judgment provider: Ask's
+evidence excerpts (`domain/ask/evidence.py`) and a note review's excerpt
+(`application/use_cases/note_judgment.py`). Each bounded it itself. Ask truncated
+on a word boundary and appended `…`; the review sliced at 200 characters with no
+mark at all. THEMIS recorded the consequence during the NEX-150 review: *the
+excerpt is truncated before the envelope, so an over-cap excerpt is silently a
+prefix.*
+
+Two defects hide in that arrangement, and only the second is visible from the
+outside:
+
+1. **A silent cut.** A review's excerpt ended mid-word. The provider was asked a
+   question about a sentence that looks finished, and nothing in the request or
+   the echoed state said otherwise.
+2. **A mark that does not fit.** Ask's renderer appended `…` *after* taking
+   `limit` characters, so it could return 201 characters against a 200-character
+   cap. `ContextEnvelope.from_candidates` measures the rendered value, classifies
+   anything over the cap as withheld, and names it in
+   `over_cap_context_fields`. An excerpt whose first 200 characters contained no
+   space was therefore not truncated — it was **dropped**, and the disclosure
+   report said the field was over cap rather than absent by policy. Measured, not
+   reasoned: `"x" * 5000` renders to 201 characters and is withheld.
+
+**Decision.**
+
+1. One renderer, `bounded_text`, in `domain/agent/context.py` beside
+   `MAX_FIELD_VALUE_LENGTH` — the cap and the way to respect it live together.
+   Both surfaces call it; `ask._bounded` and `evidence._bounded` are thin
+   delegates.
+2. The renderer guarantees `len(result) <= limit`. The ellipsis is taken out of
+   the budget, not added to it. A marker that pushes the value over the cap it was
+   asked to honour is worse than no marker, because it converts a disclosure into
+   a withholding.
+3. A cut is always marked, so the mark is visible in the provider's prompt *and*
+   in the approved state echoed to the caller. "We sent the whole note" is not a
+   mistake a future adapter can make silently.
+4. The review response says whether its excerpt was cut (`excerpt_truncated`), and
+   the panel says so too. An opinion about the opening passage is a different
+   claim from an opinion about the note, and the reader is told which one they
+   have.
+
+**Alternatives rejected.**
+
+- *Leave each surface its own bound.* Then the disclosure limit depends on which
+  route you called, and no document can state it.
+- *Slice at exactly `limit` and accept the overrun.* That is the dropped-excerpt
+  defect above: the field never reaches the provider.
+- *Return the cut flag without the mark.* The provider — the thing computing the
+  answer — still sees a sentence that looks finished. The flag only helps a human
+  reading the response afterwards.
+- *Truncate to a larger cap so cutting is rare.* The cap is a disclosure
+  decision, not a rendering detail; enlarging it to avoid an edge case inverts the
+  reason it exists.
+
+**Consequence.** One number describes what any judgment surface may send, the
+cut is visible on both sides of the boundary, and a long excerpt is sent cut
+rather than withheld. `TestBoundedText` pins the two properties (mark present,
+value within the cap) and both mutations were run: restoring `text[:limit]` fails
+four tests, dropping the ellipsis fails four.

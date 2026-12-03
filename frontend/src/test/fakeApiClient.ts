@@ -933,6 +933,7 @@ export class FakeApiClient implements NotesApi {
       state_fields: ["caller_is_owner", "note_title", "sharing_scope"],
       excluded_context_fields: [],
       over_cap_context_fields: [],
+      excerpt_truncated: false,
     };
   }
 

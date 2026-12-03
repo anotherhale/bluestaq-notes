@@ -1092,6 +1092,10 @@ class NoteJudgmentResponse(ResponseModel):
     state_fields: list[str]
     excluded_context_fields: list[str] = Field(default_factory=list)
     over_cap_context_fields: list[str] = Field(default_factory=list)
+    #: Whether the excerpt was cut at the disclosure cap. An opinion computed from
+    #: a truncated passage is a different claim from one computed from the whole
+    #: note, so the caller is told which it received.
+    excerpt_truncated: bool = False
 
     @classmethod
     def from_domain(cls, result: NoteJudgment) -> NoteJudgmentResponse:
@@ -1121,6 +1125,7 @@ class NoteJudgmentResponse(ResponseModel):
             state_fields=list(result.state_fields),
             excluded_context_fields=list(result.excluded_context_fields),
             over_cap_context_fields=list(result.over_cap_context_fields),
+            excerpt_truncated=result.excerpt_truncated,
         )
 
 

@@ -28,6 +28,25 @@ describe("JudgmentPanel", () => {
     expect(screen.getByText(/confidence 0\.80 · threshold 0\.50/)).toBeInTheDocument();
     expect(screen.getByText(/is unchanged and nothing was granted/)).toBeInTheDocument();
     expect(screen.getByText(/What was sent/)).toBeInTheDocument();
+    expect(screen.queryByText(/cut at the disclosure limit/)).not.toBeInTheDocument();
+  });
+
+  it("says so when the excerpt it judged was cut", async () => {
+    const { api, noteId } = await clientWithNote();
+    const answer = api.reviewNote.bind(api);
+    api.reviewNote = async (id, question) => ({
+      ...(await answer(id, question)),
+      scope: "excerpts",
+      excerpt_truncated: true,
+    });
+    const user = userEvent.setup();
+    render(<JudgmentPanel api={api} noteId={noteId} noteTitle="Vendor renewal" />);
+
+    await user.click(screen.getByRole("button", { name: "Get a second opinion" }));
+
+    // An opinion about a passage is not an opinion about the note, and the panel
+    // must not let the reader assume the whole note was considered.
+    expect(await screen.findByText(/cut at the disclosure limit/)).toBeInTheDocument();
   });
 
   it("asks the question the user selected", async () => {

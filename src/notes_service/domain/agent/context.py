@@ -59,6 +59,38 @@ _FIELD_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 #: a document. The cap is what stops "just hash the whole note" from fitting.
 MAX_FIELD_VALUE_LENGTH = 200
 
+
+def bounded_text(text: str, limit: int = MAX_FIELD_VALUE_LENGTH) -> str:
+    """Truncate text that is about to leave the process, marking the cut.
+
+    One implementation, because two surfaces disclose note text (Ask's evidence
+    excerpts and a note review's excerpt) and a bound that differs between them is
+    a bound nobody can state. A hard slice was the previous behaviour in one of
+    them: the provider saw a mid-word stump with nothing to say it had been cut,
+    which is worse than sending less, because the answer was computed from a
+    sentence that looks finished.
+
+    The ellipsis is the signal. It is a character in the value, so it travels with
+    the text into the provider's prompt *and* into the approved state the caller
+    is shown — a reader can see the passage continues.
+
+    The mark fits *inside* the limit. A renderer that appends one character past
+    the cap it was asked to respect is worse than no marker at all: the envelope
+    measures the rendered value, classifies an over-cap field as withheld, and the
+    provider receives nothing. Ask's renderer did exactly that whenever the first
+    200 characters held no space, so an unbroken 5 000-character excerpt was not
+    truncated — it was dropped, and the disclosure report said the field was over
+    cap rather than absent by policy.
+    """
+    if len(text) <= limit:
+        return text
+    window = text[: limit - 1]
+    space = window.rfind(" ")
+    if space > 0:
+        window = window[:space]
+    return window.rstrip(" ,;:-") + "\u2026"
+
+
 #: Context minimisation: a request is about one thing. A large envelope is a
 #: smell that raw content is being smuggled in under many small names.
 MAX_FIELDS = 32
@@ -550,4 +582,5 @@ __all__ = [
     "DataClassification",
     "WithheldField",
     "WithholdingReason",
+    "bounded_text",
 ]

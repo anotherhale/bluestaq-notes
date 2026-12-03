@@ -742,7 +742,8 @@ malformed id — is `404`, and no fact about it reaches a provider.
   "state": "caller_is_owner: true\ncollaborator_count: 0\n…",
   "state_fields": ["caller_is_owner", "collaborator_count", "content_excerpt", "…"],
   "excluded_context_fields": [],
-  "over_cap_context_fields": []
+  "over_cap_context_fields": [],
+  "excerpt_truncated": true
 }
 ```
 
@@ -757,6 +758,13 @@ The provider sees an **envelope, not the note**. `scope` is `none` by default
 `ASK_JUDGMENT_SCOPE=excerpts`, the same switch Ask uses, and then only a bounded
 plain-text excerpt. `state` is echoed so a reviewer can see exactly what left the
 process. No user id, note id or organisation id is ever sent.
+
+`excerpt_truncated` says whether that excerpt was **cut** at the disclosure cap
+(200 characters, the context field cap). The cut is marked in the text itself with
+an ellipsis, and the cap is shared with Ask's evidence excerpts — so a review and
+an Ask answer about the same note disclose the same amount of it. `true` means the
+opinion is about the opening passage, not the whole note; `false` on a `none`
+scope response means no text was sent at all.
 
 Errors: `401` unauthenticated; `404` unknown or unreadable note; `422` a question
 outside the closed set; `429` rate limited.

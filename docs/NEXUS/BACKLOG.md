@@ -5596,3 +5596,41 @@ failure banner that outlived the note it described. See
 **Still open:** issue #7. A live observation is not a vendor contract; shapes the
 adapter never exercises remain unverified, and no data-handling term has been
 agreed for note text leaving the process.
+
+---
+
+## NEX-151 — One disclosure bound for note text, and a cut that shows (THEMIS finding on NEX-150)
+
+| Field | Value |
+| --- | --- |
+| Phase | 5 — product surface (System One decisioning) |
+| Priority | P1 |
+| Status | **IMPLEMENTED** |
+| Dependencies | NEX-150 (the review endpoint), ADR-012 (context assembly before judgment) |
+
+**Objective:** close the first LOW finding from the NEX-150 review — *the excerpt
+is truncated before the envelope, so an over-cap excerpt is silently a prefix* —
+and the latent defect behind it, where a marked render exceeded the cap and was
+withheld instead of sent.
+
+**Acceptance criteria**
+
+- One renderer bounds text that leaves the process; Ask's excerpts and a review's
+  excerpt both use it.
+- A cut is marked in the value, so the provider and the echoed approved state both
+  show that the passage continues.
+- The rendered value never exceeds `MAX_FIELD_VALUE_LENGTH`, so a cut excerpt is
+  sent rather than classified as over cap and withheld.
+- The review response reports `excerpt_truncated`, and the panel says so.
+- Tests fail if the mark is removed or if the value is allowed to exceed the cap.
+
+**Outcome:** delivered as `bounded_text` in `domain/agent/context.py`;
+`ask._bounded` and `evidence._bounded` delegate to it; `plain_text` uses it and
+`NoteJudgment.excerpt_truncated` reports the cut. `TestBoundedText` plus the
+note-judgment and panel tests pin it; both mutations were run and each fails four
+tests. See D-115 and `EXECUTION_LOG.md` run `NEX-2026-12-02-09`.
+
+**Note:** the pre-existing `evidence._bounded` could return 201 characters, and a
+201-character field is withheld by `ContextEnvelope.from_candidates` — so a long,
+unbroken excerpt was dropped rather than truncated. This was verified against the
+envelope, not inferred.

@@ -771,6 +771,8 @@ export interface NoteJudgment {
   state_fields: string[];
   excluded_context_fields: string[];
   over_cap_context_fields: string[];
+  /** The excerpt was cut at the disclosure cap, so the opinion is about a passage. */
+  excerpt_truncated: boolean;
 }
 
 /** The questions a note review may ask (mirrors the backend's closed set). */

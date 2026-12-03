@@ -60,6 +60,7 @@ from notes_service.domain.agent.context import (
     MAX_FIELD_VALUE_LENGTH,
     ContextEnvelope,
     DataClassification,
+    bounded_text,
 )
 from notes_service.domain.agent.decisioning import DecisionKind, DecisionRequest
 from notes_service.domain.ask.answer import (
@@ -449,14 +450,8 @@ def _envelope_for(item: EvidenceItem, *, question: AskQuestion, now: datetime) -
 
 
 def _bounded(text: str) -> str:
-    """Bound a value to the context field cap on a word boundary."""
-    if len(text) <= MAX_FIELD_VALUE_LENGTH:
-        return text
-    window = text[:MAX_FIELD_VALUE_LENGTH]
-    space = window.rfind(" ")
-    if space > 0:
-        window = window[:space]
-    return window.rstrip(" ,;:-")
+    """Bound a value to the context field cap, marking any cut."""
+    return bounded_text(text, MAX_FIELD_VALUE_LENGTH)
 
 
 def _age_days(when: datetime, now: datetime) -> int:
