@@ -15919,12 +15919,14 @@ Run bare and repo-wide, as CI does, after remediation:
 - frontend `npm run typecheck`, `npm run lint`, `npm run build` → clean;
   `vitest run` → **425 passed / 36 files**.
 
+Those counts are this SHA's. The follow-up commit below adds one test, so it
+collects 3196 (+11 against `ai-dev`) — the number in its own section.
+
 Mutation evidence for the original two properties (pre-remediation, re-confirmed
 after): `window = text[:limit]` fails 4 tests, dropping the ellipsis fails 4. That
-count was measured on the suite as it stood at `dd8a4f3`; it is not a constant. On
-the committed content the same two mutations fail **six** (hard cut, no word
-boundary, no mark) and **five** (mark dropped, boundary kept) out of 3 196 tests —
-the suite grew under the mutations, which is the direction that matters.
+count was measured on the suite as it stood at `dd8a4f3`; it is not a constant.
+Counts are a property of the suite *and* of the mutation, so the follow-up section
+names both rather than quoting one number for "a hard cut".
 
 ### Follow-up — the flag is computed by the server
 
@@ -15949,11 +15951,34 @@ enabled  + excerpts + short  excerpt_truncated: False -> False
 - `test_a_disabled_review_never_claims_an_excerpt_was_cut` pins the first row; with
   `enabled` removed from the guard it is the only failure in the two affected
   files, so the guard is load-bearing rather than decorative.
-- The panel renders the field. Its test now uses a payload the server produces.
+- The panel renders the field. Its test uses a payload the server produces,
+  including `outcome: "abstained"` — a disabled review abstains, and a fixture
+  that left `outcome: "decided"` beside `abstention_reason: "disabled"` would be
+  validating the UI against a shape no response has.
 - `docs/API.md` names both no-text cases (`scope == none`, decisioning disabled).
 - `systemone_client` no longer passes `scope="none"` explicitly: the default-scope
   tests exercise the setting an operator gets by saying nothing, which the refactor
   had quietly stopped covering.
+
+**Mutation counts at this content (3 196 tests, repo-wide).** The number depends on
+the mutation, which is why the earlier record's single "hard cut" figure was wrong:
+`return text[:limit]` (no boundary, no mark) fails **five**; dropping only the mark
+fails **five**; appending the mark past the cap (`text[:limit] + "…"`) fails
+**six**. Removing `enabled` from the guard fails exactly the one disabled-case
+test.
+
+**Review.** THEMIS reviewed this head and returned `APPROVE_WITH_NOTES`: no
+CRITICAL or HIGH, five LOW. Two were the count above and a collected-count that
+said 3195 where this content collects 3196; one was a panel fixture that still
+left `outcome: "decided"` beside a `disabled` abstention; one was the docs
+claiming a review of this SHA before it existed; the fifth is the `state` echo
+below. All but the last are corrected here, and the corrections are reviewed
+again at the resulting SHA.
+
+**Deferred, with an issue.** `state` still echoes `content_excerpt` when
+decisioning is disabled, so the panel's "What was sent" summary describes text
+that was prepared but never sent. That is NEX-150 behaviour, not this change, and
+it is tracked as issue #78 rather than fixed here.
 
 ### Integration
 

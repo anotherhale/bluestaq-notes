@@ -57,6 +57,7 @@ describe("JudgmentPanel", () => {
       // The shape a disabled review actually has: the scope allows text, the
       // switch is off, so nothing was sent and the server reports no cut.
       enabled: false,
+      outcome: "abstained",
       accepted: false,
       abstention_reason: "disabled",
       scope: "excerpts",

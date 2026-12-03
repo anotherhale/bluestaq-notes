@@ -1050,12 +1050,14 @@ cut is visible on both sides of the boundary, and a long excerpt is sent cut
 rather than withheld. `TestBoundedText` pins the two properties (mark present,
 value within the cap).
 
-Mutation counts are a property of the suite, so they are quoted with the scope
-they were measured in. On the committed content: replacing the renderer with a
-hard cut (no word boundary, no mark) fails **six** tests; dropping only the
-ellipsis fails **five**. Earlier numbers are historical, not current — four at
-`dd8a4f3` (a smaller suite), and five at `6f12809` for a slice-at-limit mutation
-that kept the word-boundary logic (measured repo-wide by THEMIS).
+Mutation counts are a property of the suite *and* of the mutation, so both are
+named. On the committed content (3 196 tests): replacing the renderer with
+`return text[:limit]` — no word boundary, no mark — fails **five**; dropping only
+the ellipsis fails **five**; appending the mark past the cap
+(`text[:limit] + "…"`, the original Ask defect) fails **six**. Earlier numbers are
+historical, not current: four at `dd8a4f3` (a smaller suite), and five at
+`6f12809` for a slice-at-limit mutation that kept the word-boundary logic
+(measured repo-wide by THEMIS).
 
 **What the review added.** THEMIS found that three of the properties this decision
 relies on were asserted by tests that pass without them: the word-boundary case

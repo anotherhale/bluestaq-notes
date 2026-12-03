@@ -5627,9 +5627,10 @@ withheld instead of sent.
 **Outcome:** delivered as `bounded_text` in `domain/agent/context.py`;
 `ask._bounded` and `evidence._bounded` delegate to it; `plain_text` uses it and
 `NoteJudgment.excerpt_truncated` reports the cut. `TestBoundedText` plus the
-note-judgment and panel tests pin it. Mutation counts are quoted with the suite
-they were measured in: on the committed content a hard cut fails six tests and a
-dropped mark fails five; four was the count at `dd8a4f3`, before the tests
+note-judgment and panel tests pin it. Mutation counts are quoted with the suite and
+the mutation they were measured on: on the committed content (3 196 tests) a
+`return text[:limit]` cut fails five, a dropped mark fails five, and a mark
+appended past the cap fails six; four was the count at `dd8a4f3`, before the tests
 strengthened. See D-115 and `EXECUTION_LOG.md` run `NEX-2026-12-02-09`.
 
 **Note:** the pre-existing `evidence._bounded` could return 201 characters, and a
