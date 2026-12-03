@@ -756,8 +756,11 @@ claim: a `decided` answer below the threshold, a provider error, or a provider
 The provider sees an **envelope, not the note**. `scope` is `none` by default
 (metadata only); note text is included only when the operator sets
 `ASK_JUDGMENT_SCOPE=excerpts`, the same switch Ask uses, and then only a bounded
-plain-text excerpt. `state` is echoed so a reviewer can see exactly what left the
-process. No user id, note id or organisation id is ever sent.
+plain-text excerpt. `state` is echoed so a reviewer can see what the request
+carries. When decisioning is disabled the excerpt is still present in `state`
+though no provider was called — the echo is the *prepared* envelope, and issue
+#78 tracks making that distinction explicit. No user id, note id or organisation
+id is ever sent.
 
 `excerpt_truncated` says whether that excerpt was **cut** at the disclosure cap
 (200 characters, the context field cap). The cut is marked in the text itself with

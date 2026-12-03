@@ -16,6 +16,23 @@ async function clientWithNote(): Promise<{ api: FakeApiClient; noteId: string }>
   return { api, noteId: note.id };
 }
 
+/** The fields an `excerpts`-scope review adds: the text is echoed in `state`. */
+function excerptsState(excerpt: string, overrides: Record<string, unknown> = {}) {
+  return {
+    scope: "excerpts",
+    state: `caller_is_owner: true\ncollaborator_count: 0\ncontent_excerpt: ${excerpt}\nnote_age_days: 0\nnote_title: Vendor renewal\nsharing_scope: owner_only`,
+    state_fields: [
+      "caller_is_owner",
+      "collaborator_count",
+      "content_excerpt",
+      "note_age_days",
+      "note_title",
+      "sharing_scope",
+    ],
+    ...overrides,
+  };
+}
+
 describe("JudgmentPanel", () => {
   it("shows the provider's opinion with confidence, threshold, and evidence", async () => {
     const { api, noteId } = await clientWithNote();
@@ -36,8 +53,7 @@ describe("JudgmentPanel", () => {
     const answer = api.reviewNote.bind(api);
     api.reviewNote = async (id, question) => ({
       ...(await answer(id, question)),
-      scope: "excerpts",
-      excerpt_truncated: true,
+      ...excerptsState("…", { excerpt_truncated: true }),
     });
     const user = userEvent.setup();
     render(<JudgmentPanel api={api} noteId={noteId} noteTitle="Vendor renewal" />);
@@ -55,13 +71,15 @@ describe("JudgmentPanel", () => {
     api.reviewNote = async (id, question) => ({
       ...(await answer(id, question)),
       // The shape a disabled review actually has: the scope allows text, the
-      // switch is off, so nothing was sent and the server reports no cut.
+      // switch is off, so nothing was sent and the server reports no cut. The
+      // excerpt is still echoed (issue #78), which is why it is in state here.
+      ...excerptsState("…", { excerpt_truncated: false }),
       enabled: false,
       outcome: "abstained",
       accepted: false,
+      confidence: 0,
+      latency_ms: 0,
       abstention_reason: "disabled",
-      scope: "excerpts",
-      excerpt_truncated: false,
       explanation: "Withheld: decisioning is disabled, so no provider was asked.",
     });
     const user = userEvent.setup();

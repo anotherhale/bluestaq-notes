@@ -15972,8 +15972,17 @@ CRITICAL or HIGH, five LOW. Two were the count above and a collected-count that
 said 3195 where this content collects 3196; one was a panel fixture that still
 left `outcome: "decided"` beside a `disabled` abstention; one was the docs
 claiming a review of this SHA before it existed; the fifth is the `state` echo
-below. All but the last are corrected here, and the corrections are reviewed
-again at the resulting SHA.
+below. All but the last are corrected here.
+
+**Second remediation.** A further review of the correction returned
+`APPROVE_WITH_NOTES` with three LOW: the panel fixtures still carried an
+`excerpts` scope without the `content_excerpt` that scope implies (and a disabled
+response's zero confidence and latency); `docs/API.md` still said `state` shows
+"exactly what left the process", which is false while decisioning is disabled; and
+the sentence below claimed a review of the resulting SHA in the present tense.
+The fixtures now go through an `excerptsState` helper that mirrors the real
+envelope, `API.md` distinguishes the prepared envelope from the sent one, and this
+paragraph describes the review that exists rather than one that is expected.
 
 **Deferred, with an issue.** `state` still echoes `content_excerpt` when
 decisioning is disabled, so the panel's "What was sent" summary describes text
