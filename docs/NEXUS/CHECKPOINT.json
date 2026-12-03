@@ -1,12 +1,12 @@
 {
-  "active_task": "NEX-81 -- permission-aware multi-note context for Jev; branch feat/nex-81-multi-note-context, base 17a3f44, implementation 9d761e0. IMPLEMENTED with green local gates; THEMIS review at this HEAD and the PR to ai-dev are pending.",
+  "active_task": "No active implementation task. NEX-81 is merged and CI-verified on ai-dev; issue #81 remains open pending explicit demo acceptance.",
   "blockers": [
     "Issue #7: still no authoritative vendor contract for Jev/System One. The adapter has now been observed against the live endpoint for every shape the catalogue emits, but an observation is not a contract and no data-handling term has been agreed for note text leaving the process.",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
-  "branch": "feat/nex-81-multi-note-context",
-  "ci_status": "Not yet run for 23f5f62. Local gates are green (ruff format --check, ruff check, mypy, full pytest, frontend typecheck/lint/tests/build); CI will run when the branch is pushed.",
-  "commit": "9d761e0c0579a1035ea8783a0cef5361b2c9e52b",
+  "branch": "ai-dev",
+  "ci_status": "PASSED on post-merge ai-dev commit cb2ef32cd74e6a4b67473c6a4ef95f6f5c1823de; GitHub Actions run 47223864129 completed/success.",
+  "commit": "cb2ef32cd74e6a4b67473c6a4ef95f6f5c1823de",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -183,7 +183,7 @@
       "title": "A state-aware decision provider behind the vendor-neutral port",
       "verdict": "APPROVE_WITH_NOTES"
     },
-    "NEX-145 (PR #71, 92ba9d2): replaced the NEXUS skills with the Pantheon framework \u2014 nine skills installed and adapted from anotherhale/orynth @ eaa34e3, five nexus-* directories and NEXUS.md removed, enforcement kept, policy check widened, structural test added.",
+    "NEX-145 (PR #71, 92ba9d2): replaced the NEXUS skills with the Pantheon framework — nine skills installed and adapted from anotherhale/orynth @ eaa34e3, five nexus-* directories and NEXUS.md removed, enforcement kept, policy check widened, structural test added.",
     {
       "completed": "2026-12-02",
       "first_review_sha": "f71f101bac743d8b99eeb3a33eb5a05202a5772c",
@@ -248,18 +248,43 @@
       "reviewed_sha": "48c36cb3898742ddd16b254650069684e7aa7572",
       "title": "Ask the judgment provider about one authorized note, end to end",
       "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "id": "NEX-81",
+      "issue": 81,
+      "title": "Permission-aware multi-note context for Jev",
+      "completed": "2026-12-03",
+      "branch": "feat/nex-81-multi-note-context",
+      "base_commit": "17a3f44",
+      "implementation_review_sha": "05cf05c7147f1acd14c7d201f20fb6124d8ec08f",
+      "review_verdict": "APPROVE_WITH_NOTES",
+      "review_findings": "Three LOW findings; no CRITICAL or HIGH findings.",
+      "pr": 82,
+      "pr_url": "https://github.com/anotherhale/bluestaq-notes/pull/82",
+      "merge_commit": "cb2ef32cd74e6a4b67473c6a4ef95f6f5c1823de",
+      "merged_into": "ai-dev",
+      "merge_verified_by": "nexus_merge (VERIFIED)",
+      "ci_run": 47223864129,
+      "ci_result": "completed/success",
+      "main_before": "48ef6fcec86aaba99466b1e89cff3bf993b68064",
+      "main_unchanged": true,
+      "issue_status": "OPEN — awaiting explicit P0 demo acceptance",
+      "demo_walkthrough": "Not re-executed during recovery; default demo provider is deterministic stub, not live Jev.",
+      "iteration_termination": "MaxIterationsReached at 2026-12-03T16:04:29.882578; gh pr merge returned exit 0 immediately beforehand; no tool call was in flight.",
+      "summary": "P0 implementation delivered. No implementation work remains for this slice."
     }
   ],
   "decisions_this_run": [
-    "D-114 - a refusal is an answer, and an opinion is not an action (NEX-150, 48c36cb)"
+    "D-114 - a refusal is an answer, and an opinion is not an action (NEX-150, 48c36cb)",
+    "NEX-81: project/team/label/note relationships are discovery signals only and never grant note-read or external-disclosure authority; the multi-note assembler reauthorizes every candidate and applies disclosure separately."
   ],
-  "last_completed": "NEX-81 implementation head: projects, labels, note-team links and typed directed note relationships are discovery metadata, never read grants; GET /notes/{id}/context filters organization metadata to the caller orgs; MULTI_NOTE_CONTEXT_ENABLED (default false) drives a bounded assembler that re-authorizes every candidate, applies owner-only external disclosure separately, and reports only included sources. THEMIS review pending.",
-  "next_action": "Run THEMIS independent review at 9d761e0c0579a1035ea8783a0cef5361b2c9e52b, record the verdict, then push feat/nex-81-multi-note-context and open a PR targeting ai-dev.",
+  "last_completed": "NEX-81 VERIFIED / MERGED: PR #82 squash-merged to ai-dev at cb2ef32cd74e6a4b67473c6a4ef95f6f5c1823de. THEMIS APPROVE_WITH_NOTES at 05cf05c7147f1acd14c7d201f20fb6124d8ec08f (three LOW findings, no CRITICAL/HIGH); reviewed tree byte-identical to squash tree. Post-merge CI run 47223864129 completed/success. Issue #81 remains open pending explicit P0 demo acceptance. Live walkthrough not re-executed during recovery; demo provider is deterministic stub.",
+  "next_action": "Run the documented NEX-81 showcase walkthrough and explicitly assess the P0 demo acceptance criteria. Keep issue #81 open until the owner confirms those criteria. No further implementation work is authorized or required for the P0 slice.",
   "next_recommended": "The highest-value owner decision is #62 re-slicing; the next autonomous engineering candidate is a per-test reset strategy for the PostgreSQL full suite.",
-  "next_task": "NEX-81: THEMIS review at 9d761e0c0579a1035ea8783a0cef5361b2c9e52b, then PR to ai-dev. No merge to main.",
-  "pr_state": "No PR opened yet for feat/nex-81-multi-note-context. Branch is local and unpushed.",
-  "product_commit": "9d761e0c0579a1035ea8783a0cef5361b2c9e52b",
-  "product_commit_note": "NEX-81 implementation head, branched from ai-dev at 17a3f44. Not merged; THEMIS review and PR integration are still pending.",
+  "next_task": "No NEX-81 implementation task remains. Optional: execute and record the live showcase walkthrough; then obtain owner confirmation of demo acceptance before closing issue #81. Do not merge to main.",
+  "pr_state": "PR #82 MERGED into ai-dev as squash commit cb2ef32cd74e6a4b67473c6a4ef95f6f5c1823de. Remote feature branch deleted after merge.",
+  "product_commit": "cb2ef32cd74e6a4b67473c6a4ef95f6f5c1823de",
+  "product_commit_note": "NEX-81 reviewed tree at 05cf05c7147f1acd14c7d201f20fb6124d8ec08f is byte-identical to squash merge cb2ef32cd74e6a4b67473c6a4ef95f6f5c1823de on ai-dev. PR #82 merged; main unchanged.",
   "project_phase": "NEX-150 (PR #76, 921f036) - the judgment provider can be asked about one authorized note, end to end, and the live endpoint answered; NEX-149 (PR #75, c47fc06) - nexus_merge anchors its release check to release_head.",
   "push_status": "PR #76 merged to ai-dev as 921f036; main untouched at 48ef6fc.",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
@@ -276,8 +301,8 @@
     "A note excerpt is truncated to MAX_FIELD_VALUE_LENGTH before the envelope sees it, so an over-cap excerpt is silently a prefix and never appears in over_cap_context_fields (THEMIS LOW on PR #76).",
     "tools/verify_jev_live.py is a manual observation, not a gate: it needs an API key and a reachable endpoint, and CI never runs it."
   ],
-  "run_id": "NEX-2026-12-02-08",
-  "run_summary": "Closed the last place where a merge gate took its evidence from the caller: the release before-state is now the head the previous verification recorded, so copying the live main proves nothing and a main that moved surfaces as RELEASE_MOVED. THEMIS APPROVE_WITH_NOTES at 775ca60, integrated as c47fc06, verified with main unchanged.",
+  "run_id": "NEX-2026-12-03-NEX81-INTEGRATION",
+  "run_summary": "NEX-81 merged into ai-dev; THEMIS exact-tree review and post-merge CI verified. The final merge command completed immediately before OpenHands reached its 500-iteration limit. No implementation work was lost. Issue #81 remains open pending explicit demo acceptance.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
   "task_statuses": {
