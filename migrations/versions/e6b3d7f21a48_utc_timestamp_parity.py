@@ -20,8 +20,15 @@ timezone: the values were written as UTC instants, so their UTC wall-clock readi
 is what a naive UTC column should hold. A bare ``ALTER COLUMN ... TYPE timestamp``
 would reinterpret them in the session timezone and move the data.
 
-No row changes meaning and nothing is lost. SQLite needs no work: its columns are
-typeless, and a batch rebuild would be pure churn.
+This does **not** repair rows already written through a non-UTC session. Such a
+row's stored instant was shifted on the way in, and the value the application
+originally bound is not recoverable from it. Converting by UTC keeps the instant
+the application has been reading all along, so no row changes under the
+application's eyes, and no new row can be shifted. A deployment that needs the
+old values corrected has to know what wrote them; the schema cannot guess.
+
+SQLite needs no work: its columns are typeless, and a batch rebuild would be pure
+churn.
 
 Revision ID: e6b3d7f21a48
 Revises: a4d8e2f61c73
