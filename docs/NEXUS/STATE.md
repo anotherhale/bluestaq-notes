@@ -4039,3 +4039,14 @@ No NEXUS delivery debt remains through NEX-092. The next run starts clean:
 
 **Do not redo** NEX-092 or anything before it. **Do not** re-append NEX-079…NEX-092 to PR #5's body —
 all of them are already in it.
+
+
+## Latest — NEX-81 (PR #82) — permission-aware multi-note context for Jev
+
+**Status: MERGED + CI VERIFIED on `ai-dev`; demo acceptance remains owner-pending.** PR [#82](https://github.com/anotherhale/bluestaq-notes/pull/82) was squash-merged at `cb2ef32cd74e6a4b67473c6a4ef95f6f5c1823de` (parent `17a3f44`). The exact implementation tree reviewed by THEMIS at `05cf05c7147f1acd14c7d201f20fb6124d8ec08f` is byte-identical to the squash tree. THEMIS verdict: `APPROVE_WITH_NOTES`, three LOW findings, no CRITICAL/HIGH. Post-merge GitHub Actions run `47223864129` completed successfully. `main` remains unchanged at `48ef6fcec86aaba99466b1e89cff3bf993b68064`.
+
+The P0 slice adds organization-scoped Projects and Labels, note-project/team/label associations, typed directed note relationships, a bounded multi-note context assembler, per-candidate note-read authorization, separate owner-only external disclosure, context/provenance API and UI, showcase seed data, and a documented demo walkthrough. Association metadata is discovery-only; it never grants read or disclosure authority. The reported default demo provider is the deterministic stub, not live Jev.
+
+The OpenHands run ended with `MaxIterationsReached` at `2026-12-03T16:04:29.882578`, but `gh pr merge 82 --squash --delete-branch` returned exit 0 immediately beforehand; no operation remained in flight and no implementation work was lost.
+
+**Issue #81 intentionally remains OPEN** until the owner explicitly confirms the P0 demo acceptance criteria. The live showcase walkthrough was not re-executed during recovery. No further implementation work is authorized or required for this P0 slice.
