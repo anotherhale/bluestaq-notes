@@ -57,6 +57,13 @@ fixes both. This is covered by a regression test that runs on both providers.
 
 - Reviewers can run everything on SQLite with no setup; PostgreSQL integration
   tests run with `TEST_POSTGRESQL_URL` set (see README).
+- The parity claim is **enforced, not asserted**. CI builds the schema with
+  Alembic on PostgreSQL and runs `alembic check` there and on SQLite
+  (`backend-postgres` job). Revision `e6b3d7f21a48` exists because three
+  migrations declared `DateTime(timezone=True)` while the models declared
+  `UTCDateTime`: SQLite stores both the same way and could not see the
+  difference, PostgreSQL could, and on PostgreSQL a timezone-aware column
+  reinterprets the naive UTC value `UTCDateTime` binds.
 - The migration is identical for both providers (`alembic check` reports no
   drift on either).
 

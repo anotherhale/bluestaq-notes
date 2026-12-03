@@ -310,9 +310,12 @@ mypy
 | API — folders, stars, search, move | `tests/api/test_folders_stars_search.py` | 27 |
 | Architecture (layering) | `tests/architecture/test_layering.py` | 4 |
 
-**Result (SQLite): `205 passed, 4 skipped`** — the 4 skipped are the PostgreSQL
-integration tests. **With `TEST_POSTGRESQL_URL` set: the 4 PostgreSQL tests
-pass.**
+**Result (SQLite): `3151 passed, 4 skipped`** — the 4 skipped are the PostgreSQL
+integration tests, which need a server. **With `TEST_POSTGRESQL_URL` set they
+pass, and CI runs them in the `backend-postgres` job**, which also builds the
+schema with Alembic on PostgreSQL and asserts `alembic check` reports no drift on
+either provider. The per-file counts above are the suite's shape at the time of
+the original hardening and are not maintained; `pytest` is the source of truth.
 
 ### Frontend tests
 
