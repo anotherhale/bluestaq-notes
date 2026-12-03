@@ -31,17 +31,23 @@ export function JudgmentPanel({ api, noteId, noteTitle }: JudgmentPanelProps) {
   // compares before it shows anything.
   const [result, setResult] = useState<{ noteId: string; judgment: NoteJudgment } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Scoped to the note for the same reason the result is: a failure from one
+  // note's review is not a statement about the note on screen now.
+  const [failure, setFailure] = useState<{ noteId: string; message: string } | null>(null);
 
   const judgment = result?.noteId === noteId ? result.judgment : null;
+  const error = failure?.noteId === noteId ? failure.message : null;
 
   const run = async () => {
     setLoading(true);
-    setError(null);
+    setFailure(null);
     try {
       setResult({ noteId, judgment: await api.reviewNote(noteId, question) });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The review failed.");
+      setFailure({
+        noteId,
+        message: caught instanceof Error ? caught.message : "The review failed.",
+      });
     } finally {
       setLoading(false);
     }

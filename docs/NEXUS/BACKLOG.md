@@ -5587,9 +5587,10 @@ it to turn issue #7's "no live call is recorded" into an observation.
   decision to use it (`accepted`, `abstention_reason`, `explanation`).
 - The frontend can show the opinion without ever presenting it as a decision.
 
-**Outcome:** delivered end to end and exercised against the live endpoint. Two
+**Outcome:** delivered end to end and exercised against the live endpoint. Three
 defects were found in review and fixed with mutation-proven tests: a stale opinion
-rendered under the wrong note, and `enabled` asserted rather than derived. See
+rendered under the wrong note, `enabled` asserted rather than derived, and a
+failure banner that outlived the note it described. See
 `EXECUTION_LOG.md` run `NEX-2026-12-02-08` and D-114.
 
 **Still open:** issue #7. A live observation is not a vendor contract; shapes the

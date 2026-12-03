@@ -15719,7 +15719,7 @@ editor: a question select, one button, the outcome with its confidence against t
 threshold, the provider and model, the latency, and a collapsible "What was sent".
 It renders no permission controls and writes nothing.
 
-### Two defects found by review, both fixed and mutation-proven
+### Three defects found by review, all fixed and mutation-proven
 
 1. **A stale opinion could be shown under the wrong note.** The panel held the
    result in state and rendered it whenever present, so switching notes left the
@@ -15730,6 +15730,16 @@ It renders no permission controls and writes nothing.
    note"* fails against the previous code.
 2. **`enabled` was asserted, not derived** (above), fixed by threading
    `EvaluateDecision.enabled` through.
+3. **A failure carried over to the next note.** The error banner was plain state,
+   so a 404 from one note's review stayed on screen after switching notes and
+   read as a statement about the note now displayed. It is scoped to the note it
+   came from, like the result, and *"does not carry a failure from one note to
+   the next"* fails against the previous code.
+
+The pattern behind 1 and 3 is the same and worth naming: an asynchronous answer
+in a panel that outlives the thing it describes must carry the identity of that
+thing. Both were found by asking "what does this render after the user clicks a
+different note?", not by a test that already existed.
 
 ### Validation
 
@@ -15740,7 +15750,7 @@ It renders no permission controls and writes nothing.
 | `mypy` | no issues in 206 source files |
 | `pytest` | **3185 tests, 0 failed, 0 errors, 7 skipped**, exit 0 (JUnit counts, not a watch exit code) |
 | frontend `typecheck` / `lint` / `build` | exit 0 |
-| frontend `test` | **422 tests in 36 files**, all passing |
+| frontend `test` | **423 tests in 36 files**, all passing |
 
 **Live, against the real endpoint** (`DECISIONING_ENABLED=true`,
 `DECISIONING_PROVIDER=systemone`, `jev-1.13-free`, `ASK_JUDGMENT_SCOPE=excerpts`,

@@ -60,6 +60,22 @@ describe("JudgmentPanel", () => {
     expect(screen.queryByText(/Suggests:/)).not.toBeInTheDocument();
   });
 
+  it("does not carry a failure from one note to the next", async () => {
+    const { api, noteId } = await clientWithNote();
+    api.selectIdentity(BOB);
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <JudgmentPanel api={api} noteId={noteId} noteTitle="Vendor renewal" />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Get a second opinion" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    rerender(<JudgmentPanel api={api} noteId="a-different-note" noteTitle="Other" />);
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("reports a failure instead of showing a stale opinion", async () => {
     const { api, noteId } = await clientWithNote();
     // Another identity cannot read the note, so the server answers 404.
