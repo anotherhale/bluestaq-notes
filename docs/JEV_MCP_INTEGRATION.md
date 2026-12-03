@@ -211,16 +211,52 @@ What is **not** verified:
   questions, `noul` / `choice` / `score` answers, probability distributions,
   `|2p - 1|` as the confidence for a yes/no answer, and an expected rubric level
   rescaled by `len(rubric) - 1`. **No authoritative vendor contract for that
-  shape is present in this repository, and no live request is recorded here.** The
-  adapter's tests use `httpx.MockTransport`; no test makes a live call.
+  shape is present in this repository.** The adapter's tests use
+  `httpx.MockTransport`; no test makes a live call.
 - **The endpoint and model defaults** (`https://opencode.ai/inference/systemone/v1/systemone`,
   `jev-1.13-free`) are the values recorded in the adapter, not a deployment that
   has answered.
 
-Consequence: `DECISIONING_PROVIDER=systemone` is not a working production
-integration until a recorded live request/response and a conformance run against
-it exist. The default adapter remains the offline stub, which abstains under any
-real threshold. What unblocks it is the same list as §6, plus that recording.
+### 6.1.1 What NEX-150 changed: the shape is now observed, not assumed
+
+Two things were wrong with the paragraph above, and NEX-150 fixed both.
+
+*The adapter had no product caller.* `POST /api/v1/decisioning/notes/{id}/review`
+now exists (`ReviewNoteWithJudgment`), so the adapter can be asked about a real
+record through the real HTTP surface — not only by the synthetic scenario.
+
+*A refusal had no reason of its own.* Jev answers a declined question with
+`{"type": "refusal"}`, and the adapter reported that as `MALFORMED_OUTPUT`, which
+sends an operator to look for a parsing bug. It is now `PROVIDER_REFUSED`: the
+provider was reached, understood the question, and declined.
+
+*The shape was then observed.* `tools/verify_jev_live.py` drives the real adapter
+and the real use case against the live endpoint, and all seven cases pass
+(`noul`, `choice` and `score` mappings, low-confidence abstention, a refusal, a
+malformed answer, and an HTTP error). Through the API, a real note review returned
+`choice=low_risk` at confidence 0.68 with the full probability distribution, and
+`score=0.83` for `scrutiny_required`, in 172–347 ms:
+
+```
+POST /api/v1/decisioning/notes/{id}/review?question=scrutiny_required
+{"outcome":"decided","accepted":true,"score":0.83,"confidence":0.66,"latency_ms":172.11}
+```
+
+What this **does not** establish, and what keeps issue #7 open:
+
+- It is a **recorded observation of one deployment answering**, not a contract.
+  Nothing here says the shape is stable, versioned, or complete — a field that
+  this adapter never sends or reads is still unverified by construction.
+- The observation is of the shapes the catalogue emits today. A new question kind,
+  or a vendor change to `state`, `answers` or the rubric encoding, would be found
+  by a future run, not by a contract test.
+- No rate limit, quota, retention or data-handling term has been agreed for note
+  text leaving the process, which is why `ASK_JUDGMENT_SCOPE` defaults to `none`.
+
+Consequence: `DECISIONING_PROVIDER=systemone` is a **working, observed**
+integration for the shapes exercised above, and the default adapter remains the
+offline stub. What issue #7 still needs is an authoritative vendor contract —
+the same list as §6, plus that document.
 
 ## 7. Testing and evidence
 

@@ -21,6 +21,7 @@ from notes_service.application.use_cases.decisioning_demo import (
     ScenarioQuestionResult,
     ScenarioResult,
 )
+from notes_service.application.use_cases.note_judgment import NoteJudgment
 from notes_service.application.use_cases.operator_access_report import OperatorAccessSnapshot
 from notes_service.application.use_cases.operator_access_retention import (
     OperatorAccessPurgeResult,
@@ -1054,6 +1055,72 @@ class DecisioningScenarioResponse(ResponseModel):
                 DecisioningScenarioQuestionResponse.from_domain(question)
                 for question in result.questions
             ],
+        )
+
+
+class NoteJudgmentResponse(ResponseModel):
+    """One advisory opinion about one note, with the evidence behind it.
+
+    ``advisory_only`` is stated in the payload rather than left to the client to
+    remember: this is an opinion, and the note's authorization is untouched by it.
+    ``state`` is the approved context the provider was shown — the caller may
+    already read the note, so echoing it discloses nothing new and lets a reviewer
+    see exactly what left the process.
+    """
+
+    note_id: str
+    note_version: int
+    question: str
+    prompt: str
+    advisory_only: bool = True
+    provider_name: str
+    model: str | None = None
+    enabled: bool
+    outcome: str
+    accepted: bool
+    confidence: float
+    threshold: float
+    score: float | None = None
+    choice: str | None = None
+    probabilities: list[tuple[str, float]] = Field(default_factory=list)
+    abstention_reason: str | None = None
+    explanation: str
+    context_hash: str
+    latency_ms: float
+    scope: str
+    state: str
+    state_fields: list[str]
+    excluded_context_fields: list[str] = Field(default_factory=list)
+    over_cap_context_fields: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def from_domain(cls, result: NoteJudgment) -> NoteJudgmentResponse:
+        return cls(
+            note_id=result.note_id,
+            note_version=result.note_version,
+            question=result.question,
+            prompt=result.prompt,
+            provider_name=result.provider_name,
+            model=result.model,
+            enabled=result.enabled,
+            outcome=result.outcome,
+            accepted=result.accepted,
+            confidence=result.confidence,
+            threshold=result.threshold,
+            score=result.score,
+            choice=result.choice,
+            probabilities=list(result.probabilities),
+            abstention_reason=(
+                result.abstention_reason.value if result.abstention_reason is not None else None
+            ),
+            explanation=result.explanation,
+            context_hash=result.context_hash,
+            latency_ms=result.latency_ms,
+            scope=result.scope,
+            state=result.state,
+            state_fields=list(result.state_fields),
+            excluded_context_fields=list(result.excluded_context_fields),
+            over_cap_context_fields=list(result.over_cap_context_fields),
         )
 
 

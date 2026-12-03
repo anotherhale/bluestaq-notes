@@ -365,6 +365,30 @@ def test_envelope_without_our_answer_abstains(payload: dict[str, Any]) -> None:
     assert decision.reason is AbstentionReason.MALFORMED_OUTPUT
 
 
+def test_a_refusal_is_its_own_reason_not_a_malformed_answer() -> None:
+    """The model declining is a legal answer, and must not look like a bug.
+
+    Jev can answer any question with ``{"type": "refusal"}``. Reporting that as
+    ``MALFORMED_OUTPUT`` would send an operator hunting a parsing bug, and as
+    ``PROVIDER_ERROR`` would send them hunting an outage. It is neither: the
+    provider was reached, understood the question, and declined.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": "jev-1.13-free",
+                "answers": {QUESTION_ID: {"type": "refusal"}},
+            },
+        )
+
+    decision = _provider(handler).decide(_choice_request())
+
+    assert decision.outcome is DecisionOutcome.ABSTAINED
+    assert decision.reason is AbstentionReason.PROVIDER_REFUSED
+
+
 def test_non_json_body_abstains() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"<html>gateway</html>")

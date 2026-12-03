@@ -45,6 +45,8 @@ import type {
   NoteCreateInput,
   NoteList,
   NoteListQuery,
+  NoteJudgment,
+  NoteJudgmentQuestion,
   NoteMoveInput,
   NoteUpdateInput,
   OrganizationList,
@@ -95,6 +97,12 @@ export interface NotesApi {
   listNotes(query?: NoteListQuery): Promise<NoteList>;
   createNote(input: NoteCreateInput): Promise<Note>;
   getNote(noteId: string): Promise<Note>;
+  /**
+   * Ask the configured judgment provider one closed question about a note the
+   * caller can read. The answer is advisory: it grants nothing and writes
+   * nothing. An unreadable note is a 404, exactly as `getNote` would be.
+   */
+  reviewNote(noteId: string, question?: NoteJudgmentQuestion): Promise<NoteJudgment>;
   updateNote(noteId: string, input: NoteUpdateInput): Promise<Note>;
   deleteNote(noteId: string): Promise<void>;
   moveNote(noteId: string, input: NoteMoveInput): Promise<Note>;
@@ -537,6 +545,14 @@ export class HttpNotesApi implements NotesApi {
 
   getNote(noteId: string): Promise<Note> {
     return this.request<Note>("GET", `/api/v1/notes/${encodeURIComponent(noteId)}`);
+  }
+
+  reviewNote(noteId: string, question?: NoteJudgmentQuestion): Promise<NoteJudgment> {
+    const query = question ? `?question=${encodeURIComponent(question)}` : "";
+    return this.request<NoteJudgment>(
+      "POST",
+      `/api/v1/decisioning/notes/${encodeURIComponent(noteId)}/review${query}`,
+    );
   }
 
   updateNote(noteId: string, input: NoteUpdateInput): Promise<Note> {

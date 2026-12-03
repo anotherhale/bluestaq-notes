@@ -54,6 +54,8 @@ import type {
   MembershipStatus,
   Note,
   NoteCreateInput,
+  NoteJudgment,
+  NoteJudgmentQuestion,
   NoteList,
   NoteListQuery,
   NoteMoveInput,
@@ -879,6 +881,58 @@ export class FakeApiClient implements NotesApi {
       ...note,
       is_starred: this.isStarred(noteId, userId),
       caller_permission: this.callerPermission(noteId, userId),
+    };
+  }
+
+  /**
+   * Mirrors the backend: authorization first (404 for an unreadable note), then
+   * a deterministic advisory. The double reports `advisory_only: true` and the
+   * same explanation shape, so a component cannot come to depend on a response
+   * the real route never produces.
+   */
+  async reviewNote(noteId: string, question?: NoteJudgmentQuestion): Promise<NoteJudgment> {
+    this.guard();
+    const userId = this.currentUserId();
+    const note = this.requireNote(noteId);
+    if (!this.canRead(noteId, userId)) throw notFound();
+    const asked = question ?? "sharing_risk_category";
+    const ownerOnly = !this.permissions.some((permission) => permission.note_id === noteId);
+    const choice = asked === "sharing_risk_category" ? "low_risk" : null;
+    const confidence = 0.8;
+    const threshold = 0.5;
+    const accepted = confidence >= threshold;
+    return {
+      note_id: noteId,
+      note_version: note.version,
+      question: asked,
+      prompt:
+        asked === "sharing_risk_category"
+          ? "Which risk category best describes this sharing operation?"
+          : "Does this request warrant additional human scrutiny beyond the standard review path?",
+      advisory_only: true,
+      provider_name: "stub",
+      model: null,
+      enabled: true,
+      outcome: accepted ? "decided" : "abstained",
+      accepted,
+      confidence,
+      threshold,
+      score: asked === "scrutiny_required" ? 0.8 : null,
+      choice,
+      probabilities: choice ? [[choice, 0.8]] : [],
+      abstention_reason: accepted ? null : "low_confidence",
+      explanation: accepted
+        ? `Advisory only: confidence ${confidence.toFixed(2)} is at or above the threshold ${threshold.toFixed(2)}. Authorization is unchanged and a human still decides.`
+        : `Withheld: confidence ${confidence.toFixed(2)} is below the threshold ${threshold.toFixed(2)}, so this is treated as no opinion.`,
+      context_hash: "0".repeat(64),
+      latency_ms: 1,
+      scope: "none",
+      state: `caller_is_owner: ${note.owner_id === userId ? "true" : "false"}\nsharing_scope: ${
+        ownerOnly ? "owner_only" : "shared"
+      }\nnote_title: ${note.title}`,
+      state_fields: ["caller_is_owner", "note_title", "sharing_scope"],
+      excluded_context_fields: [],
+      over_cap_context_fields: [],
     };
   }
 

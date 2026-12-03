@@ -303,6 +303,10 @@ class AbstentionReason(StrEnum):
     MALFORMED_OUTPUT = "malformed_output"
     #: The provider answered, but below the caller's confidence threshold.
     LOW_CONFIDENCE = "low_confidence"
+    #: The provider declined to answer. System One models return a ``refusal``
+    #: answer rather than a value, and that is a legal answer to the question —
+    #: not a malformed one and not an outage — so it gets its own reason.
+    PROVIDER_REFUSED = "provider_refused"
 
 
 def _validate_probabilities(probabilities: tuple[tuple[str, float], ...]) -> None:

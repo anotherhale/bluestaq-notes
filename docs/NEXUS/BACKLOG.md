@@ -5556,3 +5556,42 @@ tool. Full suite 3163 passed / 7 skipped.
 **Consequence to remember:** an owner promotion of `ai-dev` into `main` now
 reports `RELEASE_MOVED` on the next verification. That is intended — the boundary
 moved, and the record must be advanced deliberately.
+
+---
+
+## NEX-150 — Ask the judgment provider about one authorized note (issue #7, PR #76)
+
+| Field | Value |
+| --- | --- |
+| Phase | 5 — product surface (System One decisioning) |
+| Priority | P1 |
+| Status | **VERIFIED** |
+| Dependencies | NEX-140 (the System One adapter), ADR-012 (context assembly before judgment) |
+
+**Objective:** the decisioning stack had no caller that reads a record. Give the
+product one — a closed question about a note the caller may already read — and use
+it to turn issue #7's "no live call is recorded" into an observation.
+
+**Acceptance criteria**
+
+- `POST /api/v1/decisioning/notes/{note_id}/review` asks the configured provider
+  one question about one note.
+- An unreadable or malformed note id is `404`, and nothing about the note reaches
+  the provider (same authorization path as `GET /notes/{id}`).
+- The question is a name from a closed set; anything else is `422`.
+- Note text travels only under `ASK_JUDGMENT_SCOPE=excerpts`, and the approved
+  state is echoed in the response.
+- A provider refusal abstains as `PROVIDER_REFUSED`, distinct from malformed
+  output and from an unreachable provider.
+- The response distinguishes the provider's answer from the application's
+  decision to use it (`accepted`, `abstention_reason`, `explanation`).
+- The frontend can show the opinion without ever presenting it as a decision.
+
+**Outcome:** delivered end to end and exercised against the live endpoint. Two
+defects were found in review and fixed with mutation-proven tests: a stale opinion
+rendered under the wrong note, and `enabled` asserted rather than derived. See
+`EXECUTION_LOG.md` run `NEX-2026-12-02-08` and D-114.
+
+**Still open:** issue #7. A live observation is not a vendor contract; shapes the
+adapter never exercises remain unverified, and no data-handling term has been
+agreed for note text leaving the process.

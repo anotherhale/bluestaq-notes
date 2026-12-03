@@ -737,3 +737,41 @@ export interface AskInput {
   history?: string[];
 }
 
+
+/**
+ * `POST /api/v1/decisioning/notes/{id}/review` (`NoteJudgmentResponse`).
+ *
+ * An advisory opinion about one note the caller can read. `advisory_only` is
+ * always true: nothing here grants access or changes the note. `state` is the
+ * approved context the provider was shown, echoed back so a reviewer can see
+ * exactly what left the process.
+ */
+export interface NoteJudgment {
+  note_id: string;
+  note_version: number;
+  question: string;
+  prompt: string;
+  advisory_only: boolean;
+  provider_name: string;
+  model: string | null;
+  enabled: boolean;
+  outcome: string;
+  accepted: boolean;
+  confidence: number;
+  threshold: number;
+  score: number | null;
+  choice: string | null;
+  probabilities: [string, number][];
+  abstention_reason: string | null;
+  explanation: string;
+  context_hash: string;
+  latency_ms: number;
+  scope: string;
+  state: string;
+  state_fields: string[];
+  excluded_context_fields: string[];
+  over_cap_context_fields: string[];
+}
+
+/** The questions a note review may ask (mirrors the backend's closed set). */
+export type NoteJudgmentQuestion = "sharing_risk_category" | "scrutiny_required";
