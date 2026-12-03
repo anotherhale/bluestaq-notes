@@ -81,7 +81,13 @@ def bounded_text(text: str, limit: int = MAX_FIELD_VALUE_LENGTH) -> str:
     200 characters held no space, so an unbroken 5 000-character excerpt was not
     truncated — it was dropped, and the disclosure report said the field was over
     cap rather than absent by policy.
+
+    ``limit`` is a disclosure decision, so a non-positive one is a caller bug
+    rather than something to clamp: silently returning ``""`` would disclose
+    nothing while looking like a successful bound.
     """
+    if limit < 1:
+        raise ValidationError(f"a text bound must be positive, got {limit}")
     if len(text) <= limit:
         return text
     window = text[: limit - 1]

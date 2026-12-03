@@ -1050,3 +1050,13 @@ cut is visible on both sides of the boundary, and a long excerpt is sent cut
 rather than withheld. `TestBoundedText` pins the two properties (mark present,
 value within the cap) and both mutations were run: restoring `text[:limit]` fails
 four tests, dropping the ellipsis fails four.
+
+**What the review added.** THEMIS found that three of the properties this decision
+relies on were asserted by tests that pass without them: the word-boundary case
+asserted something a hard cut also satisfies, the `scope == excerpts` guard had no
+test at all, and a non-positive limit escaped the guarantee entirely (`text[:-1]`
+is a slice, not an empty window). The guarantee is now enforced by refusing a
+non-positive limit — a disclosure bound of zero is a caller bug, and returning
+`""` would look like a successful bound — and each mutation now fails the test
+written for it. A test that survives the mutation it exists to catch is worse than
+no test: it certifies the bug.

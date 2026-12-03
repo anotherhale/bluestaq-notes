@@ -215,6 +215,20 @@ def test_a_short_excerpt_is_not_reported_as_truncated(harness: Harness) -> None:
     assert "\u2026" not in result.state
 
 
+def test_metadata_only_review_never_claims_an_excerpt_was_cut(harness: Harness) -> None:
+    alice = principal_for(ALICE)
+    note_id = harness.create_note(alice, title="Long", content="<p>" + "a" * 5000 + "</p>")
+    provider = _RecordingProvider()
+
+    result = harness.review(alice, note_id=note_id, provider=provider, scope=SCOPE_NONE)
+
+    # No text was sent, so the panel must not tell the reader an opinion is about
+    # a cut passage: there is no passage, and the provider was asked about
+    # metadata only.
+    assert "content_excerpt" not in result.state_fields
+    assert result.excerpt_truncated is False
+
+
 def test_an_unreadable_note_is_not_found_and_the_provider_is_never_asked(
     harness: Harness,
 ) -> None:

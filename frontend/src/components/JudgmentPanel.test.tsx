@@ -49,6 +49,27 @@ describe("JudgmentPanel", () => {
     expect(await screen.findByText(/cut at the disclosure limit/)).toBeInTheDocument();
   });
 
+  it("does not claim a cut excerpt when the provider was never asked", async () => {
+    const { api, noteId } = await clientWithNote();
+    const answer = api.reviewNote.bind(api);
+    api.reviewNote = async (id, question) => ({
+      ...(await answer(id, question)),
+      scope: "excerpts",
+      excerpt_truncated: true,
+      // Decisioning is switched off, so no text left the process at all.
+      accepted: false,
+      abstention_reason: "disabled",
+      explanation: "Decisioning is disabled; no opinion was requested.",
+    });
+    const user = userEvent.setup();
+    render(<JudgmentPanel api={api} noteId={noteId} noteTitle="Vendor renewal" />);
+
+    await user.click(screen.getByRole("button", { name: "Get a second opinion" }));
+
+    expect(await screen.findByText("No opinion")).toBeInTheDocument();
+    expect(screen.queryByText(/cut at the disclosure limit/)).not.toBeInTheDocument();
+  });
+
   it("asks the question the user selected", async () => {
     const { api, noteId } = await clientWithNote();
     const user = userEvent.setup();

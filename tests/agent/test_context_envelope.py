@@ -257,10 +257,17 @@ class TestBoundedText:
         assert envelope.over_cap_field_names == ()
 
     def test_a_word_boundary_is_preferred_when_one_is_available(self) -> None:
-        rendered = bounded_text("alpha beta " + "g" * 500, 20)
+        # The cut lands mid-word, so a hard slice and a word-boundary cut differ:
+        # "alpha betag…" versus "alpha…".
+        assert bounded_text("alpha betagamma", 12) == "alpha\u2026"
+        assert bounded_text("alpha beta gamma", 12) == "alpha beta\u2026"
 
-        assert rendered.endswith("\u2026")
-        assert not rendered.rstrip("\u2026").endswith(" ")
+    def test_a_non_positive_limit_is_refused(self) -> None:
+        # text[:-1] is a slice, not an empty window, so a zero limit used to
+        # return a value longer than the limit it was given.
+        for limit in (0, -1):
+            with pytest.raises(ValidationError):
+                bounded_text("abcdef", limit)
 
 
 class TestWithholdingAnOverCapValue:

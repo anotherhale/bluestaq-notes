@@ -5634,3 +5634,12 @@ tests. See D-115 and `EXECUTION_LOG.md` run `NEX-2026-12-02-09`.
 201-character field is withheld by `ContextEnvelope.from_candidates` — so a long,
 unbroken excerpt was dropped rather than truncated. This was verified against the
 envelope, not inferred.
+
+**Review:** THEMIS, at the exact head, `APPROVE_WITH_NOTES` — no CRITICAL or HIGH
+findings. The MEDIUM was a real gap in the tests, not the code: the
+`scope == excerpts` guard on `excerpt_truncated` was untested, so a metadata-only
+response could one day claim a cut when no text left the process. Remediated
+together with three LOW findings — a non-positive limit escaping the cap
+guarantee, a word-boundary test a hard cut also satisfied, and a panel notice
+shown for a `disabled` abstention — plus this run record. Every mutation now fails
+the test written for it; see D-115.

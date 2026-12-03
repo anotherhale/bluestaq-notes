@@ -15804,3 +15804,116 @@ the #2 unit/team delete candidate (product decision), and the PostgreSQL full-su
 question (needs a per-test reset strategy). Issue #18 remains tracked reliability
 work, not a prerequisite.
 
+
+---
+
+# Run NEX-2026-12-02-09 — NEX-151
+
+| Field | Value |
+| --- | --- |
+| Task | NEX-151 — one disclosure bound for note text, and a cut that shows |
+| Starting commit | `000035e` |
+| Branch | `feat/nex-151-disclosure-bound` |
+| PR | #77 → `ai-dev` |
+| Phase | 5 — product surface (System One decisioning) |
+
+### The gap
+
+THEMIS's first LOW finding on NEX-150 was exact: *the excerpt is truncated before
+the envelope, so an over-cap excerpt is silently a prefix.* Reading the two
+surfaces side by side showed it was two defects wearing one description.
+
+`application/use_cases/note_judgment.py` sliced its excerpt with
+`text[:MAX_FIELD_VALUE_LENGTH]` — a hard cut with no mark, so a provider was asked
+a question about a passage that ends mid-word and looks finished. And
+`domain/ask/evidence.py` appended `…` *after* taking `limit` characters, so it
+could render 201 characters against a 200-character cap. The second is not
+cosmetic: `ContextEnvelope.from_candidates` measures the rendered value, so a
+201-character field is classified over cap and **withheld**. Measured against the
+envelope rather than reasoned about:
+
+```
+"x" * 5000              -> len=201  included=False  over_cap=('excerpt',)
+"a"*190 + " " + "b"*200 -> len=191  included=True   over_cap=()
+```
+
+An excerpt whose first 200 characters held no space was therefore not truncated —
+it was dropped, and the disclosure report said "over cap" rather than "absent by
+policy".
+
+### What was built
+
+**One renderer, beside the cap it respects.** `bounded_text(text, limit)` in
+`domain/agent/context.py`, next to `MAX_FIELD_VALUE_LENGTH`, because the cap and
+the way to stay inside it are one decision. It truncates on a word boundary,
+always marks a cut, and takes the ellipsis out of the budget so `len(result) <=
+limit` holds. `ask._bounded` and `evidence._bounded` are now thin delegates; there
+is one implementation of "how much of this may leave".
+
+**The cut is reported, not just marked.** `NoteJudgment.excerpt_truncated` is true
+only when the scope is `excerpts` *and* the flattened content exceeded the cap;
+the schema carries it and `JudgmentPanel` says the text sent was the opening
+passage. An opinion about a passage is a different claim from an opinion about the
+note, and the reader is told which one they hold. D-115 records the decision and
+the alternatives rejected.
+
+### Review
+
+THEMIS reviewed the exact head `dd8a4f3` independently (a separate agent, its own
+context, read-only) and returned **`APPROVE_WITH_NOTES`**: no CRITICAL or HIGH
+findings, one MEDIUM and four LOW. Every one was correct, and the MEDIUM was a
+genuine hole in the test suite rather than in the code:
+
+1. **[MEDIUM]** the `scope == SCOPE_EXCERPTS` guard on `excerpt_truncated` was
+   untested — deleting it left all 11 note-judgment tests green, so a
+   metadata-only response could one day claim an excerpt was cut when no text left
+   the process.
+2. **[LOW]** `bounded_text` broke its own guarantee at `limit=0`: `text[:-1]` is a
+   slice, not an empty window, so it returned a value longer than the limit.
+3. **[LOW]** the word-boundary test asserted something a hard cut also satisfies
+   (`"alpha beta …"` strips to the same string), so removing the word-boundary
+   logic left all five `TestBoundedText` cases green.
+4. **[LOW]** the backlog cited this run record before it existed.
+5. **[LOW]** the panel's notice was gated on the flag alone, so a `disabled`
+   abstention — the provider never asked — still said the opinion was about a cut
+   passage.
+
+### Remediation
+
+- `bounded_text` refuses a non-positive limit with `ValidationError` rather than
+  clamping to `""`: a disclosure bound of zero is a caller bug, and an empty
+  string would look like a successful bound.
+- `test_a_non_positive_limit_is_refused`, and a word-boundary test whose two
+  behaviours actually differ (`"alpha betagamma"` → `"alpha…"`).
+- `test_metadata_only_review_never_claims_an_excerpt_was_cut` (domain) and
+  `test_note_review_reports_when_the_excerpt_it_sent_was_cut` (HTTP, new
+  `systemone_excerpts_client` fixture), plus `excerpt_truncated is False` on the
+  default-scope HTTP test.
+- The panel notice is now gated on `abstention_reason !== "disabled"` and worded
+  about the excerpt sent, not "this opinion"; a new test pins the disabled case.
+- This run record is part of the same PR, so the backlog citation resolves at the
+  reviewed SHA.
+
+All five mutations were re-run against the remediated tests and each now fails the
+test written for it: scope guard (1 failure), `limit=0` guard (1), word-boundary
+block (1), `disabled` gate (1).
+
+### Validation
+
+Run bare and repo-wide, as CI does, after remediation:
+
+- `.venv/bin/ruff format` → 487 files left unchanged.
+- `.venv/bin/ruff check` → all checks passed.
+- `.venv/bin/mypy` → success, 206 source files.
+- `.venv/bin/python -m pytest` → 3195 collected, **0 failed**, 7 skipped.
+  `ai-dev` collected 3185; the +10 are the tests this task adds.
+- frontend `npm run typecheck`, `npm run lint`, `npm run build` → clean;
+  `vitest run` → **425 passed / 36 files**.
+
+Mutation evidence for the original two properties (pre-remediation, re-confirmed
+after): `window = text[:limit]` fails 4 tests, dropping the ellipsis fails 4.
+
+### Integration
+
+Merged into `ai-dev` by squash after a fresh THEMIS review of the remediated head;
+`main` untouched.
