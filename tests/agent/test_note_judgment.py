@@ -286,6 +286,19 @@ def test_disabled_decisioning_says_so_rather_than_guessing(harness: Harness) -> 
     assert result.abstention_reason is AbstentionReason.DISABLED
 
 
+def test_a_disabled_review_never_claims_an_excerpt_was_cut(harness: Harness) -> None:
+    alice = principal_for(ALICE)
+    note_id = harness.create_note(alice, title="Long", content="<p>" + "a" * 5000 + "</p>")
+
+    result = harness.review(alice, note_id=note_id, scope=SCOPE_EXCERPTS, enabled=False)
+
+    # The scope says the text *may* travel, but the switch that would send it is
+    # off, so nothing left the process and the response must not say a cut
+    # passage did.
+    assert result.abstention_reason is AbstentionReason.DISABLED
+    assert result.excerpt_truncated is False
+
+
 def test_a_review_never_modifies_the_note(harness: Harness) -> None:
     alice = principal_for(ALICE)
     note_id = harness.create_note(alice, title="x", content="<p>y</p>")

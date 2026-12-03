@@ -1048,8 +1048,14 @@ outside:
 **Consequence.** One number describes what any judgment surface may send, the
 cut is visible on both sides of the boundary, and a long excerpt is sent cut
 rather than withheld. `TestBoundedText` pins the two properties (mark present,
-value within the cap) and both mutations were run: restoring `text[:limit]` fails
-four tests, dropping the ellipsis fails four.
+value within the cap).
+
+Mutation counts are a property of the suite, so they are quoted with the scope
+they were measured in. On the committed content: replacing the renderer with a
+hard cut (no word boundary, no mark) fails **six** tests; dropping only the
+ellipsis fails **five**. Earlier numbers are historical, not current — four at
+`dd8a4f3` (a smaller suite), and five at `6f12809` for a slice-at-limit mutation
+that kept the word-boundary logic (measured repo-wide by THEMIS).
 
 **What the review added.** THEMIS found that three of the properties this decision
 relies on were asserted by tests that pass without them: the word-boundary case
@@ -1060,3 +1066,13 @@ non-positive limit — a disclosure bound of zero is a caller bug, and returning
 `""` would look like a successful bound — and each mutation now fails the test
 written for it. A test that survives the mutation it exists to catch is worse than
 no test: it certifies the bug.
+
+**What the second review added.** The flag also has to describe what *left the
+process*, and two settings can stop the text leaving: `scope` (no text at all) and
+`enabled` (the provider is never called). The guard covered the first and not the
+second, so a disabled review of a long note reported a cut passage it never sent.
+The flag is now computed from `enabled` as well, in the use case — the client
+renders the field rather than second-guessing it, because a UI that filters a
+server claim leaves every other consumer of that claim uncorrected. `state` still
+echoes the prepared excerpt when decisioning is disabled; that is the separate
+NEX-150 question of what "sent" means in the echoed state, not the flag.

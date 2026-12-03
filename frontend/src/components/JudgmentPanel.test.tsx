@@ -49,17 +49,19 @@ describe("JudgmentPanel", () => {
     expect(await screen.findByText(/cut at the disclosure limit/)).toBeInTheDocument();
   });
 
-  it("does not claim a cut excerpt when the provider was never asked", async () => {
+  it("shows no cut notice on a disabled review", async () => {
     const { api, noteId } = await clientWithNote();
     const answer = api.reviewNote.bind(api);
     api.reviewNote = async (id, question) => ({
       ...(await answer(id, question)),
-      scope: "excerpts",
-      excerpt_truncated: true,
-      // Decisioning is switched off, so no text left the process at all.
+      // The shape a disabled review actually has: the scope allows text, the
+      // switch is off, so nothing was sent and the server reports no cut.
+      enabled: false,
       accepted: false,
       abstention_reason: "disabled",
-      explanation: "Decisioning is disabled; no opinion was requested.",
+      scope: "excerpts",
+      excerpt_truncated: false,
+      explanation: "Withheld: decisioning is disabled, so no provider was asked.",
     });
     const user = userEvent.setup();
     render(<JudgmentPanel api={api} noteId={noteId} noteTitle="Vendor renewal" />);

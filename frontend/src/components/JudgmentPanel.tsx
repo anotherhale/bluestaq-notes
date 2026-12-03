@@ -93,9 +93,9 @@ export function JudgmentPanel({ api, noteId, noteTitle }: JudgmentPanelProps) {
             {Math.round(judgment.latency_ms)} ms · note v{judgment.note_version}
           </p>
           <p className="judgment__explanation">{judgment.explanation}</p>
-          {judgment.excerpt_truncated && judgment.abstention_reason !== "disabled" ? (
+          {judgment.excerpt_truncated ? (
             <p className="judgment__truncated">
-              The excerpt sent was cut at the disclosure limit — it was the opening passage of the
+              The excerpt was cut at the disclosure limit — it was the opening passage of the
               note, not all of it.
             </p>
           ) : null}

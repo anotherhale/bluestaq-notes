@@ -166,8 +166,10 @@ class ReviewNoteWithJudgment(UseCase):
             # the provider call must not run inside an open transaction.
             facts = _facts(note, principal=principal, scope=self._judgment_scope)
             note_version = int(note.version)
-            excerpt_truncated = self._judgment_scope == SCOPE_EXCERPTS and excerpt_is_truncated(
-                str(note.content)
+            excerpt_truncated = (
+                self.enabled
+                and self._judgment_scope == SCOPE_EXCERPTS
+                and excerpt_is_truncated(str(note.content))
             )
             uow.commit()
 

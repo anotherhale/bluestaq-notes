@@ -5627,8 +5627,10 @@ withheld instead of sent.
 **Outcome:** delivered as `bounded_text` in `domain/agent/context.py`;
 `ask._bounded` and `evidence._bounded` delegate to it; `plain_text` uses it and
 `NoteJudgment.excerpt_truncated` reports the cut. `TestBoundedText` plus the
-note-judgment and panel tests pin it; both mutations were run and each fails four
-tests. See D-115 and `EXECUTION_LOG.md` run `NEX-2026-12-02-09`.
+note-judgment and panel tests pin it. Mutation counts are quoted with the suite
+they were measured in: on the committed content a hard cut fails six tests and a
+dropped mark fails five; four was the count at `dd8a4f3`, before the tests
+strengthened. See D-115 and `EXECUTION_LOG.md` run `NEX-2026-12-02-09`.
 
 **Note:** the pre-existing `evidence._bounded` could return 201 characters, and a
 201-character field is withheld by `ContextEnvelope.from_candidates` — so a long,
@@ -5643,3 +5645,13 @@ together with three LOW findings — a non-positive limit escaping the cap
 guarantee, a word-boundary test a hard cut also satisfied, and a panel notice
 shown for a `disabled` abstention — plus this run record. Every mutation now fails
 the test written for it; see D-115.
+
+**Second review:** a fresh THEMIS review of the remediated head
+`6f12809` returned `APPROVE_WITH_NOTES` again, with one MEDIUM: the `disabled`
+case had been filtered in the *client* (`abstention_reason !== "disabled"`) while
+the server still reported `excerpt_truncated: true` for a review where nothing was
+sent. The flag is now computed from `enabled` in the use case, the client renders
+the field, `docs/API.md` states both no-text cases, and a domain test pins
+`disabled + excerpts + long → excerpt_truncated is False` (it fails if `enabled`
+is removed from the guard). That correction is reviewed separately; see the
+follow-up entry in `EXECUTION_LOG.md`.

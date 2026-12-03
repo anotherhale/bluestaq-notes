@@ -15898,6 +15898,15 @@ All five mutations were re-run against the remediated tests and each now fails t
 test written for it: scope guard (1 failure), `limit=0` guard (1), word-boundary
 block (1), `disabled` gate (1).
 
+Two independent THEMIS reviews of this exact head (`6f12809`) returned
+`APPROVE_WITH_NOTES`. The second raised one MEDIUM that this run record does not
+close: the `disabled` abstention was filtered in the panel while the server still
+reported `excerpt_truncated: true`, and the flag is a server claim with consumers
+other than that panel. The correction — computing the flag from `enabled` in the
+use case, rendering the field rather than second-guessing it, and pinning
+`disabled + excerpts + long` — is recorded in the follow-up section below, with
+its own review.
+
 ### Validation
 
 Run bare and repo-wide, as CI does, after remediation:
@@ -15911,9 +15920,45 @@ Run bare and repo-wide, as CI does, after remediation:
   `vitest run` → **425 passed / 36 files**.
 
 Mutation evidence for the original two properties (pre-remediation, re-confirmed
-after): `window = text[:limit]` fails 4 tests, dropping the ellipsis fails 4.
+after): `window = text[:limit]` fails 4 tests, dropping the ellipsis fails 4. That
+count was measured on the suite as it stood at `dd8a4f3`; it is not a constant. On
+the committed content the same two mutations fail **six** (hard cut, no word
+boundary, no mark) and **five** (mark dropped, boundary kept) out of 3 196 tests —
+the suite grew under the mutations, which is the direction that matters.
+
+### Follow-up — the flag is computed by the server
+
+Two THEMIS reviews of `6f12809` agreed on `APPROVE_WITH_NOTES` and disagreed only
+on severity for one defect: `excerpt_truncated` was computed from `scope` alone, so
+a review with decisioning **disabled** and `ASK_JUDGMENT_SCOPE=excerpts` reported
+`true` for text that never left the process. The panel had been taught to ignore
+the flag for `disabled`, which fixed the display and left the API claim wrong for
+every other consumer — and the panel test asserted a payload the backend could not
+produce (`enabled: true` with `abstention_reason: "disabled"`), so it pinned a
+string comparison rather than the invariant.
+
+Measured on the real use case, not a mock, before and after the change:
+
+```
+disabled + excerpts + long   excerpt_truncated: True  -> False
+enabled  + excerpts + long   excerpt_truncated: True  -> True
+enabled  + excerpts + short  excerpt_truncated: False -> False
+```
+
+- `excerpt_truncated` is `enabled and scope == excerpts and excerpt_is_truncated(...)`.
+- `test_a_disabled_review_never_claims_an_excerpt_was_cut` pins the first row; with
+  `enabled` removed from the guard it is the only failure in the two affected
+  files, so the guard is load-bearing rather than decorative.
+- The panel renders the field. Its test now uses a payload the server produces.
+- `docs/API.md` names both no-text cases (`scope == none`, decisioning disabled).
+- `systemone_client` no longer passes `scope="none"` explicitly: the default-scope
+  tests exercise the setting an operator gets by saying nothing, which the refactor
+  had quietly stopped covering.
 
 ### Integration
 
-Merged into `ai-dev` by squash after a fresh THEMIS review of the remediated head;
-`main` untouched.
+**Pending.** PR #77 is open against `ai-dev`; nothing in this record has been
+merged. The squash SHA and the merge verification are written here only after the
+merge exists.
+
+---

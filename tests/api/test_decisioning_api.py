@@ -156,8 +156,12 @@ def _fake_systemone(request: httpx.Request) -> httpx.Response:
 
 @pytest.fixture
 def systemone_client(engine: Any, seeded: None, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    """An app whose container selects System One, with the socket faked."""
-    with _systemone_test_client(engine, monkeypatch, scope="none") as test_client:
+    """An app whose container selects System One, with the socket faked.
+
+    Built without a scope override, so these tests exercise the default an
+    operator gets by saying nothing — the setting that must keep text in-process.
+    """
+    with _systemone_test_client(engine, monkeypatch) as test_client:
         yield test_client
 
 
@@ -172,7 +176,7 @@ def systemone_excerpts_client(
 
 @contextmanager
 def _systemone_test_client(
-    engine: Any, monkeypatch: pytest.MonkeyPatch, *, scope: str
+    engine: Any, monkeypatch: pytest.MonkeyPatch, *, scope: str | None = None
 ) -> Iterator[TestClient]:
     from notes_service.bootstrap import app as app_module
     from notes_service.bootstrap.container import build_container as real_build
@@ -186,6 +190,7 @@ def _systemone_test_client(
 
     monkeypatch.setattr(stateful_factory, "SystemOneDecisionProvider", _provider)
 
+    overrides = {} if scope is None else {"ask_judgment_scope": scope}
     settings = Settings(
         environment=Environment.TESTING,
         database_provider=DatabaseProvider.SQLITE,
@@ -199,7 +204,7 @@ def _systemone_test_client(
         decisioning_provider="systemone",
         decisioning_systemone_api_key="sk-test",
         decisioning_systemone_model="jev-1.13-free",
-        ask_judgment_scope=scope,
+        **overrides,
     )
     monkeypatch.setattr(
         app_module, "build_container", lambda _settings: real_build(settings, engine=engine)

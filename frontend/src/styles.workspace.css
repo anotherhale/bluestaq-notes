@@ -915,7 +915,7 @@
 .judgment__truncated {
   margin: 0;
   font-size: 12px;
-  color: var(--warning-text, var(--text-muted));
+  color: var(--warning, #8a5a00);
 }
 
 .judgment__explanation {

@@ -763,8 +763,10 @@ process. No user id, note id or organisation id is ever sent.
 (200 characters, the context field cap). The cut is marked in the text itself with
 an ellipsis, and the cap is shared with Ask's evidence excerpts — so a review and
 an Ask answer about the same note disclose the same amount of it. `true` means the
-text sent was the opening passage, not the whole note; it is always `false` when
-`scope` is `none`, because then no text was sent at all.
+text sent was the opening passage, not the whole note. It is `false` whenever no
+text was sent, which is two cases: `scope` is `none`, or decisioning is disabled.
+The flag describes what left the process, so when nothing left there is nothing
+for it to describe.
 
 Errors: `401` unauthenticated; `404` unknown or unreadable note; `422` a question
 outside the closed set; `429` rate limited.

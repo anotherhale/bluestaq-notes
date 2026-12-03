@@ -3780,5 +3780,211 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/application/use_cases/note_judgment.py:169",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "excerpt_truncated can be true while no text was sent when decisioning is disabled"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/EXECUTION_LOG.md:15914",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "mutation counts in the run record are stale for a repo-wide run at this SHA"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/EXECUTION_LOG.md:15918",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "run record asserts an integration that has not happened at this SHA"
+      }
+    ],
+    "notes": [
+      "Reviewed exact head 6f12809, the remediation of dd8a4f3. All five prior findings verified by mutation; the tree was left byte-identical to the reviewed commit. APPROVE_WITH_NOTES, no CRITICAL or HIGH."
+    ],
+    "pr": 77,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC1 one renderer bounds text that leaves the process"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC2 a cut is marked in the value"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC3 rendered value never exceeds the cap"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC4 response reports excerpt_truncated"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC5 tests fail if the mark is removed or the cap exceeded"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "6f12809aad8af80b8f96d8b04fffed16d3dfe27e",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npx vitest run",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run build",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/application/use_cases/note_judgment.py:169",
+        "recommendation": "",
+        "severity": "MEDIUM",
+        "title": "excerpt_truncated claims text was sent when decisioning is disabled; the frontend gate masks it instead of the backend fixing it"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/DECISIONS.md:1050",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "documentation mutation counts are stale, both mutations now fail 5 tests not 4"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/EXECUTION_LOG.md:15918",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "EXECUTION_LOG records an integration that has not happened at this SHA"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tests/api/test_decisioning_api.py:158",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the pre-existing systemone_client tests no longer exercise the Settings default despite a comment claiming they do"
+      }
+    ],
+    "notes": [
+      "Second independent review of the same head. Confirmed the ai-dev baseline at 3185 collected and the +10 arithmetic. The MEDIUM is a server-claim correctness defect: the panel test mocks a payload the backend cannot produce."
+    ],
+    "pr": 77,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC1 one renderer bounds text that leaves the process"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC2 a cut is marked in the value"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC3 rendered value never exceeds the cap"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC4 response reports excerpt_truncated"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC5 tests fail if the mark is removed or the cap exceeded"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "6f12809aad8af80b8f96d8b04fffed16d3dfe27e",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npx vitest run",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run build",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
