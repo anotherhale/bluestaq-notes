@@ -15991,8 +15991,17 @@ it is tracked as issue #78 rather than fixed here.
 
 ### Integration
 
-**Pending.** PR #77 is open against `ai-dev`; nothing in this record has been
-merged. The squash SHA and the merge verification are written here only after the
-merge exists.
+Merged into `ai-dev` by squash at 2026-12-03T18:26:58Z.
+
+- PR #77, head `f95d83c` → squash `070050e4af79cdf14e4f0741a15f5e180852b9c3`.
+- Content-identical: `git diff f95d83c origin/ai-dev` is empty for the PR's files.
+- CI on the merged head: two runs, both green on all three jobs (backend,
+  PostgreSQL integration, frontend).
+- `main` remains `48ef6fcec86aaba99466b1e89cff3bf993b68064`, untouched.
+- Four independent THEMIS reviews, each at its own exact SHA, each
+  `APPROVE_WITH_NOTES` with no CRITICAL or HIGH: `6f12809` (twice), `23f500d`,
+  `dc08eb5`, `f95d83c`. All are in `docs/NEXUS/reviews.json`.
+- Deferred: the `state` echo on a disabled review is issue #78; two fixture-realism
+  LOWs from the closing review are follow-up work, not defects.
 
 ---
