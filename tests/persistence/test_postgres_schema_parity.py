@@ -50,9 +50,11 @@ def migrated_engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
     engine = create_engine(url, future=True)
 
     def reset() -> None:
+        # Only the tables this schema owns, so a mis-set TEST_POSTGRESQL_URL
+        # cannot take an unrelated database with it.
+        Base.metadata.drop_all(engine)
         with engine.begin() as connection:
-            connection.execute(text("DROP SCHEMA public CASCADE"))
-            connection.execute(text("CREATE SCHEMA public"))
+            connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
 
     reset()
     # ``migrations/env.py`` reads the target database from application settings.
