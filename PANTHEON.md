@@ -6,11 +6,11 @@ described here.
 
 Source: `anotherhale/orynth`, branch `main`, commit
 `eaa34e38bcd36f9ab247b88d1f18d60ff7b22d2d`, `.agents/skills/`. The nine skills
-are installed in `.agents/skills/` with their names, descriptions,
-responsibilities, and operating principles preserved. Bluestaq-specific
-architecture, commands, governance, and state artifacts were adapted in; Orynth's
-IEC runtime concepts were deliberately left out. The adaptation record is
-[§8](#8-migration-record).
+are installed in `.agents/skills/` with their names, responsibilities, and
+operating principles preserved and their descriptions adapted to this
+repository's triggers. Bluestaq-specific architecture, commands, governance, and
+state artifacts were adapted in; Orynth's IEC runtime concepts were deliberately
+left out. The adaptation record is [§8](#8-migration-record).
 
 ## 1. Identity and mandate
 
