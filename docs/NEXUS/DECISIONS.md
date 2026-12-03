@@ -906,3 +906,34 @@ cannot be derived after the fact: it is compared for equality with the live
 `main`, so a caller who copies the observed value always passes. That is now
 stated in the tool rather than implied away, and NEX-149 carries the fix — chain
 each run to the release head the previous run recorded.
+
+## D-113 — A fact that cannot be observed afterwards is anchored to recorded state (NEX-149, `c47fc06`)
+
+**Context.** NEX-148 made the `ai-dev` before-ref observable (the merge commit's
+parent). `main` has no equivalent: nothing in git records where it pointed before
+you looked, so `--release-before` remained a caller assertion compared for equality
+with the live branch. Any caller could satisfy it by copying the value it was
+supposed to prove.
+
+**Decision.** The comparison is chained to durable state. `CHECKPOINT.json` records
+`release_head` — the `main` head the last verification observed — and each run
+compares the live `main` against *that*, not against what it was told. A `main`
+that moved between runs therefore reports `RELEASE_MOVED` (exit `10`), and a
+checkpoint without the field fails closed. `--release-before` is retained only as a
+cross-check that exits `1` when it disagrees with the record.
+
+**Alternatives rejected.**
+
+- *Drop the flag and compare nothing.* The check would then be absent rather than
+  unfalsifiable, which is worse: the boundary question is real.
+- *Trust the caller and document the gap.* That is what NEX-148 replaced for the
+  integration branch, for the reason that a documented hole is still a hole.
+- *Reconstruct `main`'s history from reflogs or the API.* The API exposes only the
+  current head, and a local reflog records what this clone fetched, not what the
+  remote did — the same stale-ref hazard `nexus_merge` already reads around with
+  `ls-remote`.
+
+**Consequence.** Advancing `release_head` becomes an operational step in the state
+commit. Forgetting it blocks the next verification with an actionable error instead
+of passing silently, and a deliberate owner promotion of `ai-dev` into `main` now
+surfaces as `RELEASE_MOVED` — which is the honest report, not noise.

@@ -15591,3 +15591,73 @@ this class of defect and is small. Beyond it, every open item needs input: issue
 (vendor contract), issue #62 (re-slicing), PR #10 (targets `main`), and the #2
 unit/team delete candidate (product decision). Issue #18 stays tracked reliability
 work and is not a prerequisite for any of this.
+
+---
+
+## Run NEX-2026-12-02-07
+
+| Field | Value |
+| --- | --- |
+| Run ID | `NEX-2026-12-02-07` |
+| Timestamp | 2026-12-02T17:40Z |
+| Branch | `fix/nexus-merge-anchor-release` → `ai-dev` |
+| Starting commit | `a84c18e` |
+| Ending commit | `c47fc06` (squash merge of PR #75) |
+| Phase | 4 — enforcement tooling |
+
+### NEX-149 — anchor the release check to recorded state
+
+**Found.** `release_unchanged` is `release_before == release_after`; the after-ref
+was read and the before-ref was supplied. A caller who copied the live `main` into
+`--release-before` always passed, so "main unchanged" was satisfiable by
+construction — the same class of hole NEX-148 closed for `ai-dev`. `main` cannot be
+derived after the fact, so observation is not available.
+
+**Fix.** The comparison is chained to durable state: `CHECKPOINT.json` records
+`release_head`, the head the last verification observed, and each run compares the
+live `main` against that. A `main` that moved between runs reports `RELEASE_MOVED`
+(exit `10`) through the existing outcome — no enum change, no new exit code.
+`--release-before` is now an optional cross-check that exits `1` when it disagrees
+with the record. A checkpoint with no `release_head` fails closed, naming the file
+and the field.
+
+### Evidence
+
+Negative control: 24 of the CLI tests fail against the previous `cli.py`. Full
+suite **3163 passed, 7 skipped** (five new); `tests/merge` plus the merge contract
+**79 passed**; `ruff format --check` 484 files, `ruff check` clean, `mypy` clean.
+CI green on push `47013986187` and pull_request `47014018483` at `775ca60`.
+
+Smoke test, both directions, with `release_head = 48ef6fc`:
+
+```
+$ python -m nexus_merge --pr 74
+{"outcome": "VERIFIED", … }                                              rc=0
+
+$ python -m nexus_merge --pr 74 --release-before 1111…1111
+{"error": "--release-before '1111…' is not the main head recorded in
+ docs/NEXUS/CHECKPOINT.json ('48ef6fc…'); the comparison is made against the
+ recorded value, not against the value supplied"}                        rc=1
+```
+
+### Review
+
+THEMIS `APPROVE_WITH_NOTES` at `775ca60`, three LOW, 0 remediation cycles:
+advancing `release_head` is now an operational step; an owner promotion of
+`ai-dev` into `main` will report `RELEASE_MOVED` on the next run (intended); and a
+verification run from a checkout without `docs/` fails closed.
+
+### Integration
+
+Squash-merged to `ai-dev` as `c47fc06`; `nexus_merge --pr 75` returned `VERIFIED`
+with `main` unchanged at `48ef6fc`. Both halves of the merge verdict are now
+evidence rather than assertion: the integration before-state is derived from the
+merge commit, and the release before-state comes from the record.
+
+### Next
+
+The gate-accepts-its-own-evidence class is closed for `nexus_merge`. Everything
+else open needs input or a decision: issue #7 (vendor contract), issue #62
+(re-slicing), PR #10 (targets `main`, owner), the #2 unit/team delete candidate
+(product decision), and the PostgreSQL full-suite question (needs a per-test reset
+strategy). Issue #18 remains tracked reliability work, not a prerequisite.

@@ -3567,5 +3567,100 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/CHECKPOINT.json",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "advancing release_head is now an operational step; forgetting it blocks the next verification with exit 1 rather than passing silently"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_merge/cli.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "an owner promotion of ai-dev into main will report RELEASE_MOVED on the next run; intended, but it must be acknowledged rather than treated as noise"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tools/nexus_merge/cli.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the checkpoint is read by path, so a verification run from a checkout without docs/ fails closed; the message names the flag and the field"
+      }
+    ],
+    "notes": [
+      "This closes the last place where a gate took its evidence from the party it judges. The release half cannot be derived from git, so it is chained to recorded state: the comparison is against what the previous run saw, not against what this run was told.",
+      "The outcome enum and exit codes are unchanged; a moved main still reports RELEASE_MOVED (10) through the existing path, so the contract test that derives codes from the enum needed no change.",
+      "Fail-closed on a missing release_head is deliberate: a checkpoint that does not record the boundary cannot prove the boundary held."
+    ],
+    "pr": 75,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "the release comparison is anchored to state the caller cannot set at call time"
+      },
+      {
+        "satisfied": true,
+        "text": "copying the observed main into --release-before no longer passes"
+      },
+      {
+        "satisfied": true,
+        "text": "a main that moved since the record is reported, not absorbed"
+      },
+      {
+        "satisfied": true,
+        "text": "a checkpoint without release_head fails closed with an actionable message"
+      },
+      {
+        "satisfied": true,
+        "text": "the recorded head is advanced by the state commit, and the guidance says so"
+      },
+      {
+        "satisfied": true,
+        "text": "no unresolved CRITICAL or HIGH findings"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "775ca60fa717bbb8e739758f2caf9c647d2c1ecb",
+    "validation": [
+      {
+        "command": "pytest (3163 passed, 7 skipped)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "tests/merge and tests/architecture/test_merge_contract.py (79 passed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "negative control: CLI tests against the previous cli.py (24 failed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff format --check, ruff check, mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "smoke: nexus_merge --pr 74 VERIFIED; a disagreeing --release-before exits 1",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CI push 47013986187 and pull_request 47014018483 at 775ca60 (3 jobs each, success)",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

@@ -5,8 +5,8 @@
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
-  "ci_status": "CI green at reviewed head f85cd08 (runs 47012227468 push and 47012261906 pull_request, three jobs each); nexus_merge --pr 74 returned VERIFIED at d17d7e7 with main unchanged.",
-  "commit": "d17d7e77ca895ff08c664a51f7dc3ab13e3408d3",
+  "ci_status": "CI green at reviewed head 775ca60 (runs 47013986187 push and 47014018483 pull_request, three jobs each); nexus_merge --pr 75 returned VERIFIED at c47fc06 with main unchanged.",
+  "commit": "c47fc069fb0f00e3818626f25da0456a40a9f0c6",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -222,20 +222,33 @@
       "reviewed_sha": "f85cd088e45cdfdbeadb36606fb01c7f12875ff7",
       "title": "nexus_merge observes the before-ref instead of accepting it",
       "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "completed": "2026-12-02",
+      "first_review_sha": "775ca60fa717bbb8e739758f2caf9c647d2c1ecb",
+      "id": "NEX-149",
+      "merge_commit": "c47fc069fb0f00e3818626f25da0456a40a9f0c6",
+      "merge_verified_by": "nexus_merge (VERIFIED, release anchored to release_head)",
+      "note": "Three LOW: advancing release_head is now an operational step; an owner promotion will report RELEASE_MOVED (intended); a checkout without docs/ fails closed.",
+      "pr": 75,
+      "remediation_cycles": 0,
+      "reviewed_sha": "775ca60fa717bbb8e739758f2caf9c647d2c1ecb",
+      "title": "anchor nexus_merge's release check to recorded state",
+      "verdict": "APPROVE_WITH_NOTES"
     }
   ],
   "decisions_this_run": [
-    "D-112 \u2014 a gate that takes its evidence from the party it judges cannot fail (NEX-148, d17d7e7)"
+    "D-113 \u2014 a fact that cannot be observed afterwards is anchored to recorded state (NEX-149, c47fc06)"
   ],
-  "last_completed": "PR #74 (NEX-148) made nexus_merge observe the before-ref instead of accepting it. integration_advanced is before != after and before came from --integration-before unvalidated, so a fabricated SHA returned VERIFIED for PR #73 during this session. The before-ref is now the first parent of the PR's merge commit, read from GitHub; a supplied value that disagrees exits 1, and a rebase merge fails closed. Negative control: 18 of 28 CLI tests fail against the pre-change tool. THEMIS APPROVE_WITH_NOTES at f85cd08, three LOW, 0 remediation cycles.",
-  "next_action": "Implement NEX-149, then re-scan the tooling for other places where a gate takes its evidence from the caller.",
-  "next_recommended": "NEX-149 (small, same class), then the PostgreSQL full-suite question (needs a per-test reset strategy).",
-  "next_task": "NEX-149: --release-before has the same hole and cannot be derived after the fact; chain each verification to the release head the previous run recorded so a moved main surfaces as RELEASE_MOVED instead of being absorbed into a fresh before value. Everything else open needs input: issue #7 (vendor contract), issue #62 (re-slicing), PR #10 (targets main), the #2 unit/team delete candidate (product decision).",
-  "pr_state": "PR #74 (NEX-148) MERGED into ai-dev as d17d7e7. PR #73 (NEX-147) MERGED as a53be16. PR #72 (NEX-146) MERGED as 362ed17. PR #10 open, targets main.",
-  "product_commit": "f85cd088e45cdfdbeadb36606fb01c7f12875ff7",
-  "product_commit_note": "PR #74 reviewed head; squash-merged to ai-dev as d17d7e7. nexus_merge, its CLI tests and the coordinator skill guidance are in it.",
-  "project_phase": "NEX-148 (PR #74, d17d7e7) \u2014 nexus_merge derives the before-ref from the PR's merge commit and refuses a disagreeing claim; NEX-147 (PR #73, a53be16) \u2014 CHECK-constraint parity plus revision f2c8a91d6e07; NEX-146 (PR #72, 362ed17) \u2014 PostgreSQL timestamp parity and the backend-postgres CI job.",
-  "push_status": "PR #74 merged to ai-dev as d17d7e7; main untouched at 48ef6fc.",
+  "last_completed": "PR #75 (NEX-149) anchored nexus_merge's release check to recorded state. release_unchanged compared --release-before (supplied) with the live main, so a caller who copied the observed value always passed. The comparison is now against release_head in CHECKPOINT.json, the head the last verification recorded, so a main that moved between runs is RELEASE_MOVED; --release-before is a cross-check that exits 1 when it disagrees, and a checkpoint without the field fails closed. Negative control: 24 CLI tests fail against the previous tool. THEMIS APPROVE_WITH_NOTES at 775ca60, three LOW, 0 remediation cycles.",
+  "next_action": "Owner decision needed on which of #7/#62/#2/PR #10 to advance. If a further tooling defect surfaces during a run, fix it under the same cycle; otherwise idle honestly.",
+  "next_recommended": "PostgreSQL full-suite parity, once a per-test reset strategy is agreed; otherwise the highest-value owner decision is #62 re-slicing.",
+  "next_task": "No dependency-ready engineering task remains that does not need owner input. Open: issue #7 (vendor contract), issue #62 (re-slicing), PR #10 (targets main, owner), the #2 unit/team delete candidate (product decision), and the PostgreSQL full-suite question (needs a per-test reset strategy). Issue #18 is tracked reliability work, not a prerequisite.",
+  "pr_state": "PR #75 (NEX-149) MERGED into ai-dev as c47fc06. PR #74 (NEX-148) MERGED as d17d7e7. PR #73 (NEX-147) MERGED as a53be16. PR #10 open, targets main.",
+  "product_commit": "775ca60fa717bbb8e739758f2caf9c647d2c1ecb",
+  "product_commit_note": "PR #75 reviewed head; squash-merged to ai-dev as c47fc06. nexus_merge's release check, its CLI tests and the coordinator skill guidance are in it.",
+  "project_phase": "NEX-149 (PR #75, c47fc06) \u2014 nexus_merge anchors the release check to release_head; NEX-148 (PR #74, d17d7e7) \u2014 nexus_merge derives the before-ref from the merge commit; NEX-147 (PR #73, a53be16) \u2014 CHECK-constraint parity plus revision f2c8a91d6e07.",
+  "push_status": "PR #75 merged to ai-dev as c47fc06; main untouched at 48ef6fc.",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "release_head": "48ef6fcec86aaba99466b1e89cff3bf993b68064",
   "release_head_note": "The main head the last nexus_merge verification observed. nexus_merge compares the live main against this value, so a main that moved between verifications is reported as RELEASE_MOVED. Update it only after a verification returns VERIFIED (or deliberately, when the owner promotes ai-dev into main).",
@@ -246,10 +259,10 @@
     "Two LOW CAC findings are open by design: duplicate assertion headers collapse to the last value (the ingress must overwrite), and anonymous rate limiting keys on the ingress address so CAC logins share one bucket.",
     "Leftover worktrees from earlier runs exist outside the repo: /private/tmp/nex140trial, /private/tmp/nex142, /tmp/review-68, /private/tmp/aidev. Do not merge from them; GitHub is authoritative.",
     "nexus_merge trusts the caller's --integration-before, so a fabricated value still yields VERIFIED; a real merge was mis-verified this run before being re-run with the true parent. Tracked as NEX-148.",
-    "nexus_merge still trusts the caller's --release-before, so 'main unchanged' is a claim the caller can always satisfy; documented in the tool and tracked as NEX-149."
+    "nexus_merge now depends on CHECKPOINT.json carrying release_head; a verification from a checkout without it fails closed by design, so the state commit must advance the field."
   ],
-  "run_id": "NEX-2026-12-02-06",
-  "run_summary": "Selected from the session's own evidence rather than the backlog: the previous run's merge verification accepted a fabricated --integration-before and returned VERIFIED. Fixed by deriving the before-ref from the PR's merge commit, keeping the flag only as a cross-check that fails when it disagrees. THEMIS APPROVE_WITH_NOTES at f85cd08, integrated as d17d7e7, and this merge was the first verified with the observed before-state.",
+  "run_id": "NEX-2026-12-02-07",
+  "run_summary": "Closed the last place where a merge gate took its evidence from the caller: the release before-state is now the head the previous verification recorded, so copying the live main proves nothing and a main that moved surfaces as RELEASE_MOVED. THEMIS APPROVE_WITH_NOTES at 775ca60, integrated as c47fc06, verified with main unchanged.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
   "task_statuses": {
@@ -269,21 +282,21 @@
     "NEX-146": "VERIFIED: merged to ai-dev as squash 362ed17 (PR #72); CI green on runs 47006683251 and 47006691967 at reviewed head f71f101 across three jobs; pytest 3151 passed / 6 skipped, pytest -m postgresql 6 passed against PostgreSQL 16; alembic check clean on both providers; nexus_merge VERIFIED.",
     "NEX-147": "VERIFIED: merged to ai-dev as squash a53be16 (PR #73); CI green on runs 47010239751 and 47010246198 at reviewed head 8b381b6; pytest 3151 passed / 7 skipped, pytest -m postgresql 7 passed; upgrade/check/downgrade/upgrade clean on PostgreSQL 16 and SQLite; nexus_merge VERIFIED.",
     "NEX-148": "VERIFIED: merged to ai-dev as squash d17d7e7 (PR #74); CI green on runs 47012227468 and 47012261906 at reviewed head f85cd08; pytest 3158 passed / 7 skipped; tests/merge 74 passed; negative control 18 failed against the pre-change tool; nexus_merge VERIFIED.",
-    "NEX-149": "NOT STARTED: --release-before is still caller-supplied and compared for equality with the live main, so a caller who copies the observed value always passes. Chain each run to the release head the previous run recorded."
+    "NEX-149": "VERIFIED: merged to ai-dev as squash c47fc06 (PR #75); CI green on runs 47013986187 and 47014018483 at reviewed head 775ca60; pytest 3163 passed / 7 skipped; tests/merge 79 passed; negative control 24 failed against the previous tool; nexus_merge VERIFIED."
   },
-  "timestamp": "2026-12-03T01:36:14+00:00",
+  "timestamp": "2026-12-03T01:49:14+00:00",
   "tracking_issue": "#2 open (admin platform), #7 open (blocked on a vendor contract), #18 open (autonomous recovery is not proven and is not a prerequisite). #62 (Ask Bluestaq) is partially delivered by #66/#68 and needs re-slicing. PR #10 targets main and needs an owner decision.",
   "uncommitted_work": "state-record docs commit pending (this file, DECISIONS, EXECUTION_LOG, STATE, BACKLOG, reviews.json)",
   "validation": {
-    "ci": "green at f85cd08 (runs 47012227468, 47012261906)",
+    "ci": "green at 775ca60 (runs 47013986187, 47014018483)",
     "frontend": "not run locally (no frontend file changed); CI runs typecheck, lint, tests and build",
-    "merge_tests": "tests/merge plus tests/architecture/test_merge_contract.py: 74 passed",
+    "merge_tests": "tests/merge plus tests/architecture/test_merge_contract.py: 79 passed",
     "mypy": "no issues in 205 source files",
-    "negative_control": "the updated CLI tests against the pre-change cli.py: 18 failed, 10 passed",
-    "pytest": "3158 passed, 7 skipped at f85cd08",
+    "negative_control": "the CLI tests against the previous cli.py: 24 failed",
+    "pytest": "3163 passed, 7 skipped at 775ca60",
     "ruff_check": "all passed",
     "ruff_format": "484 files left unchanged",
-    "smoke": "nexus_merge --pr 73 derived f0cda43 and returned VERIFIED; a fabricated value exited 1"
+    "smoke": "nexus_merge --pr 74 VERIFIED from the record; a disagreeing --release-before exited 1"
   },
   "validation_status": "green"
 }

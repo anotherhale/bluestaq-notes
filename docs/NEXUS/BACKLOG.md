@@ -5515,3 +5515,44 @@ for equality with the live `main`, so a caller who copies the observed value alw
 passes that check. The durable fix is to chain each run to the release head the
 previous run recorded, so a `main` that moved between runs surfaces as
 `RELEASE_MOVED` instead of being absorbed into a fresh "before" value.
+
+---
+
+## NEX-149 — anchor `nexus_merge`'s release check to recorded state
+
+| Field | Value |
+| --- | --- |
+| Phase | 4 |
+| Priority | P0 |
+| Status | **VERIFIED / COMMITTED** (PR #75, squash `c47fc06`) |
+| Dependencies | NEX-148 (`d17d7e7`) |
+
+**Objective:** `release_unchanged` is `release_before == release_after`, and
+`release_before` came from `--release-before`, so a caller who copied the live
+`main` always passed. "main unchanged" was a claim the caller could satisfy by
+construction. It cannot be derived after the fact, so it is chained to recorded
+state instead.
+
+**Acceptance criteria**
+
+- The comparison is made against `release_head`, recorded in `CHECKPOINT.json` by
+  the previous verification — not against a value supplied at call time.
+- A `main` that moved since the record reports `RELEASE_MOVED` (exit `10`).
+- `--release-before` survives only as a cross-check that exits `1` when it
+  disagrees with the record.
+- A checkpoint with no `release_head` fails closed with a message naming the file
+  and the field.
+- The guidance says to advance `release_head` in the same state commit after a
+  `VERIFIED` run.
+
+**Required tests:** `tests/merge/test_merge_cli.py::TestTheReleaseRefIsAnchoredToRecordedState`
+(five cases) plus the existing merge CLI and verify suites.
+
+**Outcome:** THEMIS `APPROVE_WITH_NOTES` at `775ca60` (three LOW, 0 remediation
+cycles); squash-merged as `c47fc06`; `nexus_merge --pr 75` `VERIFIED` with `main`
+unchanged at `48ef6fc`. Negative control: 24 CLI tests fail against the previous
+tool. Full suite 3163 passed / 7 skipped.
+
+**Consequence to remember:** an owner promotion of `ai-dev` into `main` now
+reports `RELEASE_MOVED` on the next verification. That is intended — the boundary
+moved, and the record must be advanced deliberately.
