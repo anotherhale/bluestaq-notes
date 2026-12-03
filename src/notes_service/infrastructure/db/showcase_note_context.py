@@ -13,9 +13,9 @@ default owner-only external-disclosure policy includes them; the deliberately
 private ``cicd-improvements`` note belongs to Sarah and is never shared, which
 is what proves that a project/team/label link is discovery, not read access.
 
-Idempotent by deterministic id and by the application methods' own idempotence:
-a second run finds the same project, label, edge and association and writes
-nothing.
+Idempotent by organization-scoped slug for projects and labels and by the
+application methods' own key checks for edges and associations: a second run
+finds the same rows and writes nothing.
 """
 
 from __future__ import annotations

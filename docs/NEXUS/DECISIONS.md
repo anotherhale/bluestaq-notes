@@ -1079,7 +1079,7 @@ server claim leaves every other consumer of that claim uncorrected. `state` stil
 echoes the prepared excerpt when decisioning is disabled; that is the separate
 NEX-150 question of what "sent" means in the echoed state, not the flag.
 
-## D-116 — An association is a discovery signal, not a permission (NEX-81, `1a7d5c3`)
+## D-116 — An association is a discovery signal, not a permission (NEX-81, `23f5f62`)
 
 The multi-note judgment needs to find notes around an anchor. The safe shape is
 not "the anchor's project, so every note in it is in scope": a project, team,
@@ -1102,4 +1102,3 @@ excerpt, 1 000 chars aggregate), deduplicates by note id while preserving every
 inclusion reason, and ranks deterministically. `considered_count` is diagnostic
 only and is not exposed, because a count of inaccessible candidates is still a
 disclosure about their existence.
-
