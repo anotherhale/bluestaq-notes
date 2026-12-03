@@ -36,7 +36,7 @@ def test_the_report_exists_and_is_substantial(report: str) -> None:
         "tools/nexus_cycle",
         "tools/nexus_resume",
         "tools/nexus_coord",
-        ".agents/skills/nexus-agent-coordination/SKILL.md",
+        ".agents/skills/athena-coordination/SKILL.md",
         ".agents/skills/themis-independent-pr-review/SKILL.md",
         "docs/NEXUS/branch-policy.json",
         "tests/architecture/test_branch_policy.py",

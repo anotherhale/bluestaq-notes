@@ -20,7 +20,7 @@ from nexus_cycle import Action
 from nexus_resume import ResumeAction
 from nexus_retry import Decision
 
-SKILL = Path(".agents/skills/nexus-agent-coordination/SKILL.md")
+SKILL = Path(".agents/skills/athena-coordination/SKILL.md")
 
 
 @pytest.fixture(scope="module")

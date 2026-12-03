@@ -6,9 +6,10 @@ Issue #11 requires two things of this repository that no test held:
 * the coordinator documentation "explicitly forbids merging main and no longer
   contradicts branch policy".
 
-The second clause is the hard one. ``NEXUS.md`` said *"PRs target `main` and stay
-unmerged for human review"* while the same file said *"never merge into `main`"*
--- a contradiction that is invisible to every gate because prose is not compiled.
+The second clause is the hard one. The former ``NEXUS.md`` said *"PRs target
+`main` and stay unmerged for human review"* while the same file said *"never
+merge into `main`"* -- a contradiction that is invisible to every gate because
+prose is not compiled.
 Meanwhile CI's ``push`` trigger listed ``main`` and ``feature/**`` only, so the
 integration branch would have received no push run at all, and an autonomous
 branch outside those prefixes got CI only from the ``pull_request`` event. That
@@ -21,14 +22,15 @@ holds the prose and the workflow to it:
   forbidden);
 * CI runs on a push to the integration branch, and every declared work-branch
   prefix has a matching trigger, so a work branch is never silently CI-less;
-* ``NEXUS.md`` and ``AGENTS.md`` name the integration branch and do not assert
+* ``PANTHEON.md`` and ``AGENTS.md`` name the integration branch and do not assert
   that an agent's PR targets the release branch.
 
 The last check is where a naive test fails. The first version of it enumerated
 phrasings -- ``"PRs target main"``, ``"merge PRs into main"`` -- and passed a
-suite of 9 cases while *every* prohibition had been deleted from ``NEXUS.md``. It
-asserted the absence of one thing and claimed the presence of another. A review
-found three more phrasings it missed. Enumerating English does not converge, so
+suite of 9 cases while *every* prohibition had been deleted from the
+coordinator document. It asserted the absence of one thing and claimed the
+presence of another. A review found three more phrasings it missed. Enumerating
+English does not converge, so
 the rule is structural instead: a sentence that names the release branch and
 carries an action is a contradiction unless the same sentence negates it or
 attributes it to the owner. That holds for "we merge work into main", "approved
@@ -49,7 +51,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "docs" / "NEXUS" / "branch-policy.json"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
-NEXUS_DOC = ROOT / "NEXUS.md"
+PANTHEON_DOC = ROOT / "PANTHEON.md"
 AGENTS_DOC = ROOT / "AGENTS.md"
 
 #: The release branch as a word, not as a substring: ``domain``, ``main.py`` and
@@ -90,18 +92,18 @@ FORBIDS_RELEASE_MERGE = (
 
 #: The coordinator documents that must carry both halves of the policy: the name
 #: of the integration branch and an explicit prohibition on merging the release
-#: branch. ``NEXUS.md`` is the coordinator's own mandate; ``AGENTS.md`` is what
+#: branch. ``PANTHEON.md`` is the active operating model; ``AGENTS.md`` is what
 #: every other agent reads first.
 #:
 #: AC2 names the *prompt and skills*, not just the prose documents. The skills
-#: under ``.agents/skills/nexus-*`` are what NEXUS actually loads at runtime, so a
-#: stale sentence there outranks any amount of correct Markdown: the recovery
-#: skill said "Never: Merge a PR" and "all work must remain on the designated
-#: feature branch" while this repository integrated into ``ai-dev``.
+#: under ``.agents/skills/`` are what the agent actually loads at runtime, so a
+#: stale sentence there outranks any amount of correct Markdown: the retired
+#: recovery skill said "Never: Merge a PR" while this repository integrated
+#: into ``ai-dev``. Every installed skill is checked, not a name-prefixed subset.
 SKILLS_DIR = ROOT / ".agents" / "skills"
-NEXUS_SKILLS = tuple(sorted(SKILLS_DIR.glob("nexus-*/SKILL.md")))
-POLICY_DOCUMENTS = (NEXUS_DOC, AGENTS_DOC)
-POLICY_SOURCES = POLICY_DOCUMENTS + NEXUS_SKILLS
+PANTHEON_SKILLS = tuple(sorted(SKILLS_DIR.glob("*/SKILL.md")))
+POLICY_DOCUMENTS = (PANTHEON_DOC, AGENTS_DOC)
+POLICY_SOURCES = POLICY_DOCUMENTS + PANTHEON_SKILLS
 
 #: Every key the rest of this module reads. Checked up front so a mangled
 #: contract fails as a missing-key assertion instead of as a KeyError inside a
@@ -302,24 +304,28 @@ def test_document_does_not_place_autonomous_work_on_the_release_branch(document:
     )
 
 
-def test_every_nexus_skill_is_covered_by_the_policy_check() -> None:
+def test_every_installed_skill_is_covered_by_the_policy_check() -> None:
     # A skill added later must not be able to reintroduce the contradiction just
     # by being new; the glob has to keep finding the skills it is meant to police.
-    assert NEXUS_SKILLS, f"no NEXUS skills found under {SKILLS_DIR}; the policy check is vacuous"
-    names = {path.parent.name for path in NEXUS_SKILLS}
+    assert PANTHEON_SKILLS, f"no skills found under {SKILLS_DIR}; the policy check is vacuous"
+    names = {path.parent.name for path in PANTHEON_SKILLS}
     assert names == {
-        "nexus-agent-coordination",
-        "nexus-architecture-guardian",
-        "nexus-autonomous-recovery",
-        "nexus-dependency-planner",
-        "nexus-vertical-slice-engineering",
-    }, f"the NEXUS skill set changed; update this expectation and the policy check: {names}"
+        "apollo-verification",
+        "argus-observability",
+        "athena-coordination",
+        "hephaestus-engineering",
+        "hermes-integration",
+        "metis-planning",
+        "mnemosyne-memory",
+        "prometheus-research",
+        "themis-independent-pr-review",
+    }, f"the Pantheon skill set changed; update this expectation and the policy check: {names}"
 
 
-@pytest.mark.parametrize("skill", NEXUS_SKILLS, ids=lambda path: path.parent.name)
+@pytest.mark.parametrize("skill", PANTHEON_SKILLS, ids=lambda path: path.parent.name)
 def test_skill_does_not_forbid_the_integration_merge(skill: Path) -> None:
     # The recovery skill forbade "Merge a PR" outright, which contradicts the
-    # loop it exists to support: NEXUS is authorised to merge approved PRs into
+    # loop it exists to support: ATHENA is authorised to merge approved PRs into
     # ai-dev. What must be forbidden is merging *main*, or merging without a
     # current SHA-bound review.
     text = skill.read_text()
@@ -328,6 +334,6 @@ def test_skill_does_not_forbid_the_integration_merge(skill: Path) -> None:
     )
     assert blanket is None, (
         f"{skill.parent.name} forbids merging a PR outright ({blanket.group(0).strip()!r}). "
-        "NEXUS merges THEMIS-approved PRs into the integration branch; only merging the release "
+        "ATHENA merges THEMIS-approved PRs into the integration branch; only merging the release "
         "branch, or merging without a valid SHA-bound verdict, is forbidden."
     )
