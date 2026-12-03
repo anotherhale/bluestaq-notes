@@ -24,7 +24,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import CheckConstraint, Engine, create_engine, text
 
 from notes_service.infrastructure.db.base import Base
 
@@ -95,3 +95,39 @@ def test_migrated_schema_matches_the_models(migrated_engine: Engine) -> None:
     with migrated_engine.connect() as connection:
         context = MigrationContext.configure(connection, opts={"compare_type": True})
         assert compare_metadata(context, Base.metadata) == []
+
+
+def test_check_constraint_names_match_the_models(migrated_engine: Engine) -> None:
+    """Alembic's autogenerate does not compare CHECK constraints, so name them here.
+
+    The comparison is by name, not by expression: PostgreSQL rewrites a check's
+    expression on the way in (``status = 'active'`` becomes
+    ``status::text = 'active'::character varying``), so text comparison would
+    fail on formatting rather than on meaning. Names are what the models and the
+    migrations must agree on — NEX-124 was exactly a migration that hard-coded
+    ``ck_organization_audit_events_*`` while the model used ``audit_*``, which
+    no gate caught.
+    """
+    declared: dict[str, set[str]] = {
+        table.name: {c.name for c in table.constraints if isinstance(c, CheckConstraint) and c.name}
+        for table in Base.metadata.tables.values()
+    }
+    declared = {table: names for table, names in declared.items() if names}
+
+    with migrated_engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT conrelid::regclass::text AS table_name, conname "
+                "FROM pg_constraint "
+                "WHERE contype = 'c' AND connamespace = 'public'::regnamespace"
+            )
+        ).all()
+    present: dict[str, set[str]] = {}
+    for table_name, name in rows:
+        present.setdefault(table_name, set()).add(name)
+
+    assert declared, "no model declares a named CHECK constraint; this test would prove nothing"
+    for table, names in sorted(declared.items()):
+        assert present.get(table, set()) == names, (
+            f"{table}: the migrated schema and the model disagree on CHECK constraints"
+        )
