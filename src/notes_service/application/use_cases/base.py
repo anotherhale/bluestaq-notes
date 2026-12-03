@@ -12,7 +12,7 @@ from notes_service.domain.identity.principal import Principal
 from notes_service.domain.identity.value_objects import UserId
 from notes_service.domain.notes.note import Note
 from notes_service.domain.notes.value_objects import NoteId
-from notes_service.domain.organization.value_objects import OrganizationId
+from notes_service.domain.organization.value_objects import MembershipStatus, OrganizationId
 
 UnitOfWorkFactory = Callable[[], UnitOfWork]
 
@@ -83,14 +83,18 @@ class UseCase:
     def _active_organization_ids(uow: UnitOfWork, user_id: UserId) -> set[OrganizationId]:
         """The organizations a user may currently act in.
 
-        Suspended and archived memberships are excluded here so tenant checks
-        and context discovery agree on what "same tenant" means.
+        Suspended and archived memberships, and suspended or archived
+        organizations, are excluded here so tenant checks and context discovery
+        agree on what "same tenant" means.
         """
-        return {
-            membership.organization_id
-            for membership in uow.organization_memberships.list_for_user(user_id)
-            if membership.status.value == "active"
-        }
+        organization_ids: set[OrganizationId] = set()
+        for membership in uow.organization_memberships.list_for_user(user_id):
+            if membership.status is not MembershipStatus.ACTIVE:
+                continue
+            organization = uow.organizations.get(membership.organization_id)
+            if organization is not None and organization.is_operational:
+                organization_ids.add(membership.organization_id)
+        return organization_ids
 
     def _load_note_for_action(
         self,
