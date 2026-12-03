@@ -5,12 +5,26 @@ on ``ai-dev``, and did ``main`` stay untouched?* It resolves the refs itself so 
 caller cannot pass in a convenient answer, for the same reason ``nexus_review``
 resolves the live head rather than trusting one.
 
+"Resolves the refs itself" now includes the *before* ref. ``--integration-before``
+used to be required and was never checked, so any value that merely differed from
+the new head satisfied ``integration_advanced``: a fabricated SHA produced
+``VERIFIED`` for a real merge. The value is now read as the first parent of the
+PR's merge commit, and a supplied value that disagrees with it is refused.
+
+``--release-before`` is still supplied by the caller, and cannot be derived after
+the fact. It is compared for equality with the live ``main``, which means a caller
+who copies the observed value always passes that check. The gap is documented
+rather than papered over: the durable fix is to chain each run to the release head
+the previous run recorded (NEX-149).
+
 Exit codes follow the convention ``nexus_coord``, ``nexus_review`` and
 ``nexus_select`` use. ``2`` is left unused: it means "lease held" in
 ``nexus_coord``.
 
 - ``0`` — VERIFIED: merged into the integration branch, release branch unchanged.
-- ``1`` — usage or environment error (including a failed ref read).
+- ``1`` — usage or environment error: a failed ref read, a merged PR with no merge
+  commit, or a ``--integration-before`` that disagrees with the merge commit's
+  parent.
 - ``8`` — NOT_MERGED: the PR is not merged, or the integration branch did not move.
 - ``9`` — WRONG_BASE: the PR merged into something other than ``ai-dev``. A merge
   into ``main`` lands here, and must never be recorded as delivered.
@@ -94,10 +108,10 @@ def _ref(remote: str, branch: str) -> str:
     raise OSError(f"branch {branch!r} not found on {remote!r}")
 
 
-def _pr_facts(pr: int) -> tuple[bool, str]:
-    """Read a PR's merged state and base branch from the GitHub API."""
+def _pr_facts(pr: int) -> tuple[bool, str, str | None]:
+    """Read a PR's merged state, base branch and merge commit from GitHub."""
     result = subprocess.run(
-        ["gh", "pr", "view", str(pr), "--json", "state,baseRefName"],
+        ["gh", "pr", "view", str(pr), "--json", "state,baseRefName,mergeCommit"],
         capture_output=True,
         text=True,
     )
@@ -110,7 +124,39 @@ def _pr_facts(pr: int) -> tuple[bool, str]:
     base = payload.get("baseRefName")
     if not isinstance(base, str):
         raise OSError("gh pr view returned no base branch")
-    return merged, base
+    merge_commit = payload.get("mergeCommit")
+    commit = merge_commit.get("oid") if isinstance(merge_commit, dict) else None
+    return merged, base, commit if isinstance(commit, str) and commit else None
+
+
+def _merge_parent(pr: int, commit: str) -> str:
+    """The integration head the PR merged onto: its merge commit's first parent.
+
+    This is the value ``--integration-before`` used to assert, and asserting it
+    was the hole: ``integration_advanced`` is ``before != after``, so any value
+    that merely differed from the new head read as "the branch advanced". A
+    fabricated SHA produced ``VERIFIED`` for a real merge before this existed.
+    """
+    result = subprocess.run(
+        ["gh", "api", f"repos/{{owner}}/{{repo}}/commits/{commit}"],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise OSError(f"gh api commits/{commit} failed: {result.stderr.strip()}")
+    payload = json.loads(result.stdout)
+    parents = payload.get("parents") if isinstance(payload, dict) else None
+    if not parents:
+        # Rebase merges have no merge commit of their own. Refusing is the honest
+        # answer: without ancestry there is no observable "before" to check.
+        raise OSError(
+            f"PR #{pr} merged at {commit} but that commit has no parent; "
+            f"{INTEGRATION_BRANCH} integrates with squash merges"
+        )
+    sha = parents[0].get("sha") if isinstance(parents[0], dict) else None
+    if not isinstance(sha, str) or not sha.strip():
+        raise OSError(f"commit {commit} returned no parent SHA")
+    return sha.strip()
 
 
 def _ci_state(pr: int) -> CiState:
@@ -131,13 +177,31 @@ def _ci_state(pr: int) -> CiState:
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
-    merged, base = _pr_facts(args.pr)
+    merged, base, merge_commit = _pr_facts(args.pr)
+    integration_after = _ref(args.remote, INTEGRATION_BRANCH)
+    if merged:
+        if merge_commit is None:
+            raise OSError(
+                f"PR #{args.pr} reports merged but GitHub returns no merge commit; "
+                f"{INTEGRATION_BRANCH} integrates with squash merges, which do have one"
+            )
+        integration_before = _merge_parent(args.pr, merge_commit)
+    else:
+        # NOT_MERGED is decided before any question about the branch, so there is
+        # nothing to derive from and nothing the caller's value could prove.
+        integration_before = integration_after
+    if args.integration_before is not None and args.integration_before != integration_before:
+        raise OSError(
+            f"--integration-before {args.integration_before!r} is not the parent of PR "
+            f"#{args.pr}'s merge commit ({integration_before!r}); the branch advanced "
+            "from the merge commit's parent, not from the value supplied"
+        )
     facts = MergeFacts(
         pr=args.pr,
         merged=merged,
         base_branch=base,
-        integration_before=args.integration_before,
-        integration_after=_ref(args.remote, INTEGRATION_BRANCH),
+        integration_before=integration_before,
+        integration_after=integration_after,
         release_before=args.release_before,
         release_after=_ref(args.remote, RELEASE_BRANCH),
         ci=_ci_state(args.pr),
@@ -169,8 +233,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--integration-before",
-        required=True,
-        help=f"{INTEGRATION_BRANCH} head observed before the merge",
+        default=None,
+        help=(
+            f"optional: the {INTEGRATION_BRANCH} head you believe the merge started "
+            "from. The parent of the PR's merge commit is read from GitHub and is what "
+            "the verdict uses; a value that disagrees is refused rather than believed"
+        ),
     )
     parser.add_argument(
         "--release-before",

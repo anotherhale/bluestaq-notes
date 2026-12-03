@@ -301,6 +301,13 @@ exit code:
 Pass full 40-character SHAs to `--integration-before` and `--release-before`; a
 short SHA is compared as a string and produces unreadable output.
 
+`--integration-before` is optional and is no longer evidence: the tool reads the
+first parent of the PR's merge commit and judges the advance from that, so a
+supplied value that disagrees with it exits `1` instead of being believed. Leave
+it off. `--release-before` is still yours to supply and cannot be derived after
+the fact, so it proves only that you compared `main` before and after — record the
+value you observed.
+
 ## Retry a blip, never a defect
 
 Classify a failure before retrying it. A bare counter will spend three attempts on

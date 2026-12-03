@@ -19,7 +19,7 @@ M = "c" * 40
 
 
 class _Fake:
-    """Stands in for ``git ls-remote`` and ``gh pr view`` at the process boundary."""
+    """Stands in for ``git ls-remote``, ``gh pr view`` and ``gh api`` at the process boundary."""
 
     def __init__(
         self,
@@ -27,6 +27,8 @@ class _Fake:
         pr_state: str = "MERGED",
         base: str = "ai-dev",
         checks: list[dict[str, str]] | None = None,
+        merge_commit: str | None = "d" * 40,
+        parents: list[str] | None = None,
     ) -> None:
         self.refs = refs
         self.pr_state = pr_state
@@ -38,6 +40,10 @@ class _Fake:
         # Default to a green rollup so the destination tests below isolate the
         # destination question; CI cases pass their own.
         self.checks = checks if checks is not None else [{"conclusion": "SUCCESS"}]
+        # What GitHub reports about the merge commit. The default parent is A, the
+        # "before" the merge tests use, so a merge looks like it advanced A -> B.
+        self.merge_commit = merge_commit
+        self.parents = parents if parents is not None else [A]
 
     def __call__(self, argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
         if argv[0] == "git":
@@ -47,6 +53,9 @@ class _Fake:
             return subprocess.CompletedProcess(
                 argv, 0, f"{self.refs[branch]}\trefs/heads/{branch}\n", ""
             )
+        if argv[1:2] == ["api"]:
+            payload = {"sha": self.merge_commit, "parents": [{"sha": s} for s in self.parents]}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
         if any("statusCheckRollup" in arg for arg in argv):
             return subprocess.CompletedProcess(
                 argv,
@@ -54,21 +63,21 @@ class _Fake:
                 f'{{"statusCheckRollup": {json.dumps(self.checks)}, "headRefOid": "{self.head}"}}',
                 "",
             )
+        merge = f'{{"oid": "{self.merge_commit}"}}' if self.merge_commit else "null"
         return subprocess.CompletedProcess(
-            argv, 0, f'{{"state": "{self.pr_state}", "baseRefName": "{self.base}"}}', ""
+            argv,
+            0,
+            f'{{"state": "{self.pr_state}", "baseRefName": "{self.base}", "mergeCommit": {merge}}}',
+            "",
         )
 
 
 def run(monkeypatch: pytest.MonkeyPatch, fake: _Fake, **kw: str) -> int:
     monkeypatch.setattr(subprocess, "run", fake)
-    argv = [
-        "--pr",
-        "19",
-        "--integration-before",
-        kw.get("integration_before", A),
-        "--release-before",
-        kw.get("release_before", M),
-    ]
+    argv = ["--pr", "19"]
+    if kw.get("integration_before") is not None:
+        argv += ["--integration-before", kw["integration_before"]]
+    argv += ["--release-before", kw.get("release_before", M)]
     return cli.main(argv)
 
 
@@ -154,6 +163,60 @@ def test_module_entry_point_exists() -> None:
     from nexus_merge import __main__ as entry
 
     assert entry.main is cli.main
+
+
+class TestTheBeforeRefIsObservedNotAsserted:
+    """``integration_advanced`` is ``before != after``, so an unchecked before ref
+    made the check unfalsifiable: any SHA that differed from the new head read as
+    "the branch advanced". A fabricated value once produced ``VERIFIED`` for a real
+    merge, so the value is now read from the merge commit's parent.
+    """
+
+    def test_a_fabricated_before_sha_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fake = _Fake({"ai-dev": B, "main": M}, parents=[A])
+        assert run(monkeypatch, fake, integration_before="e" * 40) == cli.EXIT_ERROR
+        assert "not the parent of PR #19's merge commit" in capsys.readouterr().out
+
+    def test_the_observed_parent_is_used_when_nothing_is_supplied(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert run(monkeypatch, _Fake({"ai-dev": B, "main": M}, parents=[A])) == cli.EXIT_OK
+
+    def test_a_supplied_before_that_matches_the_merge_parent_is_accepted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake = _Fake({"ai-dev": B, "main": M}, parents=[A])
+        assert run(monkeypatch, fake, integration_before=A) == cli.EXIT_OK
+
+    def test_the_caller_cannot_manufacture_an_advance(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The merge commit's parent is the head the branch already had, so nothing
+        # arrived. Claiming an older before-state must not turn that into a pass.
+        fake = _Fake({"ai-dev": B, "main": M}, parents=[B])
+        assert run(monkeypatch, fake, integration_before=A) == cli.EXIT_ERROR
+
+    def test_a_stale_ref_is_still_reported_as_not_merged(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake = _Fake({"ai-dev": B, "main": M}, parents=[B])
+        assert run(monkeypatch, fake) == cli.EXIT_NOT_MERGED
+
+    def test_a_merged_pr_with_no_merge_commit_is_an_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Rebase merges leave no commit to take ancestry from, so there is no
+        # observable before-state. Refusing beats inventing one.
+        fake = _Fake({"ai-dev": B, "main": M}, merge_commit=None)
+        assert run(monkeypatch, fake) == cli.EXIT_ERROR
+
+    def test_a_merge_commit_without_parents_is_an_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake = _Fake({"ai-dev": B, "main": M}, parents=[])
+        assert run(monkeypatch, fake) == cli.EXIT_ERROR
 
 
 def test_a_red_build_exits_ci_not_green(monkeypatch: pytest.MonkeyPatch) -> None:
