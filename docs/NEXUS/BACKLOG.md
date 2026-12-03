@@ -5415,3 +5415,54 @@ neither invents nor removes a row.
 (PostgreSQL only; SQLite is a no-op). THEMIS `APPROVE_WITH_NOTES` at `f71f101`,
 four LOW, no blocking finding, 0 remediation cycles; squash-merged to `ai-dev` as
 `362ed17`; `nexus_merge` `VERIFIED`; `main` unchanged at `48ef6fc`.
+
+---
+
+## NEX-147 — Every CHECK constraint the models declare exists in a migrated schema
+
+| Field | Value |
+| --- | --- |
+| Phase | 4 |
+| Priority | P1 |
+| Status | **VERIFIED / COMMITTED** (PR #73, squash `a53be16`) |
+| Dependencies | NEX-146 (the parity test module) |
+
+**Objective:** close the one gap NEX-146's review named — Alembic's autogenerate
+does not compare CHECK constraints — and repair what the gap was hiding.
+
+**Architecture refs:** ADR-006, `infrastructure/db/models.py` (`ToolInvocationRow`),
+`migrations/versions/5d0b71f8ac34_tool_invocations.py`,
+`migrations/versions/b2e5c81f4a07_chain_tool_invocation_audit.py`.
+
+**Acceptance criteria**
+
+- A test compares, per table, the CHECK-constraint names in a migrated schema
+  with the names the models declare, and fails when either side has an extra.
+- The two constraints `tool_invocations` declares and no migration created
+  (`ck_tool_invocations_previous_hash_sha256`,
+  `ck_tool_invocations_intent_hash_sha256`) exist after `alembic upgrade head`
+  on PostgreSQL and on SQLite.
+- The revision applies and reverses cleanly on both providers.
+- The SQLite table rebuild keeps the table's other checks, unique constraints,
+  foreign keys and indexes.
+- No change to application behaviour; the full suite stays green.
+
+**Required tests:** `tests/persistence/test_postgres_schema_parity.py::test_check_constraint_names_match_the_models`
+(fails on the pre-migration schema), the existing parity cases, and the four
+pre-existing PostgreSQL repository cases.
+
+**Security considerations:** the added checks are integrity constraints on audit
+hashes, so they harden a tamper-evident trail rather than touch authorization. No
+identity, tenancy or permission path changes.
+
+**Outcome:** implemented on `fix/tool-invocation-hash-checks`; THEMIS
+`APPROVE_WITH_NOTES` at `8b381b6` (four LOW, 0 remediation cycles) after the first
+head's `conrelid::regclass::text` query was replaced with a `pg_class` join scoped
+by `current_schema()`; squash-merged to `ai-dev` as `a53be16`; `nexus_merge`
+`VERIFIED`; `main` unchanged at `48ef6fc`.
+
+**Follow-up discovered (not part of this slice):** `nexus_merge` accepts
+`--integration-before` from its caller and never checks that it is an ancestor of
+the branch it just read, so a fabricated value still produces `VERIFIED` — the
+tool resolves the *after* refs itself but not the *before* ones. Recorded as
+NEX-148.

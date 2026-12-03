@@ -830,3 +830,41 @@ rather than narrated.
   the application bound is not recoverable from a shifted instant. The migration
   preserves what the application has been reading and stops further movement; a
   deployment that needs the old values corrected has to know what wrote them.
+
+## D-111 — Alembic's autogenerate cannot see a CHECK constraint, so the schema test names them itself (NEX-147, `a53be16`)
+
+**Context.** NEX-146 added `compare_metadata(...) == []` as the parity gate between
+the migrated schema and the models, and its THEMIS review recorded the limit as a
+LOW finding: Alembic does not compare CHECK constraints. Acting on that finding
+found a defect rather than a formality. `tool_invocations` declares four checks;
+revision `5d0b71f8ac34` created two, and `b2e5c81f4a07` added the `previous_hash`
+and `intent_hash` **columns** without the length checks the model declares. Every
+test builds its schema from the model with `create_all` on SQLite, so the checks
+were enforced throughout the suite and missing from every migrated database —
+production is PostgreSQL. It is the NEX-124 class again (`ck_organization_audit_events_*`
+against `audit_*`), one layer further out: then the names disagreed, here the
+constraint was never created at all.
+
+**Decision.** The parity test compares CHECK-constraint **names** per table
+directly, reading `pg_constraint` joined to `pg_class` and scoped by
+`current_schema()`. Revision `f2c8a91d6e07` creates the two missing constraints.
+The comparison is deliberately by name, not by expression: PostgreSQL rewrites a
+check's text (`status = 'active'` becomes `status::text = 'active'::character varying`),
+so an expression comparison would fail on formatting rather than meaning and
+would be normalised away by whoever fixed it. The name is the part the models and
+migrations must agree on, and it is the part that was wrong both times.
+
+**Alternatives rejected.**
+
+- *Let `alembic check` stand as the parity gate.* It cannot see this constraint
+  type at all, so the gate would keep reporting a clean schema while a model
+  invariant is unenforced in production. A green check that cannot fail is worse
+  than no check, because it is read as evidence.
+- *Compare rendered expressions.* See above: normalisation, not meaning. It would
+  also be provider-specific, which is the thing ADR-006 exists to avoid.
+- *Assert enforcement by inserting a bad row.* Requires seeding an agent, a token
+  and a user to satisfy the foreign keys, to prove something PostgreSQL
+  guarantees by definition — a present CHECK constraint is enforced. Existence is
+  the invariant that can actually be wrong.
+- *Add the checks to the models only and let `create_all` carry them.* That is
+  precisely the state that produced the defect.

@@ -3359,5 +3359,118 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tests/persistence/test_postgres_schema_parity.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the comparison is by name, so a changed CHECK expression under an unchanged name is not caught"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tests/persistence/test_postgres_schema_parity.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the test skips without TEST_POSTGRESQL_URL, so a local run proves nothing about the migrated schema"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "migrations/versions/f2c8a91d6e07_tool_invocation_hash_checks.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the migration hard-codes constraint names the naming convention already derives, so a convention change would leave the literal behind"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tests/conftest.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the full suite still runs only on SQLite, which is why this class of defect is invisible locally"
+      }
+    ],
+    "notes": [
+      "Negative control observed, not asserted: the new test failed on the pre-migration schema naming exactly ck_tool_invocations_previous_hash_sha256 and ck_tool_invocations_intent_hash_sha256, and passes once the revision exists.",
+      "The first head (a58645d) read the table name through conrelid::regclass::text and filtered connamespace = 'public'; the head under review joins pg_class and scopes by current_schema(), so a non-default search_path cannot render a schema-qualified name.",
+      "Downgrade was exercised on both providers: PostgreSQL drops the two constraints and keeps the other two; SQLite rebuilds the table, keeps its checks, unique constraints, foreign keys and indexes, and re-upgrading restores the pair."
+    ],
+    "pr": 73,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "every CHECK constraint the models declare exists, by name, in a migrated schema"
+      },
+      {
+        "satisfied": true,
+        "text": "the new test fails on the pre-migration schema and passes after it"
+      },
+      {
+        "satisfied": true,
+        "text": "the migration applies and reverses cleanly on PostgreSQL and on SQLite"
+      },
+      {
+        "satisfied": true,
+        "text": "the SQLite table rebuild preserves the other checks, unique constraints, foreign keys and indexes"
+      },
+      {
+        "satisfied": true,
+        "text": "no change to application behaviour; the full suite is green"
+      },
+      {
+        "satisfied": true,
+        "text": "no unresolved CRITICAL or HIGH findings"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "8b381b6087cbad4221d8b8c57ba74522121f4699",
+    "validation": [
+      {
+        "command": "pytest (3151 passed, 7 skipped)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "TEST_POSTGRESQL_URL set: pytest -m postgresql (7 passed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff format --check (484 files unchanged)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check (all checks passed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy (205 source files, no issues)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "PostgreSQL 16: upgrade head, alembic check, downgrade e6b3d7f21a48, upgrade head",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "SQLite: upgrade head, alembic check, downgrade e6b3d7f21a48, upgrade head, PRAGMA foreign_key_check empty",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CI push 47010239751 and pull_request 47010246198 at 8b381b6 (3 jobs each, success)",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
