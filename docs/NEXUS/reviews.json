@@ -3662,5 +3662,123 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/application/use_cases/note_judgment.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the excerpt is truncated before the envelope, so an over-cap excerpt is silently a prefix"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/presentation/api/routers/decisioning.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "each review is an uncached live provider call; the rate limiter is the only cost control"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/presentation/schemas.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the response echoes the approved state, so note text enters a response body as well as the request"
+      }
+    ],
+    "notes": [
+      "Reviewed the exact head 48c36cb after one remediation cycle: the first head e941bcf carried two defects the implementer found and fixed (a stale opinion and a stale failure banner both outliving the note they described). Both fixes are mutation-proven and the mutations were re-run here.",
+      "Independently re-derived the authorization story: ReviewNoteWithJudgment goes through _load_note_for_read, the same path GET /notes/{id} uses, and a malformed id is mapped to 404 rather than 422 so the surface does not confirm existence. Note.permissions drops revoked grants on revoke, so collaborator_count is live grants only.",
+      "The live endpoint evidence is a recorded observation, not a gate: tools/verify_jev_live.py needs an API key and a reachable endpoint and CI never runs it. That is why issue #7 stays open and why the docs say an observation is not a contract."
+    ],
+    "pr": 76,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "POST /api/v1/decisioning/notes/{id}/review asks the configured provider one closed question about one note"
+      },
+      {
+        "satisfied": true,
+        "text": "an unreadable or malformed note id is 404 and no fact about the note reaches a provider"
+      },
+      {
+        "satisfied": true,
+        "text": "the question is a name from a closed set and anything else is 422"
+      },
+      {
+        "satisfied": true,
+        "text": "note text travels only under ASK_JUDGMENT_SCOPE=excerpts and the approved state is echoed"
+      },
+      {
+        "satisfied": true,
+        "text": "a provider refusal abstains as PROVIDER_REFUSED, distinct from malformed output and provider error"
+      },
+      {
+        "satisfied": true,
+        "text": "the response separates the provider answer from the application decision to use it"
+      },
+      {
+        "satisfied": true,
+        "text": "the frontend shows the opinion and never presents it as a decision"
+      },
+      {
+        "satisfied": true,
+        "text": "no note, permission or approval is modified by any path in this change"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "48c36cb3898742ddd16b254650069684e7aa7572",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "frontend npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "frontend npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "frontend npm test",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "frontend npm run build",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "gh run view 47138711406",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

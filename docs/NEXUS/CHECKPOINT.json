@@ -1,12 +1,12 @@
 {
   "active_task": null,
   "blockers": [
-    "Issue #7 blocked: no authoritative vendor contract for Jev/System One, so DECISIONING_PROVIDER=systemone is implemented and tested against a mock transport but not verified live",
+    "Issue #7: still no authoritative vendor contract for Jev/System One. The adapter has now been observed against the live endpoint for every shape the catalogue emits, but an observation is not a contract and no data-handling term has been agreed for note text leaving the process.",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
-  "ci_status": "CI green at reviewed head 775ca60 (runs 47013986187 push and 47014018483 pull_request, three jobs each); nexus_merge --pr 75 returned VERIFIED at c47fc06 with main unchanged.",
-  "commit": "c47fc069fb0f00e3818626f25da0456a40a9f0c6",
+  "ci_status": "CI green at reviewed head 48c36cb (runs 47138711406 push and 47138735093 pull_request, three jobs each); nexus_merge --pr 76 returned VERIFIED with ai-dev at 921f036 and main unchanged at 48ef6fc.",
+  "commit": "921f0362a605dfba492188886d54501bcd20a462",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -235,20 +235,33 @@
       "reviewed_sha": "775ca60fa717bbb8e739758f2caf9c647d2c1ecb",
       "title": "anchor nexus_merge's release check to recorded state",
       "verdict": "APPROVE_WITH_NOTES"
+    },
+    {
+      "completed": "2026-12-02",
+      "id": "NEX-150",
+      "issue": 7,
+      "merge_commit": "921f0362a605dfba492188886d54501bcd20a462",
+      "merge_verified_by": "nexus_merge (VERIFIED)",
+      "note": "Three LOW, no blocking finding: an over-cap excerpt is silently a prefix; each review is an uncached live provider call; the approved state is echoed into a response body. Issue #7 stays open - the live observation is not a contract.",
+      "pr": 76,
+      "remediation_cycles": 0,
+      "reviewed_sha": "48c36cb3898742ddd16b254650069684e7aa7572",
+      "title": "Ask the judgment provider about one authorized note, end to end",
+      "verdict": "APPROVE_WITH_NOTES"
     }
   ],
   "decisions_this_run": [
-    "D-113 \u2014 a fact that cannot be observed afterwards is anchored to recorded state (NEX-149, c47fc06)"
+    "D-114 - a refusal is an answer, and an opinion is not an action (NEX-150, 48c36cb)"
   ],
-  "last_completed": "PR #75 (NEX-149) anchored nexus_merge's release check to recorded state. release_unchanged compared --release-before (supplied) with the live main, so a caller who copied the observed value always passed. The comparison is now against release_head in CHECKPOINT.json, the head the last verification recorded, so a main that moved between runs is RELEASE_MOVED; --release-before is a cross-check that exits 1 when it disagrees, and a checkpoint without the field fails closed. Negative control: 24 CLI tests fail against the previous tool. THEMIS APPROVE_WITH_NOTES at 775ca60, three LOW, 0 remediation cycles.",
-  "next_action": "Owner decision needed on which of #7/#62/#2/PR #10 to advance. If a further tooling defect surfaces during a run, fix it under the same cycle; otherwise idle honestly.",
-  "next_recommended": "PostgreSQL full-suite parity, once a per-test reset strategy is agreed; otherwise the highest-value owner decision is #62 re-slicing.",
-  "next_task": "No dependency-ready engineering task remains that does not need owner input. Open: issue #7 (vendor contract), issue #62 (re-slicing), PR #10 (targets main, owner), the #2 unit/team delete candidate (product decision), and the PostgreSQL full-suite question (needs a per-test reset strategy). Issue #18 is tracked reliability work, not a prerequisite.",
-  "pr_state": "PR #75 (NEX-149) MERGED into ai-dev as c47fc06. PR #74 (NEX-148) MERGED as d17d7e7. PR #73 (NEX-147) MERGED as a53be16. PR #10 open, targets main.",
-  "product_commit": "775ca60fa717bbb8e739758f2caf9c647d2c1ecb",
-  "product_commit_note": "PR #75 reviewed head; squash-merged to ai-dev as c47fc06. nexus_merge's release check, its CLI tests and the coordinator skill guidance are in it.",
-  "project_phase": "NEX-149 (PR #75, c47fc06) \u2014 nexus_merge anchors the release check to release_head; NEX-148 (PR #74, d17d7e7) \u2014 nexus_merge derives the before-ref from the merge commit; NEX-147 (PR #73, a53be16) \u2014 CHECK-constraint parity plus revision f2c8a91d6e07.",
-  "push_status": "PR #75 merged to ai-dev as c47fc06; main untouched at 48ef6fc.",
+  "last_completed": "PR #76 (NEX-150) gave the decisioning stack its first product caller: POST /api/v1/decisioning/notes/{id}/review asks the configured provider one closed question about one note the caller may already read. The note is loaded through _load_note_for_read, so an unreadable or malformed id is 404 and no fact about it reaches a provider; note text travels only under ASK_JUDGMENT_SCOPE=excerpts and the approved state is echoed. A provider refusal now abstains as PROVIDER_REFUSED rather than MALFORMED_OUTPUT. The response separates the provider's answer from the application's decision to use it, and the frontend JudgmentPanel shows it as advice only. Three defects were found and fixed before review, each mutation-proven: enabled was asserted instead of derived, a stale opinion could render under a different note, and a failure banner outlived the note it described. The live endpoint answered (choice=low_risk at 0.68; score=0.83 for scrutiny; 7/7 cases in tools/verify_jev_live.py), which is recorded in docs/JEV_MCP_INTEGRATION.md 6.1.1 without closing issue #7. THEMIS APPROVE_WITH_NOTES at 48c36cb, three LOW, 0 remediation cycles.",
+  "next_action": "Owner decision needed on which of #7/#62/#2/PR #10 to advance. If a further defect surfaces during a run, fix it under the same cycle; otherwise idle honestly.",
+  "next_recommended": "The highest-value owner decision is #62 re-slicing; the next autonomous engineering candidate is a per-test reset strategy for the PostgreSQL full suite.",
+  "next_task": "No dependency-ready engineering task remains that does not need owner input. Open: issue #7 (an authoritative vendor contract; a live observation now exists but is not a contract), issue #62 (re-slicing), PR #10 (targets main, owner), the #2 unit/team delete candidate (product decision), and the PostgreSQL full-suite question (needs a per-test reset strategy). Issue #18 is tracked reliability work, not a prerequisite.",
+  "pr_state": "PR #76 (NEX-150) MERGED into ai-dev as 921f036. PR #75 (NEX-149) MERGED as c47fc06. PR #10 open, targets main.",
+  "product_commit": "48c36cb3898742ddd16b254650069684e7aa7572",
+  "product_commit_note": "PR #76 reviewed head; squash-merged to ai-dev as 921f036. The note-judgment route, the use case, PROVIDER_REFUSED, the response schema, the frontend panel and tools/verify_jev_live.py are in it.",
+  "project_phase": "NEX-150 (PR #76, 921f036) - the judgment provider can be asked about one authorized note, end to end, and the live endpoint answered; NEX-149 (PR #75, c47fc06) - nexus_merge anchors its release check to release_head.",
+  "push_status": "PR #76 merged to ai-dev as 921f036; main untouched at 48ef6fc.",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "release_head": "48ef6fcec86aaba99466b1e89cff3bf993b68064",
   "release_head_note": "The main head the last nexus_merge verification observed. nexus_merge compares the live main against this value, so a main that moved between verifications is reported as RELEASE_MOVED. Update it only after a verification returns VERIFIED (or deliberately, when the owner promotes ai-dev into main).",
@@ -258,10 +271,12 @@
     "A stacked PR can deliver its base's content without the base PR merging: PR #66 carried NEX-140 onto ai-dev while PR #64 stayed open and was recorded as conflicting. Reconcile file identity (`git diff <pr-head> origin/ai-dev -- <paths>`) before assuming a rebase is needed.",
     "Two LOW CAC findings are open by design: duplicate assertion headers collapse to the last value (the ingress must overwrite), and anonymous rate limiting keys on the ingress address so CAC logins share one bucket.",
     "Leftover worktrees from earlier runs exist outside the repo: /private/tmp/nex140trial, /private/tmp/nex142, /tmp/review-68, /private/tmp/aidev. Do not merge from them; GitHub is authoritative.",
-    "nexus_merge trusts the caller's --integration-before, so a fabricated value still yields VERIFIED; a real merge was mis-verified this run before being re-run with the true parent. Tracked as NEX-148.",
-    "nexus_merge now depends on CHECKPOINT.json carrying release_head; a verification from a checkout without it fails closed by design, so the state commit must advance the field."
+    "nexus_merge now depends on CHECKPOINT.json carrying release_head; a verification from a checkout without it fails closed by design, so the state commit must advance the field.",
+    "Each note review is an uncached live provider call; the rate limiter is the only cost control and there is no per-user quota or reuse of an identical (note version, question) pair (THEMIS LOW on PR #76).",
+    "A note excerpt is truncated to MAX_FIELD_VALUE_LENGTH before the envelope sees it, so an over-cap excerpt is silently a prefix and never appears in over_cap_context_fields (THEMIS LOW on PR #76).",
+    "tools/verify_jev_live.py is a manual observation, not a gate: it needs an API key and a reachable endpoint, and CI never runs it."
   ],
-  "run_id": "NEX-2026-12-02-07",
+  "run_id": "NEX-2026-12-02-08",
   "run_summary": "Closed the last place where a merge gate took its evidence from the caller: the release before-state is now the head the previous verification recorded, so copying the live main proves nothing and a main that moved surfaces as RELEASE_MOVED. THEMIS APPROVE_WITH_NOTES at 775ca60, integrated as c47fc06, verified with main unchanged.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
@@ -282,21 +297,22 @@
     "NEX-146": "VERIFIED: merged to ai-dev as squash 362ed17 (PR #72); CI green on runs 47006683251 and 47006691967 at reviewed head f71f101 across three jobs; pytest 3151 passed / 6 skipped, pytest -m postgresql 6 passed against PostgreSQL 16; alembic check clean on both providers; nexus_merge VERIFIED.",
     "NEX-147": "VERIFIED: merged to ai-dev as squash a53be16 (PR #73); CI green on runs 47010239751 and 47010246198 at reviewed head 8b381b6; pytest 3151 passed / 7 skipped, pytest -m postgresql 7 passed; upgrade/check/downgrade/upgrade clean on PostgreSQL 16 and SQLite; nexus_merge VERIFIED.",
     "NEX-148": "VERIFIED: merged to ai-dev as squash d17d7e7 (PR #74); CI green on runs 47012227468 and 47012261906 at reviewed head f85cd08; pytest 3158 passed / 7 skipped; tests/merge 74 passed; negative control 18 failed against the pre-change tool; nexus_merge VERIFIED.",
-    "NEX-149": "VERIFIED: merged to ai-dev as squash c47fc06 (PR #75); CI green on runs 47013986187 and 47014018483 at reviewed head 775ca60; pytest 3163 passed / 7 skipped; tests/merge 79 passed; negative control 24 failed against the previous tool; nexus_merge VERIFIED."
+    "NEX-149": "VERIFIED: merged to ai-dev as squash c47fc06 (PR #75); CI green on runs 47013986187 and 47014018483 at reviewed head 775ca60; pytest 3163 passed / 7 skipped; tests/merge 79 passed; negative control 24 failed against the previous tool; nexus_merge VERIFIED.",
+    "NEX-150": "VERIFIED: merged to ai-dev as squash 921f036 (PR #76); CI green on runs 47138711406 and 47138735093 at reviewed head 48c36cb across three jobs; pytest 3185 tests / 0 failed / 7 skipped; frontend 423 tests in 36 files; two mutation controls re-run in review; nexus_merge VERIFIED."
   },
-  "timestamp": "2026-12-03T01:49:14+00:00",
+  "timestamp": "2026-12-03T15:40:00+00:00",
   "tracking_issue": "#2 open (admin platform), #7 open (blocked on a vendor contract), #18 open (autonomous recovery is not proven and is not a prerequisite). #62 (Ask Bluestaq) is partially delivered by #66/#68 and needs re-slicing. PR #10 targets main and needs an owner decision.",
-  "uncommitted_work": "state-record docs commit pending (this file, DECISIONS, EXECUTION_LOG, STATE, BACKLOG, reviews.json)",
+  "uncommitted_work": "none after this commit",
   "validation": {
-    "ci": "green at 775ca60 (runs 47013986187, 47014018483)",
-    "frontend": "not run locally (no frontend file changed); CI runs typecheck, lint, tests and build",
-    "merge_tests": "tests/merge plus tests/architecture/test_merge_contract.py: 79 passed",
-    "mypy": "no issues in 205 source files",
-    "negative_control": "the CLI tests against the previous cli.py: 24 failed",
-    "pytest": "3163 passed, 7 skipped at 775ca60",
+    "ci": "green at 48c36cb (runs 47138711406, 47138735093)",
+    "frontend": "typecheck, lint, build exit 0; 423 tests in 36 files passing",
+    "merge_tests": "not run (no tooling changed)",
+    "mypy": "no issues in 206 source files",
+    "negative_control": "two mutations re-run during review: removing the note-identity guard on the result fails 'never shows one note's opinion under another note'; removing it on the failure banner fails 'does not carry a failure from one note to the next'",
+    "pytest": "3185 tests, 0 failed, 0 errors, 7 skipped, exit 0 (JUnit counts)",
     "ruff_check": "all passed",
-    "ruff_format": "484 files left unchanged",
-    "smoke": "nexus_merge --pr 74 VERIFIED from the record; a disagreeing --release-before exited 1"
+    "ruff_format": "487 files already formatted",
+    "smoke": "live: POST /decisioning/notes/{id}/review -> decided/low_risk at 0.68; ?question=scrutiny_required -> score 0.83; tools/verify_jev_live.py 7/7 against the real endpoint"
   },
   "validation_status": "green"
 }

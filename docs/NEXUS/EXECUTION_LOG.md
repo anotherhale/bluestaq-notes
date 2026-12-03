@@ -15773,6 +15773,34 @@ contract.
 
 ### Review and integration
 
-Recorded through `nexus_review` against the exact pushed head; see the ledger entry
-for PR #76 and the merge verdict below.
+THEMIS reviewed the exact head `48c36cb` (after one remediation cycle: the first
+head `e941bcf` carried the stale-opinion and stale-banner defects, both fixed and
+both mutations re-run during review). Verdict **`APPROVE_WITH_NOTES`**, three LOW,
+**0 remediation cycles**:
+
+1. the excerpt is truncated before the envelope, so an over-cap excerpt is silently
+   a prefix and never appears in `over_cap_context_fields`;
+2. each review is an uncached live provider call — the rate limiter is the only
+   cost control, and an identical (note version, question) pair is asked again;
+3. the approved state is echoed into a response body as well as a request.
+
+None is blocking: (1) is visible in the echoed `state`, which is the point of
+echoing it; (2) is a cost property, not a correctness one, and the route is rate
+limited; (3) discloses nothing the caller could not already read — it is the same
+note text `GET /notes/{id}` returns.
+
+`nexus_review check --branch feat/nex-150-note-judgment --pr 76` →
+`APPROVED`, `ci: GREEN` at `48c36cb`. Squash-merged as `921f036`;
+`nexus_merge --pr 76` → `VERIFIED`, `ai-dev` at `921f036`, `main` unchanged at
+`48ef6fc`.
+
+### Next
+
+The decisioning surface now has a real caller, a live observation and an honest
+statement of what the observation does not prove. Nothing dependency-ready
+remains that does not need an owner: issue #7 (an authoritative vendor contract —
+a live observation is not one), issue #62 (re-slicing), PR #10 (targets `main`),
+the #2 unit/team delete candidate (product decision), and the PostgreSQL full-suite
+question (needs a per-test reset strategy). Issue #18 remains tracked reliability
+work, not a prerequisite.
 
