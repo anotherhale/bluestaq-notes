@@ -15286,3 +15286,65 @@ to `ai-dev` as `c2bf416`; `nexus_merge` `VERIFIED`, `main` unchanged at `48ef6fc
 
 **Next.** Issue #62 (Ask Bluestaq) needs re-slicing against #66/#68; issue #7 remains the blocker
 for any live judgment integration.
+
+---
+
+## Run NEX-2026-12-02-03
+
+| Field | Value |
+| --- | --- |
+| Run ID | `NEX-2026-12-02-03` |
+| Timestamp | 2026-12-03T00:29:12+00:00 |
+| Branch | `feat/pantheon-migration` |
+| Starting commit | `11f92ec` |
+| Ending commit | `92ba9d2` |
+| Phase | 4 — agent framework |
+
+### Cold-start recovery
+
+Recovered from the repository and GitHub, not from a previous session. `ai-dev`
+was at `11f92ec` (the NEX-140 state record), `main` at `48ef6fc`, PR #64 merged as
+`c2bf416`, and no open PR carried Pantheon work. The working tree held an
+uncommitted, incomplete migration: nine skill directories written, the five NEXUS
+directories still installed beside them, five architecture tests still pointing at
+`nexus-agent-coordination`, and `NEXUS.md` still present. That state matched the
+directive's replacement requirement except for the retirement half, so the task
+was to finish it rather than restart it.
+
+### Task
+
+NEX-145 — replace the NEXUS skills with the Pantheon framework (PR #71).
+
+### What changed
+
+- Nine Pantheon skills installed from `anotherhale/orynth` @ `eaa34e3` and
+  adapted: Bluestaq paths, gates, exit codes, security invariants, state artifacts
+  and branch policy; Orynth's IEC runtime vocabulary dropped. `PANTHEON.md`
+  replaces `NEXUS.md`; `.agents/skills/pantheon/README.md` is the catalog.
+- Five `nexus-*` skill directories deleted. `tools/nexus_*`, `docs/NEXUS/` and the
+  `nexus/**` prefix kept (D-109).
+- `test_branch_policy.py` now polices **every** installed skill; four contract
+  tests repointed at `athena-coordination`; new
+  `tests/architecture/test_pantheon_framework.py` (16 cases).
+
+### Evidence
+
+At `07ad7a1` in a clean worktree: `ruff format --check` (474 files),
+`ruff check`, `mypy` (205 files) and the full `pytest` suite (3151 passed, 4
+skipped) all clean; CI green on push `47002902634` and pull_request `47002908816`,
+both jobs. `nexus_review check` refused the head before review (`BLOCKED`, exit
+5, `remediation_remaining: 3`) and approved it afterwards (`APPROVED`, CI
+`GREEN`). THEMIS `APPROVE_WITH_NOTES` at `07ad7a1` — three LOW, no
+CRITICAL or HIGH. APOLLO's acceptance report is on PR #71.
+
+### Integration
+
+Squash-merged to `ai-dev` as `92ba9d2`; `nexus_merge` `VERIFIED`
+(`ai-dev` advanced, `main` unchanged at `48ef6fc`, CI green). No remediation
+cycle was consumed: the defects THEMIS found were fixed before the review was
+recorded.
+
+### Next
+
+Issue #62 (Ask Bluestaq) still needs re-slicing; issue #7 remains blocked on a
+vendor contract; PR #10 still targets `main` and needs an owner decision.

@@ -733,3 +733,55 @@ shape fails against the real service, and a passing mock suite would not reveal 
 **Cost, stated plainly.** Enabling `systemone` now is an explicit operator decision to send
 approved facts to an endpoint whose answer shape this repository cannot vouch for. That is visible
 at boot, in the docs, and in the environment template rather than buried in a module docstring.
+
+---
+
+## D-109 — Pantheon replaces NEXUS as the agent framework; the tooling keeps its name (NEX-145, `92ba9d2`)
+
+**Context.** The repository ran on a five-skill NEXUS framework: coordination,
+architecture guardianship, autonomous recovery, dependency planning, and vertical
+slices, plus `NEXUS.md`. It also carries `tools/nexus_*` — eight CLIs that enforce
+the branch policy, bind reviews to a SHA, cap remediation cycles, and verify that
+a merge landed on `ai-dev` — and a `docs/NEXUS/` state set that those tools read
+and write. The mission is to adopt the nine-skill Pantheon framework from
+`anotherhale/orynth` and fully retire NEXUS: a replacement, not a layer.
+
+The hazard is that "retire NEXUS" reads as "delete everything called nexus". The
+skills are prose an agent loads; the tools are the only mechanical enforcement of
+the branch and review contract. Deleting the second to satisfy the first would
+remove the guard while leaving the documents that describe it.
+
+**Decision.** The *agent framework* becomes Pantheon: nine skills under
+`.agents/skills/`, catalogued in `.agents/skills/pantheon/README.md`, described by
+`PANTHEON.md`, which replaces `NEXUS.md`. The five NEXUS skill directories are
+deleted and their capabilities mapped onto the Pantheon roles. The *enforcement
+infrastructure* keeps its name: `tools/nexus_*`, `docs/NEXUS/` (state, checkpoint,
+review ledger, branch contract), and the `nexus/**` work-branch prefix are
+unchanged, and the Pantheon skills instruct the agent to keep using them.
+
+The policy check was widened while it was being repointed: it globs every
+`*/SKILL.md`, not `nexus-*`, so a future skill cannot reintroduce a policy
+contradiction by being named something else. A new
+`tests/architecture/test_pantheon_framework.py` guards the structure — nine
+skills, no legacy directory, no active instruction invoking a retired skill, and
+the separation-of-duties statements that keep ATHENA from approving itself,
+THEMIS read-only and non-merging, and APOLLO distinct from review.
+
+**Alternatives rejected.**
+
+- *Keep NEXUS alongside Pantheon.* Two authorities for the same decisions, and
+  the contradiction the branch-policy test was written to catch (one document
+  saying "target `main`", another "never merge `main`") returns in a new form.
+  The mission explicitly forbids it.
+- *Rename `tools/nexus_*` and `docs/NEXUS/` to `pantheon_*`/`docs/PANTHEON/`.*
+  Cosmetic, and expensive: the review ledger is SHA-bound history read by
+  `nexus_review`, the branch contract path is asserted by a test, and every
+  execution-log entry references the current paths. A rename is a separate,
+  larger change with its own migration; it buys nothing for this mission.
+- *Port Orynth's IEC runtime vocabulary.* Those concepts describe a different
+  product's runtime. Importing them would describe a system this repository does
+  not have — the same defect class as claiming an unverified integration.
+- *Author nine skills from scratch instead of importing.* The mission is to
+  replace the framework with Pantheon, not to invent a lookalike; importing and
+  adapting keeps the names, responsibilities and operating principles traceable
+  to the source commit.

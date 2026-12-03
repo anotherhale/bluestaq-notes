@@ -5319,3 +5319,53 @@ unverified wire shape remains an open risk under issue #7); `nexus_merge` `VERIF
 
 **Blocked on.** Issue #7: an authoritative Jev/System One contract and test credentials, then a
 recorded live request/response and a conformance run against it.
+
+---
+
+## NEX-145 — Replace the NEXUS skills with the Pantheon framework
+
+| Field | Value |
+| --- | --- |
+| Phase | 4 |
+| Priority | P1 |
+| Status | **VERIFIED / COMMITTED** (PR #71, squash `92ba9d2`) |
+| Dependencies | none |
+
+**Objective:** make the nine Pantheon skills the only agent framework in this
+repository, retiring the five NEXUS skill directories and `NEXUS.md`, while the
+mechanical enforcement — `tools/nexus_*`, `docs/NEXUS/` and the branch contract —
+stays intact and keeps being used.
+
+**Architecture refs:** `PANTHEON.md`, `.agents/skills/pantheon/README.md`,
+`docs/NEXUS/branch-policy.json`, `AGENTS.md`, `docs/NEXUS/FINAL_REPORT.md`.
+
+**Acceptance criteria**
+
+- Nine skills installed under `.agents/skills/`, each with valid frontmatter and
+  a `ROLE — responsibility` heading.
+- No `nexus-*` skill directory and no `NEXUS.md` remain; the replacement is a
+  move, not a parallel document.
+- No active instruction invokes a retired skill. The migration record may name
+  them.
+- Retired capabilities are carried by the Pantheon roles: coordination and
+  recovery, vertical slices and architecture guardrails, dependency planning,
+  independent review, durable state.
+- Branch policy, security invariants and the enforcement CLIs are unchanged and
+  still enforced; the policy check now covers every installed skill rather than a
+  `nexus-*` subset.
+
+**Required tests:** `tests/architecture/test_pantheon_framework.py` (16 cases),
+`tests/architecture/test_branch_policy.py` (widened glob), and the four contract
+tests repointed at `athena-coordination` (`test_cycle_contract.py`,
+`test_merge_contract.py`, `test_selection_contract.py`, `test_final_report.py`).
+
+**Security considerations:** no security invariant was relaxed; the only policy
+change strengthens the check. `main` remains owner-controlled and no agent merges
+into it.
+
+**Outcome:** implemented in `5c01c91`; remediated in `574580f` (frontend paths in
+three skills, heartbeat wording in ATHENA) and `07ad7a1` (PANTHEON.md said skill
+descriptions were preserved when they were adapted). THEMIS
+`APPROVE_WITH_NOTES` at `07ad7a1`, three LOW, no blocking finding;
+squash-merged to `ai-dev` as `92ba9d2`; `nexus_merge` `VERIFIED`; `main`
+unchanged at `48ef6fc`.

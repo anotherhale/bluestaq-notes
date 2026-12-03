@@ -3153,5 +3153,99 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "renaming the section fails loudly, so the guard is fail-safe but coupled to PANTHEON.md section 8",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "retired-skill scan excludes a section by its exact heading"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "rewording a skill breaks the test deliberately; the phrases are the invariant",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "role-separation tests assert exact phrases"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/ and tools/nexus_* keep their names by design; a rename is a separate change",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "historical directory name retained"
+      }
+    ],
+    "notes": [
+      "MEDIUM and LOW defects found during this review were remediated before it was recorded: frontend paths (574580f) and the 'descriptions preserved' overstatement (07ad7a1)",
+      "frontend gates were not run locally by APOLLO; CI runs them on this head and both jobs are green"
+    ],
+    "pr": 71,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "all nine Pantheon skills are installed, parseable and named after their directories"
+      },
+      {
+        "satisfied": true,
+        "text": "no legacy nexus-* skill directory remains and NEXUS.md is replaced, not duplicated"
+      },
+      {
+        "satisfied": true,
+        "text": "no active instruction invokes a retired skill; the migration record may name them"
+      },
+      {
+        "satisfied": true,
+        "text": "retired capabilities are preserved: coordination/recovery, vertical slices, architecture guardrails, dependency planning, review, state"
+      },
+      {
+        "satisfied": true,
+        "text": "branch policy, security invariants and the tools/nexus_* enforcement are unchanged and still enforced"
+      },
+      {
+        "satisfied": true,
+        "text": "APOLLO acceptance report exists for the reviewed tree"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "07ad7a10f670af944d5b1355ab03bf26cd2ae38f",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CI push run 47002902634",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CI pull_request run 47002908816",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
