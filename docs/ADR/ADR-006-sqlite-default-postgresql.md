@@ -64,6 +64,12 @@ fixes both. This is covered by a regression test that runs on both providers.
   `UTCDateTime`: SQLite stores both the same way and could not see the
   difference, PostgreSQL could, and on PostgreSQL a timezone-aware column
   reinterprets the naive UTC value `UTCDateTime` binds.
+- `alembic check` cannot see **CHECK constraints**, so the same test module
+  compares their names against the models directly. That gap was not
+  theoretical: revision `f2c8a91d6e07` adds the `previous_hash_sha256` and
+  `intent_hash_sha256` checks that `tool_invocations` has declared since
+  `b2e5c81f4a07` and that no migrated database had, because the suite builds its
+  schema from the models.
 - The migration is identical for both providers (`alembic check` reports no
   drift on either).
 
