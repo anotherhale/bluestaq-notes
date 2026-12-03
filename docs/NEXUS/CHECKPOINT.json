@@ -1,12 +1,36 @@
 {
-  "active_task": null,
+  "active_task": {
+    "base_sha": "17a3f44cc0e2a66945f7b069a89e84bd08847be4",
+    "branch": "feat/nex-81-multi-note-context",
+    "evidence": {
+      "backend": "3215 passed, 7 skipped (pytest, full suite)",
+      "frontend": "428 passed (37 files), build ok",
+      "gates": "ruff format --check 507 files clean; ruff check clean; mypy 219 files clean",
+      "migration": "alembic head a4f1c2d3e4b5; upgrade/downgrade covered by the migration tests"
+    },
+    "id": "NEX-81",
+    "implementation_sha": "1a7d5c3782776aca233516afc447ef73cade579d",
+    "issue": 81,
+    "status": "IMPLEMENTED - pending THEMIS review of the exact SHA and PR integration",
+    "title": "Permission-aware multi-note context for Jev",
+    "work_packages": {
+      "api_integration": "done",
+      "baseline_and_demo_scenario": "done",
+      "context_assembler_and_disclosure": "done",
+      "domain_persistence_migration": "done",
+      "minimal_frontend": "done",
+      "showcase_seed": "done",
+      "tests_and_documentation": "done",
+      "themis_review_and_integration": "pending"
+    }
+  },
   "blockers": [
     "Issue #7: still no authoritative vendor contract for Jev/System One. The adapter has now been observed against the live endpoint for every shape the catalogue emits, but an observation is not a contract and no data-handling term has been agreed for note text leaving the process.",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
-  "branch": "ai-dev",
-  "ci_status": "CI green at reviewed head 48c36cb (runs 47138711406 push and 47138735093 pull_request, three jobs each); nexus_merge --pr 76 returned VERIFIED with ai-dev at 921f036 and main unchanged at 48ef6fc.",
-  "commit": "921f0362a605dfba492188886d54501bcd20a462",
+  "branch": "feat/nex-81-multi-note-context",
+  "ci_status": "Not yet run for 1a7d5c3. Local gates are green (ruff format --check, ruff check, mypy, full pytest, frontend tests and build); CI will run when the branch is pushed.",
+  "commit": "1a7d5c3782776aca233516afc447ef73cade579d",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -254,12 +278,12 @@
     "D-114 - a refusal is an answer, and an opinion is not an action (NEX-150, 48c36cb)"
   ],
   "last_completed": "PR #76 (NEX-150) gave the decisioning stack its first product caller: POST /api/v1/decisioning/notes/{id}/review asks the configured provider one closed question about one note the caller may already read. The note is loaded through _load_note_for_read, so an unreadable or malformed id is 404 and no fact about it reaches a provider; note text travels only under ASK_JUDGMENT_SCOPE=excerpts and the approved state is echoed. A provider refusal now abstains as PROVIDER_REFUSED rather than MALFORMED_OUTPUT. The response separates the provider's answer from the application's decision to use it, and the frontend JudgmentPanel shows it as advice only. Three defects were found and fixed before review, each mutation-proven: enabled was asserted instead of derived, a stale opinion could render under a different note, and a failure banner outlived the note it described. The live endpoint answered (choice=low_risk at 0.68; score=0.83 for scrutiny; 7/7 cases in tools/verify_jev_live.py), which is recorded in docs/JEV_MCP_INTEGRATION.md 6.1.1 without closing issue #7. THEMIS APPROVE_WITH_NOTES at 48c36cb, three LOW, 0 remediation cycles.",
-  "next_action": "Owner decision needed on which of #7/#62/#2/PR #10 to advance. If a further defect surfaces during a run, fix it under the same cycle; otherwise idle honestly.",
+  "next_action": "Push feat/nex-81-multi-note-context, run THEMIS independent review against 1a7d5c3, fix any critical/high findings, then open a PR targeting ai-dev and integrate through the prescribed nexus_* flow.",
   "next_recommended": "The highest-value owner decision is #62 re-slicing; the next autonomous engineering candidate is a per-test reset strategy for the PostgreSQL full suite.",
-  "next_task": "No dependency-ready engineering task remains that does not need owner input. Open: issue #7 (an authoritative vendor contract; a live observation now exists but is not a contract), issue #62 (re-slicing), PR #10 (targets main, owner), the #2 unit/team delete candidate (product decision), and the PostgreSQL full-suite question (needs a per-test reset strategy). Issue #18 is tracked reliability work, not a prerequisite.",
-  "pr_state": "PR #76 (NEX-150) MERGED into ai-dev as 921f036. PR #75 (NEX-149) MERGED as c47fc06. PR #10 open, targets main.",
-  "product_commit": "48c36cb3898742ddd16b254650069684e7aa7572",
-  "product_commit_note": "PR #76 reviewed head; squash-merged to ai-dev as 921f036. The note-judgment route, the use case, PROVIDER_REFUSED, the response schema, the frontend panel and tools/verify_jev_live.py are in it.",
+  "next_task": "NEX-81: THEMIS review at 1a7d5c3, then PR to ai-dev. No merge to main.",
+  "pr_state": "No PR opened yet for feat/nex-81-multi-note-context. Branch is local and unpushed.",
+  "product_commit": "1a7d5c3782776aca233516afc447ef73cade579d",
+  "product_commit_note": "NEX-81 implementation commit, branched from ai-dev at 17a3f44. Not merged; THEMIS review and PR integration are still pending.",
   "project_phase": "NEX-150 (PR #76, 921f036) - the judgment provider can be asked about one authorized note, end to end, and the live endpoint answered; NEX-149 (PR #75, c47fc06) - nexus_merge anchors its release check to release_head.",
   "push_status": "PR #76 merged to ai-dev as 921f036; main untouched at 48ef6fc.",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
@@ -298,11 +322,12 @@
     "NEX-147": "VERIFIED: merged to ai-dev as squash a53be16 (PR #73); CI green on runs 47010239751 and 47010246198 at reviewed head 8b381b6; pytest 3151 passed / 7 skipped, pytest -m postgresql 7 passed; upgrade/check/downgrade/upgrade clean on PostgreSQL 16 and SQLite; nexus_merge VERIFIED.",
     "NEX-148": "VERIFIED: merged to ai-dev as squash d17d7e7 (PR #74); CI green on runs 47012227468 and 47012261906 at reviewed head f85cd08; pytest 3158 passed / 7 skipped; tests/merge 74 passed; negative control 18 failed against the pre-change tool; nexus_merge VERIFIED.",
     "NEX-149": "VERIFIED: merged to ai-dev as squash c47fc06 (PR #75); CI green on runs 47013986187 and 47014018483 at reviewed head 775ca60; pytest 3163 passed / 7 skipped; tests/merge 79 passed; negative control 24 failed against the previous tool; nexus_merge VERIFIED.",
-    "NEX-150": "VERIFIED: merged to ai-dev as squash 921f036 (PR #76); CI green on runs 47138711406 and 47138735093 at reviewed head 48c36cb across three jobs; pytest 3185 tests / 0 failed / 7 skipped; frontend 423 tests in 36 files; two mutation controls re-run in review; nexus_merge VERIFIED."
+    "NEX-150": "VERIFIED: merged to ai-dev as squash 921f036 (PR #76); CI green on runs 47138711406 and 47138735093 at reviewed head 48c36cb across three jobs; pytest 3185 tests / 0 failed / 7 skipped; frontend 423 tests in 36 files; two mutation controls re-run in review; nexus_merge VERIFIED.",
+    "NEX-81": "IMPLEMENTED at 1a7d5c3 (base 17a3f44); THEMIS review and PR integration pending. Backend 3215 passed / 7 skipped, frontend 428 passed, build ok, ruff/mypy clean."
   },
-  "timestamp": "2026-12-03T15:40:00+00:00",
+  "timestamp": "2026-12-03T22:33:31.618567+00:00",
   "tracking_issue": "#2 open (admin platform), #7 open (blocked on a vendor contract), #18 open (autonomous recovery is not proven and is not a prerequisite). #62 (Ask Bluestaq) is partially delivered by #66/#68 and needs re-slicing. PR #10 targets main and needs an owner decision.",
-  "uncommitted_work": "none after this commit",
+  "uncommitted_work": "None for NEX-81. Pre-existing untracked scratch files (disk_*.sh, solo-dev-profile*, models.txt, .agent_tmp/, .openhands/, backup dirs) are not part of this change and were not staged.",
   "validation": {
     "ci": "green at 48c36cb (runs 47138711406, 47138735093)",
     "frontend": "typecheck, lint, build exit 0; 423 tests in 36 files passing",
