@@ -391,8 +391,11 @@ class MultiNoteContextAssembler(UseCase):
         anchor_excerpt: str | None = None
         anchor_truncated = False
         if scope == SCOPE_EXCERPTS:
-            anchor_excerpt = plain_text(str(anchor.content), self._max_excerpt_chars)
-            anchor_truncated = plain_text_is_truncated(str(anchor.content), self._max_excerpt_chars)
+            # The anchor is subject to the aggregate budget too; a small total
+            # must not be exceeded just because the anchor is mandatory.
+            anchor_limit = min(self._max_excerpt_chars, self._max_total_excerpt_chars)
+            anchor_excerpt = plain_text(str(anchor.content), anchor_limit)
+            anchor_truncated = plain_text_is_truncated(str(anchor.content), anchor_limit)
             remaining = max(0, remaining - len(anchor_excerpt))
             truncated = truncated or anchor_truncated
 

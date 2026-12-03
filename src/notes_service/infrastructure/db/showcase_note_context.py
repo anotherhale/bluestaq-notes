@@ -8,8 +8,8 @@ cases a future editor will call.
 
 All associations are made by the note's **owner**. That is the real rule
 (``Action.ORGANIZE`` is owner-only), so the seed cannot create an association
-the product would refuse. Every note in the demo path is owned by Alex, so the
-default owner-only external-disclosure policy includes it; the deliberately
+the product would refuse. The notes Alex asks about are owned by Alex, so the
+default owner-only external-disclosure policy includes them; the deliberately
 private ``cicd-improvements`` note belongs to Sarah and is never shared, which
 is what proves that a project/team/label link is discovery, not read access.
 
@@ -173,8 +173,9 @@ SHOWCASE_NOTE_ORGANIZATION: tuple[ShowcaseNoteOrganization, ...] = (
     ),
 )
 
-#: Every edge starts at the anchor, which Alex owns, so the seed is exercising
-#: the owner-only ``ORGANIZE`` rule rather than bypassing it.
+#: The anchor edges are authored by Alex, who owns the anchor; the final edge is
+#: authored by Sarah, who owns the private note. Each author passes the
+#: owner-only ``ORGANIZE`` rule rather than bypassing it.
 SHOWCASE_RELATIONSHIPS: tuple[ShowcaseRelationshipSpec, ...] = (
     ShowcaseRelationshipSpec(ANCHOR_KEY, RelationshipType.UPDATES, "q4-engineering-strategy"),
     ShowcaseRelationshipSpec(ANCHOR_KEY, RelationshipType.REFERENCES, "system-reliability-goals"),

@@ -269,7 +269,7 @@ The showcase seed also builds the organization around notes:
 `showcase_note_context.py` creates two projects (`atlas-platform`,
 `beacon-rollout`), six reusable labels (`architecture`, `decision`, `risk`,
 `meeting`, `action-item`, `release`), project/team/label links for a coherent
-engineering story, and nine typed relationships from the anchor
+engineering story, and nine typed relationships, eight from the anchor
 `platform-architecture-overview` (`updates` the Q4 strategy, `references`
 reliability goals and the retention policy, and so on).
 

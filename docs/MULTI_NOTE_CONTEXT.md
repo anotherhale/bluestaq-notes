@@ -79,7 +79,7 @@ missing rows.
 Verify with:
 
 ```bash
-curl -s -H "X-Demo-User-ID: 11111111-1111-1111-1111-111111111111" \
+curl -s -H "X-Demo-User-ID: a1111111-1111-4111-8111-111111111111" \
   http://127.0.0.1:8000/api/v1/notes/$(python -c "from notes_service.infrastructure.db.showcase_content import showcase_note_id; print(showcase_note_id('platform-architecture-overview'))")/context
 ```
 

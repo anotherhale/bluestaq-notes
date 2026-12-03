@@ -13,10 +13,17 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from notes_service.bootstrap.config import DatabaseProvider, Environment, Settings
-from notes_service.infrastructure.db.models import NotePermissionRow, NoteRelationshipRow
+from notes_service.infrastructure.db.models import (
+    NoteLabelRow,
+    NotePermissionRow,
+    NoteProjectRow,
+    NoteRelationshipRow,
+    NoteTeamRow,
+)
 from notes_service.infrastructure.db.showcase_content import SHOWCASE_USERS, showcase_note_id
 from notes_service.infrastructure.db.showcase_note_context import (
     ANCHOR_KEY,
@@ -179,6 +186,32 @@ def test_incoming_private_supersede_does_not_mark_the_anchor_historical(
     assert review.json()["anchor"]["historical"] is False
     assert "CI/CD Improvements" not in context.text
     assert "CI/CD Improvements" not in review.text
+
+
+def test_project_team_label_and_relationship_associations_do_not_grant_read(
+    make_client: object, session_factory: sessionmaker[Session]
+) -> None:
+    """Discovery metadata is never a read grant, even when all four point at a note."""
+    private_id = uuid.UUID(str(showcase_note_id("cicd-improvements")))
+    with session_factory() as session:
+        for model in (NoteProjectRow, NoteTeamRow, NoteLabelRow):
+            assert (
+                session.execute(select(model).where(model.note_id == private_id)).first()
+                is not None
+            )
+        assert (
+            session.execute(
+                select(NoteRelationshipRow).where(NoteRelationshipRow.from_note_id == private_id)
+            ).first()
+            is not None
+        )
+
+    with make_client() as client:  # type: ignore[operator]
+        direct = client.get(f"/api/v1/notes/{private_id}", headers=_as("alex"))
+        context = client.get(f"/api/v1/notes/{_ANCHOR}/context", headers=_as("alex"))
+
+    assert direct.status_code == 404
+    assert "CI/CD Improvements" not in context.text
 
 
 def test_context_does_not_leak_organization_metadata_across_tenants(
