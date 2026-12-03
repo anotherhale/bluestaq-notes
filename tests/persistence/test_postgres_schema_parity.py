@@ -117,9 +117,11 @@ def test_check_constraint_names_match_the_models(migrated_engine: Engine) -> Non
     with migrated_engine.connect() as connection:
         rows = connection.execute(
             text(
-                "SELECT conrelid::regclass::text AS table_name, conname "
-                "FROM pg_constraint "
-                "WHERE contype = 'c' AND connamespace = 'public'::regnamespace"
+                "SELECT c.relname AS table_name, con.conname "
+                "FROM pg_constraint AS con "
+                "JOIN pg_class AS c ON c.oid = con.conrelid "
+                "JOIN pg_namespace AS n ON n.oid = c.relnamespace "
+                "WHERE con.contype = 'c' AND n.nspname = current_schema()"
             )
         ).all()
     present: dict[str, set[str]] = {}
