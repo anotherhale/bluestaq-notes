@@ -1,12 +1,12 @@
 {
-  "active_task": "NEX-81 -- permission-aware multi-note context for Jev; branch feat/nex-81-multi-note-context, base 17a3f44, implementation 23f5f62. IMPLEMENTED with green local gates; THEMIS review at this HEAD and the PR to ai-dev are pending.",
+  "active_task": "NEX-81 -- permission-aware multi-note context for Jev; branch feat/nex-81-multi-note-context, base 17a3f44, implementation 9d761e0. IMPLEMENTED with green local gates; THEMIS review at this HEAD and the PR to ai-dev are pending.",
   "blockers": [
     "Issue #7: still no authoritative vendor contract for Jev/System One. The adapter has now been observed against the live endpoint for every shape the catalogue emits, but an observation is not a contract and no data-handling term has been agreed for note text leaving the process.",
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "feat/nex-81-multi-note-context",
   "ci_status": "Not yet run for 23f5f62. Local gates are green (ruff format --check, ruff check, mypy, full pytest, frontend typecheck/lint/tests/build); CI will run when the branch is pushed.",
-  "commit": "23f5f62795492ed06ca67d22fcdd916d5cf3208f",
+  "commit": "9d761e0c0579a1035ea8783a0cef5361b2c9e52b",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -254,11 +254,11 @@
     "D-114 - a refusal is an answer, and an opinion is not an action (NEX-150, 48c36cb)"
   ],
   "last_completed": "NEX-81 implementation head: projects, labels, note-team links and typed directed note relationships are discovery metadata, never read grants; GET /notes/{id}/context filters organization metadata to the caller orgs; MULTI_NOTE_CONTEXT_ENABLED (default false) drives a bounded assembler that re-authorizes every candidate, applies owner-only external disclosure separately, and reports only included sources. THEMIS review pending.",
-  "next_action": "Run THEMIS independent review at 23f5f62795492ed06ca67d22fcdd916d5cf3208f, record the verdict, then push feat/nex-81-multi-note-context and open a PR targeting ai-dev.",
+  "next_action": "Run THEMIS independent review at 9d761e0c0579a1035ea8783a0cef5361b2c9e52b, record the verdict, then push feat/nex-81-multi-note-context and open a PR targeting ai-dev.",
   "next_recommended": "The highest-value owner decision is #62 re-slicing; the next autonomous engineering candidate is a per-test reset strategy for the PostgreSQL full suite.",
-  "next_task": "NEX-81: THEMIS review at 23f5f62795492ed06ca67d22fcdd916d5cf3208f, then PR to ai-dev. No merge to main.",
+  "next_task": "NEX-81: THEMIS review at 9d761e0c0579a1035ea8783a0cef5361b2c9e52b, then PR to ai-dev. No merge to main.",
   "pr_state": "No PR opened yet for feat/nex-81-multi-note-context. Branch is local and unpushed.",
-  "product_commit": "23f5f62795492ed06ca67d22fcdd916d5cf3208f",
+  "product_commit": "9d761e0c0579a1035ea8783a0cef5361b2c9e52b",
   "product_commit_note": "NEX-81 implementation head, branched from ai-dev at 17a3f44. Not merged; THEMIS review and PR integration are still pending.",
   "project_phase": "NEX-150 (PR #76, 921f036) - the judgment provider can be asked about one authorized note, end to end, and the live endpoint answered; NEX-149 (PR #75, c47fc06) - nexus_merge anchors its release check to release_head.",
   "push_status": "PR #76 merged to ai-dev as 921f036; main untouched at 48ef6fc.",
@@ -299,18 +299,18 @@
     "NEX-148": "VERIFIED: merged to ai-dev as squash d17d7e7 (PR #74); CI green on runs 47012227468 and 47012261906 at reviewed head f85cd08; pytest 3158 passed / 7 skipped; tests/merge 74 passed; negative control 18 failed against the pre-change tool; nexus_merge VERIFIED.",
     "NEX-149": "VERIFIED: merged to ai-dev as squash c47fc06 (PR #75); CI green on runs 47013986187 and 47014018483 at reviewed head 775ca60; pytest 3163 passed / 7 skipped; tests/merge 79 passed; negative control 24 failed against the previous tool; nexus_merge VERIFIED.",
     "NEX-150": "VERIFIED: merged to ai-dev as squash 921f036 (PR #76); CI green on runs 47138711406 and 47138735093 at reviewed head 48c36cb across three jobs; pytest 3185 tests / 0 failed / 7 skipped; frontend 423 tests in 36 files; two mutation controls re-run in review; nexus_merge VERIFIED.",
-    "NEX-81": "IMPLEMENTED at 23f5f62795492ed06ca67d22fcdd916d5cf3208f (base 17a3f44); THEMIS review and PR integration pending. Backend 3221 passed / 7 skipped, frontend 428 passed, build ok, ruff/mypy clean."
+    "NEX-81": "IMPLEMENTED at 9d761e0c0579a1035ea8783a0cef5361b2c9e52b (base 17a3f44); THEMIS review and PR integration pending. Backend 3222 passed / 7 skipped, frontend 428 passed, build ok, ruff/mypy clean."
   },
-  "timestamp": "2026-12-03T22:51:43.345516+00:00",
+  "timestamp": "2026-12-03T22:57:05.964519+00:00",
   "tracking_issue": "#2 open (admin platform), #7 open (blocked on a vendor contract), #18 open (autonomous recovery is not proven and is not a prerequisite). #62 (Ask Bluestaq) is partially delivered by #66/#68 and needs re-slicing. PR #10 targets main and needs an owner decision.",
   "uncommitted_work": "None for NEX-81 after the checkpoint commit. Pre-existing untracked scratch files (disk_*.sh, solo-dev-profile*, models.txt, .agent_tmp/, .openhands/, backup dirs) are not part of this change.",
   "validation": {
-    "ci": "not run yet; local gates only at 23f5f62",
+    "ci": "not run yet; local gates only at 9d761e0",
     "frontend": "npm run typecheck, npm run lint, npm test -- --run (428 passed), npm run build exit 0",
     "merge_tests": "not run (no merge tooling changed)",
     "mypy": "no issues in 219 source files",
     "negative_control": "targeted tests include a private supersede edge that must not mark the anchor historical, a cross-tenant collaborator context that must have empty organization metadata, and all four association kinds against a private note that must still 404",
-    "pytest": "3221 passed, 0 failed, 0 errors, 7 skipped, exit 0",
+    "pytest": "3222 passed, 0 failed, 0 errors, 7 skipped, exit 0",
     "ruff_check": "all passed",
     "ruff_format": "508 files already formatted",
     "smoke": "not re-run; no live backend or Jev credential in this run"
