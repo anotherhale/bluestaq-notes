@@ -304,9 +304,12 @@ short SHA is compared as a string and produces unreadable output.
 `--integration-before` is optional and is no longer evidence: the tool reads the
 first parent of the PR's merge commit and judges the advance from that, so a
 supplied value that disagrees with it exits `1` instead of being believed. Leave
-it off. `--release-before` is still yours to supply and cannot be derived after
-the fact, so it proves only that you compared `main` before and after — record the
-value you observed.
+it off. `--release-before` is anchored the same way, to the `release_head` the last
+verification recorded in `docs/NEXUS/CHECKPOINT.json` — the comparison is made
+against the record, so copying the live `main` into the flag proves nothing and
+disagreeing with the record exits `1`. A `main` that moved since the record is
+`10`. After a `VERIFIED` run, update `release_head` to the observed `main` in the
+same state commit; a checkpoint without it is an error, not a pass.
 
 ## Retry a blip, never a defect
 
