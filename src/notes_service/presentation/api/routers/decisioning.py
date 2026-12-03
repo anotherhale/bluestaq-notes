@@ -23,10 +23,18 @@ from fastapi import APIRouter
 
 from notes_service.application.errors import ResourceNotFound
 from notes_service.application.use_cases.decisioning_demo import DemoScenario
+from notes_service.application.use_cases.note_judgment import (
+    DEFAULT_NOTE_QUESTION,
+    NOTE_QUESTIONS,
+)
+from notes_service.domain.agent.decisioning import DecisionQuestion
+from notes_service.domain.errors import ValidationError
+from notes_service.domain.notes.value_objects import NoteId
 from notes_service.presentation.dependencies import ContainerDep, PrincipalDep, RateLimitDep
 from notes_service.presentation.schemas import (
     DecisioningScenarioResponse,
     DecisioningStatusResponse,
+    NoteJudgmentResponse,
 )
 
 router = APIRouter(prefix="/decisioning", tags=["decisioning"])
@@ -77,3 +85,42 @@ def run_decisioning_scenario(
         raise ResourceNotFound("unknown decisioning scenario") from None
     result = container.run_decisioning_scenario().run(principal, scenario=selected)
     return DecisioningScenarioResponse.from_domain(result)
+
+
+@router.post(
+    "/notes/{note_id}/review",
+    response_model=NoteJudgmentResponse,
+    summary="Ask the configured provider one closed question about a note you can read",
+    dependencies=[RateLimitDep],
+)
+def review_note_with_judgment(
+    note_id: str,
+    principal: PrincipalDep,
+    container: ContainerDep,
+    question: str = DEFAULT_NOTE_QUESTION.value,
+) -> NoteJudgmentResponse:
+    """Return an advisory opinion about one authorized note.
+
+    The note is loaded through the same authorization path as ``GET /notes/{id}``,
+    so an unreadable note is ``404`` and nothing about it reaches a provider. The
+    question is a name from a closed set; anything else is ``422``. The response
+    is advice — it changes no permission and decides nothing.
+    """
+    try:
+        selected_note = NoteId.parse(note_id)
+    except ValidationError:
+        raise ResourceNotFound("note not found") from None
+    try:
+        selected_question = DecisionQuestion(question)
+    except ValueError:
+        raise ValidationError(
+            f"question must be one of: {', '.join(q.value for q in NOTE_QUESTIONS)}"
+        ) from None
+    if selected_question not in NOTE_QUESTIONS:
+        raise ValidationError(
+            f"question must be one of: {', '.join(q.value for q in NOTE_QUESTIONS)}"
+        )
+    judgment = container.review_note_with_judgment().run(
+        principal, note_id=selected_note, question=selected_question
+    )
+    return NoteJudgmentResponse.from_domain(judgment)

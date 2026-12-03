@@ -152,7 +152,7 @@ export function App({ api }: AppProps) {
             }}
           />
         ) : (
-          <NoteWorkspace workspace={workspace} />
+          <NoteWorkspace workspace={workspace} api={client} />
         )}
       </main>
 

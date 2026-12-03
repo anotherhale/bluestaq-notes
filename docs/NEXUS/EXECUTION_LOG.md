@@ -15661,3 +15661,118 @@ else open needs input or a decision: issue #7 (vendor contract), issue #62
 (re-slicing), PR #10 (targets `main`, owner), the #2 unit/team delete candidate
 (product decision), and the PostgreSQL full-suite question (needs a per-test reset
 strategy). Issue #18 remains tracked reliability work, not a prerequisite.
+
+---
+
+# Run NEX-2026-12-02-08 — NEX-150
+
+| Field | Value |
+| --- | --- |
+| Task | NEX-150 — ask the configured judgment provider about one authorized note, end to end |
+| Starting commit | `c47fc06` |
+| Branch | `feat/nex-150-note-judgment` |
+| Phase | 5 — product surface (System One decisioning) |
+
+### The gap
+
+Every layer of decisioning existed except a caller that reads a record. The port,
+the state-aware adapter, the closed question catalogue, the envelope that decides
+what may be disclosed and the conformance suite were all in place, and the only
+thing that exercised them was `run_decisioning_scenario` — a demonstration whose
+facts are written into the use case. So `DECISIONING_PROVIDER=systemone` had never
+been asked about a note by the product, and no live answer had ever reached a
+user. Issue #7 recorded the adapter as unverified; the honest reading was that
+nothing in the product could verify it either.
+
+### What was built
+
+**One route, one use case, one closed question.** `ReviewNoteWithJudgment`
+(`application/use_cases/note_judgment.py`) loads the note through
+`_load_note_for_read`, so the authorization is the same one `GET /notes/{id}` uses
+and an unreadable note is `404` with nothing about it reaching a provider. It
+classifies the facts it derives — title, age in days, sharing scope, collaborator
+count, whether the caller owns it — and hands them to
+`ContextEnvelope.from_candidates`, which decides what travels. Note text is added
+only under `ASK_JUDGMENT_SCOPE=excerpts`, the switch Ask already uses, and then
+only as a bounded plain-text excerpt. `POST
+/api/v1/decisioning/notes/{note_id}/review?question=…` exposes it; the question is
+a name from a closed two-item subset (`sharing_risk_category`, `scrutiny_required`)
+and anything else is `422`. A malformed note id is `404`, not `422`, because the
+existence of a note is not something this surface should confirm.
+
+**A refusal is now its own reason.** Jev answers a declined question with
+`{"type": "refusal"}`, and the adapter reported that as `MALFORMED_OUTPUT` — a
+claim about our parsing — or would have reported it as `PROVIDER_ERROR`, a claim
+about their availability. It is now `PROVIDER_REFUSED`: reached, understood,
+declined. The test that pins it asserts the reason, not merely that an abstention
+happened, because the whole point is that the three are distinguishable.
+
+**The response separates the opinion from the decision to use it.** `accepted`,
+`abstention_reason` and `explanation` come from the application's threshold, not
+from the model's self-report, and the approved `state` is echoed so a reviewer can
+see exactly what left the process. `enabled` mirrors configuration rather than
+being hard-coded — the first draft asserted `enabled=True` unconditionally, which
+would have been a lie on a disabled process.
+
+**Frontend: a second opinion, visibly advisory.** `JudgmentPanel` sits under the
+editor: a question select, one button, the outcome with its confidence against the
+threshold, the provider and model, the latency, and a collapsible "What was sent".
+It renders no permission controls and writes nothing.
+
+### Three defects found by review, all fixed and mutation-proven
+
+1. **A stale opinion could be shown under the wrong note.** The panel held the
+   result in state and rendered it whenever present, so switching notes left the
+   previous note's judgment on screen beneath the new note's title — the one
+   failure mode of an advisory panel that would actually mislead. The result now
+   carries the id it was computed for and is only rendered when it matches;
+   `JudgmentPanel.test.tsx` → *"never shows one note's opinion under another
+   note"* fails against the previous code.
+2. **`enabled` was asserted, not derived** (above), fixed by threading
+   `EvaluateDecision.enabled` through.
+3. **A failure carried over to the next note.** The error banner was plain state,
+   so a 404 from one note's review stayed on screen after switching notes and
+   read as a statement about the note now displayed. It is scoped to the note it
+   came from, like the result, and *"does not carry a failure from one note to
+   the next"* fails against the previous code.
+
+The pattern behind 1 and 3 is the same and worth naming: an asynchronous answer
+in a panel that outlives the thing it describes must carry the identity of that
+thing. Both were found by asking "what does this render after the user clicks a
+different note?", not by a test that already existed.
+
+### Validation
+
+| Gate | Result |
+| --- | --- |
+| `ruff format --check` | 487 files already formatted |
+| `ruff check` | All checks passed |
+| `mypy` | no issues in 206 source files |
+| `pytest` | **3185 tests, 0 failed, 0 errors, 7 skipped**, exit 0 (JUnit counts, not a watch exit code) |
+| frontend `typecheck` / `lint` / `build` | exit 0 |
+| frontend `test` | **423 tests in 36 files**, all passing |
+
+**Live, against the real endpoint** (`DECISIONING_ENABLED=true`,
+`DECISIONING_PROVIDER=systemone`, `jev-1.13-free`, `ASK_JUDGMENT_SCOPE=excerpts`,
+sqlite demo dataset, server on `127.0.0.1:8099`):
+
+```
+POST /api/v1/decisioning/notes/{id}/review
+{"outcome":"decided","accepted":true,"choice":"low_risk","confidence":0.68,
+ "probabilities":[["high_risk",0.15],["low_risk",0.79],["moderate_risk",0.06]],
+ "provider_name":"systemone","latency_ms":259.55}
+
+POST …?question=scrutiny_required
+{"outcome":"decided","accepted":true,"score":0.83,"confidence":0.66,"latency_ms":172.11}
+```
+
+`tools/verify_jev_live.py` (7/7 cases against the live endpoint) is the recorded
+observation §6.1 previously said was missing; §6.1.1 now states what it does and
+does not establish, and issue #7 stays open because an observation is not a
+contract.
+
+### Review and integration
+
+Recorded through `nexus_review` against the exact pushed head; see the ledger entry
+for PR #76 and the merge verdict below.
+

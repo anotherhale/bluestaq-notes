@@ -699,10 +699,67 @@ Every question carries `outcome`, `accepted`, `confidence`, `score`/`choice`/
 Errors: `401` unauthenticated; `404` unknown scenario; `429` rate limited.
 
 > **Integration status.** The default provider is the offline stub, which
-> abstains under any real threshold. The `systemone` adapter is implemented but
-> its wire contract is **not verified against an authoritative vendor contract**
-> and no live call is recorded — see `docs/JEV_MCP_INTEGRATION.md` §6.1 before
-> enabling it.
+> abstains under any real threshold. The `systemone` adapter is implemented and
+> has now been exercised against the live endpoint for the answer shapes the
+> catalogue emits (`noul`, `choice`, `score`, a refusal, and an error) — see
+> `docs/JEV_MCP_INTEGRATION.md` §6.1.1. What is still missing is an
+> **authoritative vendor contract** (issue #7): an observation is not a
+> contract, so a shape this adapter never exercises remains unverified.
+
+### `POST /api/v1/decisioning/notes/{note_id}/review`
+
+Authenticated, rate limited. Asks the configured provider one **closed question
+about one note the caller can already read**, and returns its advisory answer
+with the evidence behind it.
+
+`?question=` selects from a closed set: `sharing_risk_category` (default) and
+`scrutiny_required`. Any other value is `422`. The note is loaded through the
+same authorization path as `GET /notes/{id}`, so an unreadable note — and a
+malformed id — is `404`, and no fact about it reaches a provider.
+
+```json
+{
+  "note_id": "c8118662-…",
+  "note_version": 1,
+  "question": "sharing_risk_category",
+  "prompt": "Which risk category best describes this sharing operation?",
+  "advisory_only": true,
+  "provider_name": "systemone",
+  "model": "jev-1.13-free",
+  "enabled": true,
+  "outcome": "decided",
+  "accepted": true,
+  "confidence": 0.68,
+  "threshold": 0.5,
+  "score": null,
+  "choice": "low_risk",
+  "probabilities": [["high_risk", 0.15], ["low_risk", 0.79], ["moderate_risk", 0.06]],
+  "abstention_reason": null,
+  "explanation": "Advisory only: confidence 0.68 is at or above the threshold 0.50. …",
+  "context_hash": "0e45d85f…",
+  "latency_ms": 259.55,
+  "scope": "excerpts",
+  "state": "caller_is_owner: true\ncollaborator_count: 0\n…",
+  "state_fields": ["caller_is_owner", "collaborator_count", "content_excerpt", "…"],
+  "excluded_context_fields": [],
+  "over_cap_context_fields": []
+}
+```
+
+`accepted` is the **application's** decision to use the opinion, not the model's
+claim: a `decided` answer below the threshold, a provider error, or a provider
+`refusal` all return `200` with `accepted: false`, `outcome: "abstained"` and an
+`abstention_reason` (`low_confidence`, `provider_error`, `malformed_output`,
+`provider_refused`, `disabled`). `enabled` mirrors the process configuration.
+
+The provider sees an **envelope, not the note**. `scope` is `none` by default
+(metadata only); note text is included only when the operator sets
+`ASK_JUDGMENT_SCOPE=excerpts`, the same switch Ask uses, and then only a bounded
+plain-text excerpt. `state` is echoed so a reviewer can see exactly what left the
+process. No user id, note id or organisation id is ever sent.
+
+Errors: `401` unauthenticated; `404` unknown or unreadable note; `422` a question
+outside the closed set; `429` rate limited.
 
 ---
 

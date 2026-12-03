@@ -70,6 +70,8 @@ QUESTION_ID = "decision"
 _TYPE_NOUL = "noul"
 _TYPE_CHOICE = "choice"
 _TYPE_SCORE = "score"
+#: The model declined this question. Legal, and distinct from malformed output.
+_TYPE_REFUSAL = "refusal"
 
 
 def _number(value: object) -> float | None:
@@ -263,6 +265,11 @@ def decision_from_response(request: DecisionRequest, payload: object) -> Decisio
     answer = answers.get(QUESTION_ID)
     if not isinstance(answer, dict):
         return Decision.abstain(request.kind, AbstentionReason.MALFORMED_OUTPUT)
+    if answer.get("type") == _TYPE_REFUSAL:
+        # A refusal is a legal answer: the model declined. Reporting it as
+        # malformed would send an operator to look for a parsing bug, and
+        # reporting it as a provider error would send them to look for an outage.
+        return Decision.abstain(request.kind, AbstentionReason.PROVIDER_REFUSED)
     if answer.get("type") != expected_answer_type(request.kind):
         # An answer of the wrong type is an answer to a different question.
         return Decision.abstain(request.kind, AbstentionReason.MALFORMED_OUTPUT)

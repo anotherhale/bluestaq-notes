@@ -94,6 +94,7 @@ from notes_service.application.use_cases.identity_linking import (
     ListUserExternalIdentities,
     UnlinkExternalIdentity,
 )
+from notes_service.application.use_cases.note_judgment import ReviewNoteWithJudgment
 from notes_service.application.use_cases.notes import (
     CreateNote,
     DeleteNote,
@@ -357,6 +358,9 @@ class Container:
     # The demonstration surface: synthetic, approved state through the same
     # EvaluateDecision path every real advisory uses. It reads no records.
     run_decisioning_scenario: Callable[[], RunDecisioningScenario]
+    # The evidence-backed counterpart: one closed question about one note the
+    # caller is already authorized to read. Advisory only; nothing is written.
+    review_note_with_judgment: Callable[[], ReviewNoteWithJudgment]
     # Ask Bluestaq: evidence-backed answers over the caller's authorized notes.
     # Every candidate goes through the same authorization provider as the note
     # routes, and the composer only ever quotes what survived it.
@@ -757,6 +761,18 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
             model=decision_model,
         )
 
+    def make_review_note_with_judgment() -> ReviewNoteWithJudgment:
+        return ReviewNoteWithJudgment(
+            uow_factory=uow_factory,
+            authorization=authorization_provider,
+            clock=clock,
+            evaluate_decision=make_decision_evaluator(),
+            model=decision_model,
+            # The same disclosure switch Ask uses: note text reaches a provider
+            # only when an operator has explicitly allowed excerpts.
+            judgment_scope=settings.ask_judgment_scope,
+        )
+
     def make_recommend_approval_decision() -> RecommendApprovalDecision:
         return RecommendApprovalDecision(
             uow_factory=uow_factory,
@@ -1121,6 +1137,7 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         evaluate_decision=make_decision_evaluator,
         recommend_approval_decision=make_recommend_approval_decision,
         run_decisioning_scenario=make_run_decisioning_scenario,
+        review_note_with_judgment=make_review_note_with_judgment,
         ask_bluestaq=make_ask_bluestaq,
         get_ask_status=make_get_ask_status,
         decision_model=decision_model,

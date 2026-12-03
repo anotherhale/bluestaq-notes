@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 
+import type { NotesApi } from "../api/client";
 import type { Folder } from "../api/types";
 import type { NavView, Workspace } from "../hooks/useWorkspace";
 import { Banner } from "./Banner";
@@ -8,6 +9,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { CreateNoteForm } from "./CreateNoteForm";
 import { EmptyState } from "./EmptyState";
 import { FolderNameDialog } from "./FolderNameDialog";
+import { JudgmentPanel } from "./JudgmentPanel";
 import { MoveNoteDialog } from "./MoveNoteDialog";
 import { NoteEditor } from "./NoteEditor";
 import { NoteList, type NoteRowActions } from "./NoteList";
@@ -16,6 +18,8 @@ import { Sidebar } from "./Sidebar";
 
 interface NoteWorkspaceProps {
   workspace: Workspace;
+  /** Used only by the second-opinion panel; every other action is a hook call. */
+  api: NotesApi;
 }
 
 type DialogState =
@@ -41,7 +45,7 @@ const VIEW_TITLES: Record<NavView, string> = {
  * active view, the current user — comes from the workspace hook, and every
  * action is a callback into it.
  */
-export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
+export function NoteWorkspace({ workspace, api }: NoteWorkspaceProps) {
   const [creating, setCreating] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogState>({ kind: "none" });
@@ -234,6 +238,7 @@ export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
         {loadingNote ? (
           <p className="workspace__loading">Loading note…</p>
         ) : selectedNote ? (
+          <>
           <NoteEditor
             note={selectedNote}
             draft={draft}
@@ -255,6 +260,8 @@ export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
             onToggleStar={() => void toggleStar(selectedNote.id, !selectedNote.is_starred)}
             onClose={clearSelection}
           />
+          <JudgmentPanel api={api} noteId={selectedNote.id} noteTitle={selectedNote.title} />
+          </>
         ) : (
           <EmptyState title="No note selected">
             Select a note from the list, or create a new one. Switch users above to see how sharing

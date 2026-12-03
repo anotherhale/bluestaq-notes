@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from notes_service.bootstrap.config import DatabaseProvider, Environment, Settings
-from tests.conftest import ALICE, auth_headers
+from tests.conftest import ALICE, BOB, auth_headers
 
 ADMIN = "/api/v1/decisioning/scenarios/admin_access_review"
 SHARING = "/api/v1/decisioning/scenarios/note_share_risk"
@@ -231,3 +231,77 @@ def test_live_response_carries_no_authority_field(systemone_client: TestClient) 
     body = systemone_client.post(ADMIN, headers=auth_headers(ALICE)).json()
     for forbidden in ("approved", "granted", "allowed", "capability", "permission"):
         assert forbidden not in json.dumps(body)
+
+
+# --------------------------------------------------------------------------
+# The evidence-backed note review: one authorized note, one closed question.
+# --------------------------------------------------------------------------
+
+
+def _create_note(client: TestClient, *, title: str, content: str) -> str:
+    response = client.post(
+        "/api/v1/notes",
+        headers=auth_headers(ALICE),
+        json={"title": title, "content": content},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def test_note_review_returns_an_advisory_with_its_evidence(systemone_client: TestClient) -> None:
+    note_id = _create_note(
+        systemone_client,
+        title="Vendor renewal",
+        content="<p>renewal due in March, 12% uplift</p>",
+    )
+
+    response = systemone_client.post(
+        f"/api/v1/decisioning/notes/{note_id}/review", headers=auth_headers(ALICE)
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["note_id"] == note_id
+    assert body["question"] == "sharing_risk_category"
+    assert body["advisory_only"] is True
+    assert body["provider_name"] == "systemone"
+    assert body["model"] == "jev-1.13-free"
+    assert body["outcome"] == "decided"
+    assert body["choice"] in {"low_risk", "moderate_risk", "high_risk"}
+    assert body["threshold"] == 0.5
+    assert body["context_hash"]
+    assert "note_title" in body["state_fields"]
+    # Default scope: the note's text never leaves the process.
+    assert "content_excerpt" not in body["state_fields"]
+    assert "12%" not in body["state"]
+
+
+def test_note_review_asks_only_about_a_note_the_caller_can_read(
+    systemone_client: TestClient,
+) -> None:
+    note_id = _create_note(systemone_client, title="Private", content="<p>alice only</p>")
+
+    response = systemone_client.post(
+        f"/api/v1/decisioning/notes/{note_id}/review", headers=auth_headers(BOB)
+    )
+
+    assert response.status_code == 404
+
+
+def test_note_review_rejects_a_question_outside_the_closed_set(
+    systemone_client: TestClient,
+) -> None:
+    note_id = _create_note(systemone_client, title="x", content="<p>y</p>")
+
+    response = systemone_client.post(
+        f"/api/v1/decisioning/notes/{note_id}/review",
+        params={"question": "purpose_consistency"},
+        headers=auth_headers(ALICE),
+    )
+
+    assert response.status_code == 422
+
+
+def test_note_review_requires_authentication(systemone_client: TestClient) -> None:
+    note_id = _create_note(systemone_client, title="x", content="<p>y</p>")
+    assert systemone_client.post(f"/api/v1/decisioning/notes/{note_id}/review").status_code == 401

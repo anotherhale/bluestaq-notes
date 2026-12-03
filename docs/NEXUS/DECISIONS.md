@@ -937,3 +937,52 @@ cross-check that exits `1` when it disagrees with the record.
 commit. Forgetting it blocks the next verification with an actionable error instead
 of passing silently, and a deliberate owner promotion of `ai-dev` into `main` now
 surfaces as `RELEASE_MOVED` — which is the honest report, not noise.
+
+## D-114 — A refusal is an answer, and an opinion is not an action (NEX-150)
+
+**Context.** The decisioning layer had a port, a state-aware adapter, a closed
+question catalogue and a conformance suite, but no product caller: the only thing
+that asked it anything was a synthetic scenario that reads no record. Adding a
+real caller forced two questions the demo had let us avoid.
+
+*What does the model declining mean?* Jev answers a question it will not answer
+with `{"type": "refusal"}`. The adapter treated that as `MALFORMED_OUTPUT`, which
+is a claim about **our** parsing, and `PROVIDER_ERROR`, which is a claim about
+**their** availability. Neither is true, and each sends an operator to the wrong
+place.
+
+*What does the client see?* A response reporting only `choice: low_risk` reads as
+a decision. It is not one: the application decides whether to use an opinion,
+against a threshold the model does not control.
+
+**Decision.**
+
+1. A refusal abstains with its own reason, `PROVIDER_REFUSED`. The abstention
+   vocabulary distinguishes *declined* from *malformed* from *unreachable*,
+   because the three have different remedies.
+2. The response carries both halves: the provider's answer (`choice`, `score`,
+   `probabilities`, `confidence`) **and** the application's judgement of it
+   (`accepted`, `abstention_reason`, `explanation`). `advisory_only` is always
+   `true`.
+3. The question is a name from a closed subset of the catalogue; the wording, the
+   answer shape and the candidate set come from the domain. The client chooses
+   *which* question, never *what* it says.
+4. Note text reaches a provider only under the operator's existing disclosure
+   switch (`ASK_JUDGMENT_SCOPE=excerpts`), never by default, and the approved
+   state is echoed back so a reviewer can see what left the process.
+
+**Alternatives rejected.**
+
+- *Map a refusal to `LOW_CONFIDENCE`.* That reads as "the model was unsure" — a
+  different claim about a model that was certain enough to decline.
+- *Return `409`/`422` when the model declines.* The request was valid and the
+  provider answered; an HTTP error would invite a retry of a settled question.
+- *Return only the provider's answer and let the UI decide.* The threshold, the
+  acceptance rule and the abstention vocabulary are application policy; in a
+  component, two clients could disagree about the same opinion.
+- *Send the note's content by default because answers improve.* Whether to
+  disclose is an operator's decision, not a feature's.
+
+**Consequence.** A UI can show an opinion and, beside it, whether the application
+used it — and a provider that declines is visibly different from one that broke.
+Issue #7 stays open: a live observation is not a contract.
