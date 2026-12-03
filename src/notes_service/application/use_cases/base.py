@@ -9,8 +9,10 @@ from notes_service.application.ports.authorization import Action, AuthorizationP
 from notes_service.application.ports.clock import Clock
 from notes_service.application.ports.repositories import UnitOfWork
 from notes_service.domain.identity.principal import Principal
+from notes_service.domain.identity.value_objects import UserId
 from notes_service.domain.notes.note import Note
 from notes_service.domain.notes.value_objects import NoteId
+from notes_service.domain.organization.value_objects import MembershipStatus, OrganizationId
 
 UnitOfWorkFactory = Callable[[], UnitOfWork]
 
@@ -58,6 +60,41 @@ class UseCase:
         if not self._can_read_note(principal=principal, note=note):
             raise ResourceNotFound("note not found")
         return note
+
+    def _find_readable_note(
+        self, uow: UnitOfWork, *, principal: Principal, note_id: NoteId
+    ) -> Note | None:
+        """Return a note only if the caller may read it, else ``None``.
+
+        The silent counterpart to :meth:`_load_note_for_read`, for candidate sets
+        where an unreadable note is *omitted* rather than refused: context
+        assembly and a note's related-note list must not turn a relationship into
+        a 404 oracle. The readability decision still happens here, so there is
+        one policy call site rather than a second, subtly different one.
+        """
+        note = uow.notes.get(note_id)
+        if note is None:
+            return None
+        if not self._can_read_note(principal=principal, note=note):
+            return None
+        return note
+
+    @staticmethod
+    def _active_organization_ids(uow: UnitOfWork, user_id: UserId) -> set[OrganizationId]:
+        """The organizations a user may currently act in.
+
+        Suspended and archived memberships, and suspended or archived
+        organizations, are excluded here so tenant checks and context discovery
+        agree on what "same tenant" means.
+        """
+        organization_ids: set[OrganizationId] = set()
+        for membership in uow.organization_memberships.list_for_user(user_id):
+            if membership.status is not MembershipStatus.ACTIVE:
+                continue
+            organization = uow.organizations.get(membership.organization_id)
+            if organization is not None and organization.is_operational:
+                organization_ids.add(membership.organization_id)
+        return organization_ids
 
     def _load_note_for_action(
         self,

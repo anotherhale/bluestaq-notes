@@ -21,6 +21,8 @@ from notes_service.application.use_cases.decisioning_demo import (
     ScenarioQuestionResult,
     ScenarioResult,
 )
+from notes_service.application.use_cases.multi_note_context import ContextSource
+from notes_service.application.use_cases.note_context import NoteContextView
 from notes_service.application.use_cases.note_judgment import NoteJudgment
 from notes_service.application.use_cases.operator_access_report import OperatorAccessSnapshot
 from notes_service.application.use_cases.operator_access_retention import (
@@ -1058,6 +1060,112 @@ class DecisioningScenarioResponse(ResponseModel):
         )
 
 
+class ProjectSummaryResponse(ResponseModel):
+    id: str
+    name: str
+    slug: str
+    description: str
+    status: str
+
+
+class TeamSummaryResponse(ResponseModel):
+    id: str
+    name: str
+    slug: str
+
+
+class LabelSummaryResponse(ResponseModel):
+    id: str
+    name: str
+    slug: str
+
+
+class RelatedNoteResponse(ResponseModel):
+    note_id: str
+    title: str
+    relationship: str
+    direction: str
+    updated_at: datetime
+    historical: bool
+    caller_permission: PermissionLevel | None
+
+
+class NoteContextResponse(ResponseModel):
+    """The organization visible to a reader of one note.
+
+    Related notes are already filtered by the read policy, so this response never
+    names a note the caller could not open.
+    """
+
+    note_id: str
+    projects: list[ProjectSummaryResponse] = Field(default_factory=list)
+    teams: list[TeamSummaryResponse] = Field(default_factory=list)
+    labels: list[LabelSummaryResponse] = Field(default_factory=list)
+    related: list[RelatedNoteResponse] = Field(default_factory=list)
+    is_historical: bool = False
+
+    @classmethod
+    def from_domain(cls, view: NoteContextView) -> NoteContextResponse:
+        return cls(
+            note_id=view.note_id,
+            projects=[
+                ProjectSummaryResponse(
+                    id=project.id,
+                    name=project.name,
+                    slug=project.slug,
+                    description=project.description,
+                    status=project.status,
+                )
+                for project in view.projects
+            ],
+            teams=[
+                TeamSummaryResponse(id=team.id, name=team.name, slug=team.slug)
+                for team in view.teams
+            ],
+            labels=[
+                LabelSummaryResponse(id=label.id, name=label.name, slug=label.slug)
+                for label in view.labels
+            ],
+            related=[
+                RelatedNoteResponse(
+                    note_id=item.note_id,
+                    title=item.title,
+                    relationship=item.relationship,
+                    direction=item.direction,
+                    updated_at=item.updated_at,
+                    historical=item.historical,
+                    caller_permission=item.caller_permission,
+                )
+                for item in view.related
+            ],
+            is_historical=view.is_historical,
+        )
+
+
+class ContextSourceResponse(ResponseModel):
+    """One note that was actually included in a judgment context."""
+
+    note_id: str
+    title: str
+    updated_at: datetime
+    reasons: list[str] = Field(default_factory=list)
+    historical: bool = False
+    excerpt_included: bool = False
+    excerpt_truncated: bool = False
+
+    @classmethod
+    def from_domain(cls, source: ContextSource) -> ContextSourceResponse:
+        return cls(
+            note_id=source.note_id,
+            title=source.title,
+            updated_at=source.updated_at,
+            reasons=list(source.reasons),
+            historical=source.historical,
+            excerpt_included=source.excerpt_included,
+            excerpt_truncated=source.excerpt_truncated,
+        )
+
+
 class NoteJudgmentResponse(ResponseModel):
     """One advisory opinion about one note, with the evidence behind it.
 
@@ -1096,6 +1204,15 @@ class NoteJudgmentResponse(ResponseModel):
     #: a truncated passage is a different claim from one computed from the whole
     #: note, so the caller is told which it received.
     excerpt_truncated: bool = False
+    #: The adapter kind (``stub``, ``http``, ``mcp``, ``systemone``).
+    provider_mode: str = "stub"
+    #: Whether the context included more than the anchor note.
+    multi_note: bool = False
+    #: The anchor note and the other sources actually included. In single-note
+    #: mode these are empty: the existing contract is unchanged.
+    anchor: ContextSourceResponse | None = None
+    sources: list[ContextSourceResponse] = Field(default_factory=list)
+    context_truncated: bool = False
 
     @classmethod
     def from_domain(cls, result: NoteJudgment) -> NoteJudgmentResponse:
@@ -1126,6 +1243,15 @@ class NoteJudgmentResponse(ResponseModel):
             excluded_context_fields=list(result.excluded_context_fields),
             over_cap_context_fields=list(result.over_cap_context_fields),
             excerpt_truncated=result.excerpt_truncated,
+            provider_mode=result.provider_mode,
+            multi_note=result.multi_note,
+            anchor=(
+                ContextSourceResponse.from_domain(result.anchor)
+                if result.anchor is not None
+                else None
+            ),
+            sources=[ContextSourceResponse.from_domain(source) for source in result.sources],
+            context_truncated=result.context_truncated,
         )
 
 

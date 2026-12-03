@@ -22,6 +22,7 @@ from notes_service.application.ports.agents import (
     DelegationRepository,
     ToolInvocationRepository,
 )
+from notes_service.application.ports.note_context import NoteContextRepository
 from notes_service.application.ports.organization_audit import OrganizationAuditRepository
 from notes_service.application.ports.organization_repositories import (
     OrganizationMembershipRepository,
@@ -50,6 +51,9 @@ from notes_service.infrastructure.db.agent_repositories import (
     SqlAlchemyApprovalRequestRepository,
     SqlAlchemyDelegationRepository,
     SqlAlchemyToolInvocationRepository,
+)
+from notes_service.infrastructure.db.note_context_repositories import (
+    SqlAlchemyNoteContextRepository,
 )
 from notes_service.infrastructure.db.organization_audit import (
     SqlAlchemyOrganizationAuditRepository,
@@ -100,6 +104,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
     tool_invocations: ToolInvocationRepository
     agent_runs: AgentRunRepository
     organization_audit: OrganizationAuditRepository
+    note_context: NoteContextRepository
 
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
@@ -133,6 +138,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         self.tool_invocations = SqlAlchemyToolInvocationRepository(self._session)
         self.agent_runs = SqlAlchemyAgentRunRepository(self._session)
         self.organization_audit = SqlAlchemyOrganizationAuditRepository(self._session)
+        self.note_context = SqlAlchemyNoteContextRepository(self._session)
         return self
 
     def __exit__(

@@ -78,6 +78,9 @@ from notes_service.application.use_cases.authorization_policy import DefaultAuth
 from notes_service.application.use_cases.base import UseCase
 from notes_service.application.use_cases.decisioning import EvaluateDecision
 from notes_service.application.use_cases.decisioning_demo import RunDecisioningScenario
+from notes_service.application.use_cases.disclosure_policy import (
+    OwnerOnlyExternalDisclosurePolicy,
+)
 from notes_service.application.use_cases.folders import (
     CreateFolder,
     DeleteFolder,
@@ -94,6 +97,8 @@ from notes_service.application.use_cases.identity_linking import (
     ListUserExternalIdentities,
     UnlinkExternalIdentity,
 )
+from notes_service.application.use_cases.multi_note_context import MultiNoteContextAssembler
+from notes_service.application.use_cases.note_context import GetNoteContext, OrganizeNoteContext
 from notes_service.application.use_cases.note_judgment import ReviewNoteWithJudgment
 from notes_service.application.use_cases.notes import (
     CreateNote,
@@ -361,6 +366,14 @@ class Container:
     # The evidence-backed counterpart: one closed question about one note the
     # caller is already authorized to read. Advisory only; nothing is written.
     review_note_with_judgment: Callable[[], ReviewNoteWithJudgment]
+    # The organization around a note: projects, teams, labels and related notes.
+    # Related notes are filtered through the same read policy as the note route.
+    get_note_context: Callable[[], GetNoteContext]
+    # Owner-only maintenance of a note's organization. The showcase seed is its
+    # caller today; a future editor uses the same application rules.
+    organize_note_context: Callable[[], OrganizeNoteContext]
+    # Whether a review uses the bounded multi-note assembler.
+    multi_note_context_enabled: bool
     # Ask Bluestaq: evidence-backed answers over the caller's authorized notes.
     # Every candidate goes through the same authorization provider as the note
     # routes, and the composer only ever quotes what survived it.
@@ -761,6 +774,18 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
             model=decision_model,
         )
 
+    def make_multi_note_assembler() -> MultiNoteContextAssembler:
+        return MultiNoteContextAssembler(
+            uow_factory=uow_factory,
+            authorization=authorization_provider,
+            clock=clock,
+            disclosure=OwnerOnlyExternalDisclosurePolicy(),
+            max_sources=settings.multi_note_max_sources,
+            max_excerpt_chars=settings.multi_note_max_excerpt_chars,
+            max_total_excerpt_chars=settings.multi_note_max_total_excerpt_chars,
+            max_search_results=settings.multi_note_max_search_results,
+        )
+
     def make_review_note_with_judgment() -> ReviewNoteWithJudgment:
         return ReviewNoteWithJudgment(
             uow_factory=uow_factory,
@@ -768,9 +793,13 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
             clock=clock,
             evaluate_decision=make_decision_evaluator(),
             model=decision_model,
+            provider_mode=decision_provider_mode,
             # The same disclosure switch Ask uses: note text reaches a provider
             # only when an operator has explicitly allowed excerpts.
             judgment_scope=settings.ask_judgment_scope,
+            multi_note_context=(
+                make_multi_note_assembler() if settings.multi_note_context_enabled else None
+            ),
         )
 
     def make_recommend_approval_decision() -> RecommendApprovalDecision:
@@ -1138,6 +1167,9 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         recommend_approval_decision=make_recommend_approval_decision,
         run_decisioning_scenario=make_run_decisioning_scenario,
         review_note_with_judgment=make_review_note_with_judgment,
+        get_note_context=make(GetNoteContext),
+        organize_note_context=make(OrganizeNoteContext),
+        multi_note_context_enabled=settings.multi_note_context_enabled,
         ask_bluestaq=make_ask_bluestaq,
         get_ask_status=make_get_ask_status,
         decision_model=decision_model,

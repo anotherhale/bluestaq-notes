@@ -52,7 +52,7 @@ class DefaultAuthorizationProvider:
                 if level.includes(PermissionLevel.WRITE):
                     return Decision.allow(f"collaborator_{level.value}")
                 return Decision.deny("insufficient_permission")
-            case Action.DELETE | Action.MANAGE_PERMISSIONS | Action.MOVE:
+            case Action.DELETE | Action.MANAGE_PERMISSIONS | Action.MOVE | Action.ORGANIZE:
                 # Shared users never delete, manage sharing, or reorganise the
                 # owner's drive, even with WRITE.
                 return Decision.deny("owner_only")

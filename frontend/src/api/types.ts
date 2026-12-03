@@ -773,7 +773,70 @@ export interface NoteJudgment {
   over_cap_context_fields: string[];
   /** The excerpt was cut at the disclosure cap, so the opinion is about a passage. */
   excerpt_truncated: boolean;
+  /** The adapter kind (`stub`, `http`, `mcp`, `systemone`). */
+  provider_mode: string;
+  /** Whether the review assembled more than the anchor note. */
+  multi_note: boolean;
+  /** The anchor and the other sources actually included; empty in single-note mode. */
+  anchor: ContextSource | null;
+  sources: ContextSource[];
+  context_truncated: boolean;
 }
 
 /** The questions a note review may ask (mirrors the backend's closed set). */
 export type NoteJudgmentQuestion = "sharing_risk_category" | "scrutiny_required";
+
+/**
+ * The organization around one note, already filtered to what the caller may
+ * read. A related note is navigable through the normal note route, which
+ * re-checks authorization; the association itself grants nothing.
+ */
+export interface NoteContext {
+  note_id: string;
+  projects: ProjectSummary[];
+  teams: TeamSummary[];
+  labels: LabelSummary[];
+  related: RelatedNote[];
+  is_historical: boolean;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  status: string;
+}
+
+export interface TeamSummary {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+export interface LabelSummary {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+export interface RelatedNote {
+  note_id: string;
+  title: string;
+  relationship: string;
+  direction: "outgoing" | "incoming";
+  updated_at: string;
+  historical: boolean;
+  caller_permission: PermissionLevel | null;
+}
+
+/** One note actually included in a judgment context, with safe provenance. */
+export interface ContextSource {
+  note_id: string;
+  title: string;
+  updated_at: string;
+  reasons: string[];
+  historical: boolean;
+  excerpt_included: boolean;
+  excerpt_truncated: boolean;
+}

@@ -54,6 +54,19 @@ def _uid(*parts: object) -> uuid.UUID:
     return uuid.uuid5(NAMESPACE, ":".join(str(part) for part in parts))
 
 
+def showcase_note_id(key: str) -> NoteId:
+    """The stable id of one authored note, so the seed can link it by key."""
+    return NoteId(str(_uid("showcase:note", key)))
+
+
+def showcase_project_id(slug: str) -> uuid.UUID:
+    return _uid("showcase:project", slug)
+
+
+def showcase_label_id(slug: str) -> uuid.UUID:
+    return _uid("showcase:label", slug)
+
+
 @dataclass(frozen=True, slots=True)
 class ShowcaseUser:
     key: str

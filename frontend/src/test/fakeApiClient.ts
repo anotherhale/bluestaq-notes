@@ -53,6 +53,7 @@ import type {
   MembershipList,
   MembershipStatus,
   Note,
+  NoteContext,
   NoteCreateInput,
   NoteJudgment,
   NoteJudgmentQuestion,
@@ -884,6 +885,21 @@ export class FakeApiClient implements NotesApi {
     };
   }
 
+  async getNoteContext(noteId: string): Promise<NoteContext> {
+    this.guard();
+    const userId = this.currentUserId();
+    this.requireNote(noteId);
+    if (!this.canRead(noteId, userId)) throw notFound();
+    return {
+      note_id: noteId,
+      projects: [],
+      teams: [],
+      labels: [],
+      related: [],
+      is_historical: false,
+    };
+  }
+
   /**
    * Mirrors the backend: authorization first (404 for an unreadable note), then
    * a deterministic advisory. The double reports `advisory_only: true` and the
@@ -934,6 +950,11 @@ export class FakeApiClient implements NotesApi {
       excluded_context_fields: [],
       over_cap_context_fields: [],
       excerpt_truncated: false,
+      provider_mode: "stub",
+      multi_note: false,
+      anchor: null,
+      sources: [],
+      context_truncated: false,
     };
   }
 

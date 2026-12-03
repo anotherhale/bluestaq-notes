@@ -26,6 +26,9 @@ from notes_service.infrastructure.db.base import Base
 from notes_service.infrastructure.db.engine import create_db_engine, create_session_factory
 from notes_service.infrastructure.db.models import UserRow  # noqa: F401  (register tables)
 from notes_service.infrastructure.db.seed import seed_demo_data, seed_demo_users
+from notes_service.infrastructure.db.showcase_note_context import (
+    seed_showcase_note_context,
+)
 from notes_service.infrastructure.db.showcase_organization import (
     ORGANIZATION_NAME,
     seed_showcase_organization,
@@ -104,6 +107,11 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
         written = row_delta(before, count_rows(session))
 
     organization = seed_showcase_organization(factory, now=now)
+    with factory() as session:
+        context_before = count_rows(session)
+    seed_showcase_note_context(factory, now=now)
+    with factory() as session:
+        context_added = row_delta(context_before, count_rows(session))
 
     # Counted, not read off the dataset: seeding is idempotent, so the authored
     # dataset describes rows a second run never inserted.
@@ -123,6 +131,25 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
         f"{organization.members} members, {organization.team_memberships} team memberships, "
         f"{organization.audit_events} audit events written"
     )
+    context_written = {
+        "projects": context_added.get("projects", 0),
+        "labels": context_added.get("labels", 0),
+        "project_links": context_added.get("note_projects", 0),
+        "team_links": context_added.get("note_teams", 0),
+        "label_links": context_added.get("note_labels", 0),
+        "relationships": context_added.get("note_relationships", 0),
+    }
+    if any(context_written.values()):
+        print(
+            f"showcase note context: wrote {context_written['projects']} projects, "
+            f"{context_written['labels']} labels, "
+            f"{context_written['project_links']} project links, "
+            f"{context_written['team_links']} team links, "
+            f"{context_written['label_links']} label links, "
+            f"{context_written['relationships']} typed relationships"
+        )
+    else:
+        print("added nothing: the showcase note context is already present")
     return 0
 
 

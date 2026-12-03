@@ -508,3 +508,28 @@ registered **above** the `DndContext` can never receive a drop, and it fails
 `BoardCanvas` (the `useDroppable`) inside it. This is pinned by
 `frontend/src/board/dragDrop.test.tsx`, which performs a real drag and asserts
 the persisted card.
+
+## Note context and multi-note Jev (NEX-81)
+
+`GET /api/v1/notes/{id}/context` returns the note's projects, teams, labels,
+typed related notes, and whether another note supersedes/updates it. The server
+has already applied the read policy: a relationship to a note the caller cannot
+open is absent, so the UI must never infer a missing edge means "no relationship
+exists". `NoteContextPanel` renders this and opens a related note through the
+normal `selectNote` route (`GET /notes/{id}` authorizes again).
+
+`POST /api/v1/decisioning/notes/{id}/review` adds:
+
+| Field | Meaning |
+| --- | --- |
+| `provider_name` / `provider_mode` | Who answered and which adapter kind; show both. |
+| `multi_note` | Whether the bounded assembler ran and included more than the anchor. |
+| `anchor` / `sources` | Notes actually included, with `reasons`, `updated_at`, `historical`, `excerpt_included`, `excerpt_truncated`. |
+| `context_truncated` | The aggregate excerpt budget cut text; per-source flags say which. |
+
+`JudgmentPanel` lists `sources` and their reasons. It distinguishes metadata-only
+(`scope: "none"`) from excerpt disclosure (`scope: "excerpts"`) and says whether
+an excerpt was sent or cut. It must not present a metadata-only review as if the
+provider read the note. A related note is only navigable because the caller could
+already read it; clicking it goes through the ordinary route, not a privileged
+lookup.

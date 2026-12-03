@@ -11,6 +11,7 @@ import { EmptyState } from "./EmptyState";
 import { FolderNameDialog } from "./FolderNameDialog";
 import { JudgmentPanel } from "./JudgmentPanel";
 import { MoveNoteDialog } from "./MoveNoteDialog";
+import { NoteContextPanel } from "./NoteContextPanel";
 import { NoteEditor } from "./NoteEditor";
 import { NoteList, type NoteRowActions } from "./NoteList";
 import { ShareDialog } from "./ShareDialog";
@@ -260,7 +261,17 @@ export function NoteWorkspace({ workspace, api }: NoteWorkspaceProps) {
             onToggleStar={() => void toggleStar(selectedNote.id, !selectedNote.is_starred)}
             onClose={clearSelection}
           />
-          <JudgmentPanel api={api} noteId={selectedNote.id} noteTitle={selectedNote.title} />
+          <NoteContextPanel
+            api={api}
+            noteId={selectedNote.id}
+            onOpenNote={(noteId) => void selectNote(noteId)}
+          />
+          <JudgmentPanel
+            api={api}
+            noteId={selectedNote.id}
+            noteTitle={selectedNote.title}
+            onOpenNote={(noteId) => void selectNote(noteId)}
+          />
           </>
         ) : (
           <EmptyState title="No note selected">

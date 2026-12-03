@@ -263,6 +263,28 @@ who is not on the roster, a team outside its unit, an audit trail with an event
 nobody wrote, a reseed that adds rows, and an administrative role that leaks
 note content.
 
+## Multi-note context (NEX-81)
+
+The showcase seed also builds the organization around notes:
+`showcase_note_context.py` creates two projects (`atlas-platform`,
+`beacon-rollout`), six reusable labels (`architecture`, `decision`, `risk`,
+`meeting`, `action-item`, `release`), project/team/label links for a coherent
+engineering story, and nine typed relationships, eight from the anchor
+`platform-architecture-overview` (`updates` the Q4 strategy, `references`
+reliability goals and the retention policy, and so on).
+
+Associations are **discovery signals, not permissions**. In particular:
+
+- `cicd-improvements` is attached to the anchor's project and team but is private
+  to Sarah, so it must never appear in Alex's context or judgment.
+- `security-review-authentication` is readable by Alex (Emily shared it READ) but
+  not owned by Alex; the owner-only disclosure policy keeps it out of Jev even
+  though Alex can read it.
+
+The seed is idempotent and uses the same owner-only `OrganizeNoteContext` use
+case a future editor will. Reseed with `notes-service showcase --reset`; the
+walkthrough is in [`MULTI_NOTE_CONTEXT.md`](MULTI_NOTE_CONTEXT.md).
+
 ## Known gaps
 
 - Folders are shown for the current user only; a collaborator does not see the

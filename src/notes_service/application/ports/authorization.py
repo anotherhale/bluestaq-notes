@@ -31,6 +31,10 @@ class Action(StrEnum):
     # distinct from content UPDATE: a WRITE collaborator may edit a note but may
     # not move it within the owner's drive.
     MOVE = "move"
+    # Editing the note's projects, teams, labels or typed relationships. Like
+    # MOVE, this is organization of the owner's drive, not content editing, so a
+    # WRITE collaborator does not get it.
+    ORGANIZE = "organize"
 
 
 @dataclass(frozen=True, slots=True)

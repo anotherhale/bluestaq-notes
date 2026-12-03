@@ -1078,3 +1078,27 @@ renders the field rather than second-guessing it, because a UI that filters a
 server claim leaves every other consumer of that claim uncorrected. `state` still
 echoes the prepared excerpt when decisioning is disabled; that is the separate
 NEX-150 question of what "sent" means in the echoed state, not the flag.
+
+## D-116 — An association is a discovery signal, not a permission (NEX-81, `9d761e0`)
+
+The multi-note judgment needs to find notes around an anchor. The safe shape is
+not "the anchor's project, so every note in it is in scope": a project, team,
+label, or typed relationship may only put a note on the candidate list. Every
+candidate is loaded again through the same note-read policy as
+`GET /notes/{id}`, and then checked against the external-disclosure policy
+separately. A private note linked to the anchor is silently absent — not a 403,
+not a title in provenance, not a count in the response.
+
+Read permission is not disclosure approval. The default policy is owner-only, so
+a note shared READ with the caller can be visible in the note-context panel and
+still be withheld from Jev. That is deliberate, and the response says only that
+the anchor was not disclosed; it never names the withheld candidate.
+
+The switch is off by default (`MULTI_NOTE_CONTEXT_ENABLED=false`) so the existing
+single-note contract is unchanged. Turning it on does not widen
+`ASK_JUDGMENT_SCOPE`: metadata-only stays metadata-only. The assembler is bounded
+before it loads anything (60 discovery candidates, 5 sources, 200 chars per
+excerpt, 1 000 chars aggregate), deduplicates by note id while preserving every
+inclusion reason, and ranks deterministically. `considered_count` is diagnostic
+only and is not exposed, because a count of inaccessible candidates is still a
+disclosure about their existence.

@@ -1,13 +1,65 @@
 import { useState } from "react";
 
 import type { NotesApi } from "../api/client";
-import type { NoteJudgment, NoteJudgmentQuestion } from "../api/types";
+import type { ContextSource, NoteJudgment, NoteJudgmentQuestion } from "../api/types";
 import { Banner } from "./Banner";
 
 interface JudgmentPanelProps {
   api: NotesApi;
   noteId: string;
   noteTitle: string;
+  /** Open an included source through the normal authorized note route. */
+  onOpenNote?: (noteId: string) => void;
+}
+
+const REASON_LABELS: Record<string, string> = {
+  relationship: "related",
+  project: "project",
+  team: "team",
+  label: "label",
+  history: "history",
+  search: "search",
+  shared: "shared with you",
+};
+
+function describeReason(reason: string): string {
+  const [kind = "", detail] = reason.split(":", 2);
+  const label = REASON_LABELS[kind] ?? kind;
+  return detail ? `${label} ${detail}` : label;
+}
+
+function SourceRow({
+  source,
+  onOpenNote,
+}: {
+  source: ContextSource;
+  onOpenNote?: ((noteId: string) => void) | undefined;
+}) {
+  const disclosure = !source.excerpt_included
+    ? "metadata only"
+    : source.excerpt_truncated
+      ? "excerpt cut"
+      : "excerpt sent";
+  return (
+    <li className="judgment__source">
+      {onOpenNote ? (
+        <button
+          type="button"
+          className="judgment__source-link"
+          onClick={() => onOpenNote(source.note_id)}
+        >
+          {source.title}
+        </button>
+      ) : (
+        <span className="judgment__source-title">{source.title}</span>
+      )}
+      <span className="judgment__source-meta">
+        {source.reasons.map(describeReason).join(", ")} · {disclosure} · updated{" "}
+        {new Date(source.updated_at).toLocaleDateString()}
+      </span>
+      {source.historical ? <span className="judgment__badge">historical</span> : null}
+    </li>
+  );
 }
 
 const QUESTIONS: { value: NoteJudgmentQuestion; label: string }[] = [
@@ -24,7 +76,7 @@ const QUESTIONS: { value: NoteJudgmentQuestion; label: string }[] = [
  * acted on it" are different claims. It never writes anything: the panel only
  * calls `reviewNote`, and the note's content is unchanged by a review.
  */
-export function JudgmentPanel({ api, noteId, noteTitle }: JudgmentPanelProps) {
+export function JudgmentPanel({ api, noteId, noteTitle, onOpenNote }: JudgmentPanelProps) {
   const [question, setQuestion] = useState<NoteJudgmentQuestion>("sharing_risk_category");
   // The result carries the note it was computed for. Rendering it under a
   // different note would attribute one note's opinion to another, so the panel
@@ -87,12 +139,37 @@ export function JudgmentPanel({ api, noteId, noteTitle }: JudgmentPanelProps) {
               : "No opinion"}
           </p>
           <p className="judgment__meta">
-            {judgment.provider_name}
+            {judgment.provider_name} ({judgment.provider_mode})
             {judgment.model ? ` · ${judgment.model}` : ""} · confidence{" "}
             {judgment.confidence.toFixed(2)} · threshold {judgment.threshold.toFixed(2)} ·{" "}
             {Math.round(judgment.latency_ms)} ms · note v{judgment.note_version}
           </p>
           <p className="judgment__explanation">{judgment.explanation}</p>
+          <p className="judgment__scope">
+            {judgment.multi_note
+              ? `Context: ${judgment.sources.length} related note${
+                  judgment.sources.length === 1 ? "" : "s"
+                } · ${judgment.scope === "excerpts" ? "bounded excerpts" : "metadata only"}`
+              : `Context: this note only · ${
+                  judgment.scope === "excerpts" ? "bounded excerpt" : "metadata only"
+                }`}
+          </p>
+          {judgment.multi_note && judgment.sources.length > 0 ? (
+            <div className="judgment__sources">
+              <h3 className="judgment__sources-heading">Notes included in the judgment</h3>
+              <ul>
+                {judgment.sources.map((source) => (
+                  <SourceRow key={source.note_id} source={source} onOpenNote={onOpenNote} />
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {judgment.context_truncated ? (
+            <p className="judgment__truncated">
+              The assembled context was cut at the size limit — some text was not sent. The
+              sources above say which excerpts were sent, cut, or metadata-only.
+            </p>
+          ) : null}
           {judgment.excerpt_truncated ? (
             <p className="judgment__truncated">
               The excerpt was cut at the disclosure limit — it was the opening passage of the

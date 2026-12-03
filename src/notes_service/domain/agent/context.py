@@ -43,6 +43,7 @@ only sanctioned way to turn one into a question is
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
 from dataclasses import dataclass, replace
@@ -58,6 +59,36 @@ _FIELD_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 #: A field's value is a reference — an id, a kind, a count, a short label — never
 #: a document. The cap is what stops "just hash the whole note" from fitting.
 MAX_FIELD_VALUE_LENGTH = 200
+
+#: The two disclosure scopes a judgment caller may select. ``none`` sends
+#: metadata only; ``excerpts`` permits bounded text through the shared
+#: :func:`plain_text` / :func:`bounded_text` implementation.
+SCOPE_NONE = "none"
+SCOPE_EXCERPTS = "excerpts"
+
+
+_HTML_TAG = re.compile(r"<[^>]+>")
+
+
+def _flatten(content: str) -> str:
+    text = html.unescape(_HTML_TAG.sub(" ", content))
+    return " ".join(text.split())
+
+
+def plain_text(content: str, limit: int = MAX_FIELD_VALUE_LENGTH) -> str:
+    """Sanitised note HTML as one bounded line of text.
+
+    One implementation for every disclosure surface. ``NoteContent`` is already
+    sanitised on construction, so this strips markup rather than defending
+    against it; the bound is what makes an excerpt a reference instead of the
+    note.
+    """
+    return bounded_text(_flatten(content), limit)
+
+
+def plain_text_is_truncated(content: str, limit: int = MAX_FIELD_VALUE_LENGTH) -> bool:
+    """Whether :func:`plain_text` would cut ``content`` at ``limit``."""
+    return len(_flatten(content)) > limit
 
 
 def bounded_text(text: str, limit: int = MAX_FIELD_VALUE_LENGTH) -> str:

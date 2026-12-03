@@ -1,0 +1,138 @@
+/* -- note context and judgment sources --------------------------------- */
+
+.note-context {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.note-context__historical {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--warning-bg, #fff7e6);
+  color: var(--warning, #8a5a00);
+  font-size: 13px;
+}
+
+.note-context__group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.note-context__heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.note-context__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-context__chip {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-muted, #f5f5f5);
+  font-size: 12px;
+}
+
+.note-context__chip--label {
+  border-color: var(--accent, #2f6feb);
+  color: var(--accent, #2f6feb);
+}
+
+.note-context__related {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-context__related-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.note-context__related-link,
+.judgment__source-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent, #2f6feb);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.note-context__relationship,
+.judgment__source-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.note-context__badge,
+.judgment__badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--warning-bg, #fff7e6);
+  color: var(--warning, #8a5a00);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.judgment__scope {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.judgment__sources {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.judgment__sources-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.judgment__sources ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.judgment__source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
