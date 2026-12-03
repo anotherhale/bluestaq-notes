@@ -128,8 +128,9 @@ reported in the README and final report.
 ## 14. Documentation
 
 README (primary deliverable), this spec, the implementation plan,
-`docs/ARCHITECTURE.md`, `docs/DOMAIN_MODEL.md`, `docs/SECURITY.md`,
-`docs/API.md`, and `docs/ADR/ADR-001…008`.
+`PANTHEON.md` (the agent and skill framework), `docs/ARCHITECTURE.md`,
+`docs/DOMAIN_MODEL.md`, `docs/SECURITY.md`, `docs/API.md`, and
+`docs/ADR/ADR-001…008`.
 
 ## 15. Non-goals / deferred
 

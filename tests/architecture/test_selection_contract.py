@@ -83,7 +83,7 @@ def test_every_ineligibility_reason_is_reachable() -> None:
 def test_the_coordination_skill_names_the_selection_mechanism() -> None:
     # If the skill stops pointing at nexus_select, coordinators go back to
     # applying eligibility rules by eye -- the arrangement that duplicates work.
-    skill = ROOT / ".agents" / "skills" / "nexus-agent-coordination" / "SKILL.md"
+    skill = ROOT / ".agents" / "skills" / "athena-coordination" / "SKILL.md"
     text = skill.read_text()
     assert "nexus_select" in text, (
         "the coordination skill must tell coordinators to ask tools/nexus_select "

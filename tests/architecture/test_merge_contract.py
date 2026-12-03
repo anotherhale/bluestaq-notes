@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MERGE_PKG = ROOT / "tools" / "nexus_merge"
-SKILL = ROOT / ".agents" / "skills" / "nexus-agent-coordination" / "SKILL.md"
+SKILL = ROOT / ".agents" / "skills" / "athena-coordination" / "SKILL.md"
 
 
 def test_the_merge_mechanism_exists() -> None:

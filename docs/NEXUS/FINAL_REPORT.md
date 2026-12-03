@@ -60,7 +60,7 @@ second time.
 | `tools/nexus_coord/` | Lease + claim primitives over git refs |
 | `tools/nexus_retry/` | Failure taxonomy, bounded retry with backoff and jitter |
 | `tools/nexus_watch/` | Heartbeat supervisor: FRESH / STALLED / EXPIRED / DEAD / ABSENT / CORRUPT |
-| `.agents/skills/nexus-agent-coordination/SKILL.md` | The operating instructions the loop follows |
+| `.agents/skills/athena-coordination/SKILL.md` | The operating instructions the loop follows (migrated from NEXUS to the Pantheon framework; see `PANTHEON.md`) |
 | `.agents/skills/themis-independent-pr-review/SKILL.md` | The independent review procedure |
 | `docs/NEXUS/branch-policy.json` | The branch contract, machine-readable |
 | `tests/architecture/test_branch_policy.py` | Holds prose, skills and CI to that contract |
@@ -69,6 +69,11 @@ second time.
 
 `docs/NEXUS/`: `STATE.md`, `CHECKPOINT.json`, `EXECUTION_LOG.md`, `reviews.json`,
 `BACKLOG.md`, `DECISIONS.md`, `ROADMAP.md`. No competing state files were added.
+
+The `tools/nexus_*` CLIs and this `docs/NEXUS/` path are retained as compatibility
+infrastructure after the agent framework moved to Pantheon (`.agents/skills/`,
+`PANTHEON.md`). They are the mechanical enforcement of the contract above, not the
+framework itself.
 
 ---
 

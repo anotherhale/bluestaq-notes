@@ -3,21 +3,41 @@
 Persistent notes for agents working in this repository. Keep this file focused on
 things that are easy to get wrong and expensive to rediscover.
 
+## Agent framework: Pantheon
+
+This repository uses the **Pantheon** skill framework, not NEXUS. Read
+`PANTHEON.md` before coordinating any work; the nine skills live in
+`.agents/skills/` and are catalogued in `.agents/skills/pantheon/README.md`.
+
+- **ATHENA** (`athena-coordination`) coordinates: reconcile, plan, delegate,
+  integrate, checkpoint, continue. It does not approve its own work.
+- **THEMIS** (`themis-independent-pr-review`) reviews the exact commit SHA,
+  read-only, and never merges.
+- **HEPHAESTUS** implements; **APOLLO** verifies acceptance evidence; **METIS**
+  plans and sequences; **HERMES** wires integrations; **ARGUS** reads signals;
+  **MNEMOSYNE** owns durable context; **PROMETHEUS** researches.
+- The `tools/nexus_*` CLIs and the `docs/NEXUS/` state paths are **preserved
+  compatibility infrastructure**, not the agent framework. `nexus_review`,
+  `nexus_merge`, `nexus_cycle`, `nexus_resume`, `nexus_select`, `nexus_retry`,
+  `nexus_watch`, and `nexus_ci` remain the mechanical enforcement of the branch
+  and review policy. Keep using them.
+
 ## Branches
 
 - `main` is the **owner-controlled release branch**. No agent merges into `main`,
   pushes to it, or force-pushes it. The owner promotes `ai-dev` into `main`
   manually.
 - `ai-dev` is the **autonomous integration branch**. Autonomous implementation
-  PRs target `ai-dev`, and NEXUS merges THEMIS-approved PRs there.
+  PRs target `ai-dev`, and ATHENA merges THEMIS-approved PRs there.
 - Work branches use `feat/`, `feature/`, `fix/`, `nexus/` or `security/`, cut from
   `ai-dev`. Those prefixes are in CI's `push` triggers, so a work branch gets its
   own run; a branch outside them gets CI only from the `pull_request` event. That
   asymmetry once made a green branch look like it had no workflow at all.
 - The contract is `docs/NEXUS/branch-policy.json`, enforced by
-  `tests/architecture/test_branch_policy.py`. That test also holds `NEXUS.md` and
-  the CI workflow to the contract, so editing the policy means editing the JSON
-  first and then the prose — not the other way round.
+  `tests/architecture/test_branch_policy.py`. That test also holds `PANTHEON.md`,
+  `AGENTS.md`, every skill under `.agents/skills/`, and the CI workflow to the
+  contract, so editing the policy means editing the JSON first and then the
+  prose — not the other way round.
 
 ## Layout
 
