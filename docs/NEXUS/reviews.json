@@ -3986,5 +3986,124 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/EXECUTION_LOG.md:15925",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the run record's hard-cut mutation count is wrong, the documented mutation fails five not six"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "docs/NEXUS/EXECUTION_LOG.md:15917",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the validation block's collected count and delta are stale at this SHA, 3196 and +11 not 3195 and +10"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "BACKLOG.md:5656",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the docs assert a review of this SHA that had not happened"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "frontend/src/components/JudgmentPanel.test.tsx:52",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the disabled panel fixture leaves outcome decided beside abstention_reason disabled, a shape no response has"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "src/notes_service/application/use_cases/note_judgment.py:167",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "a disabled review still echoes content_excerpt in state, so the panel's what-was-sent summary is inaccurate; pre-existing NEX-150"
+      }
+    ],
+    "notes": [
+      "Reviewed exact head 23f500d. Real-use-case probe confirmed disabled+excerpts+long is now False with provider_calls=0; the required mutation (removing self.enabled) fails the disabled-case test and nothing else in the two affected files. The five LOW findings are documentation and fixture fidelity, not behaviour; the fifth is deferred to issue #78."
+    ],
+    "pr": 77,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC1 one renderer bounds text that leaves the process"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC2 a cut is marked in the value"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC3 rendered value never exceeds the cap"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC4 excerpt_truncated describes what left the process, including the disabled case"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC5 tests fail if the mark is removed or the cap exceeded"
+      },
+      {
+        "satisfied": true,
+        "text": "NEX-151 AC6 the disabled case is pinned by a test that fails without the enabled guard"
+      }
+    ],
+    "reviewer": "themis",
+    "sha": "23f500d1348b507f2cb0cb5f8c2503d9b9111dfb",
+    "validation": [
+      {
+        "command": "ruff format --check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "python -m pytest",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npx vitest run",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "npm run build",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]
