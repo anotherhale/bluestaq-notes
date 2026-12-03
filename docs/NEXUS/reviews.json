@@ -3247,5 +3247,117 @@
       }
     ],
     "verdict": "APPROVE_WITH_NOTES"
+  },
+  {
+    "findings": [
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tests/persistence/test_postgres_schema_parity.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "compare_metadata does not compare CHECK constraints, so the drift test pins tables, columns, types, indexes and foreign keys but not checks"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "tests/persistence/test_postgres_schema_parity.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "the parity fixture drops the model tables of whatever TEST_POSTGRESQL_URL names, scoped to metadata plus alembic_version"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": "migrations/versions/e6b3d7f21a48_utc_timestamp_parity.py",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "rows already written through a non-UTC session are not repaired, only stopped from shifting further"
+      },
+      {
+        "evidence": "",
+        "impact": "",
+        "location": ".github/workflows/ci.yml",
+        "recommendation": "",
+        "severity": "LOW",
+        "title": "CI still runs the full suite on SQLite only; the PostgreSQL job runs the postgresql-marked tests alone"
+      }
+    ],
+    "notes": [
+      "Hand-verified on PostgreSQL 16: a row holding 2026-01-02 03:04:05+00 converts to 2026-01-02 03:04:05 naive under both a UTC and an America/Denver session, so the conversion does not depend on the deploy session's timezone.",
+      "Negative control: without the migration both parity tests fail ('timestamp with time zone' and a modify_type drift entry)."
+    ],
+    "pr": 72,
+    "requirements": [
+      {
+        "satisfied": true,
+        "text": "the three drifted columns are timezone-naive in a migrated PostgreSQL schema"
+      },
+      {
+        "satisfied": true,
+        "text": "alembic check reports no drift on PostgreSQL and on SQLite"
+      },
+      {
+        "satisfied": true,
+        "text": "CI builds the schema with Alembic on PostgreSQL and runs the postgresql-marked tests"
+      },
+      {
+        "satisfied": true,
+        "text": "stored instants are preserved when the migration runs over existing rows"
+      },
+      {
+        "satisfied": true,
+        "text": "no SQLite behaviour change and the full suite is green"
+      },
+      {
+        "satisfied": true,
+        "text": "no unresolved CRITICAL or HIGH findings"
+      }
+    ],
+    "reviewer": "THEMIS",
+    "sha": "f71f101bac743d8b99eeb3a33eb5a05202a5772c",
+    "validation": [
+      {
+        "command": "pytest -q (3151 passed, 6 skipped)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "TEST_POSTGRESQL_URL set: pytest -m postgresql (6 passed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff format --check (483 files unchanged)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "ruff check (all checks passed)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "mypy (205 source files, no issues)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "alembic upgrade head then alembic check on PostgreSQL 16 (no drift)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "alembic downgrade base then upgrade head on PostgreSQL 16 (clean)",
+        "exit_code": 0,
+        "ran": true
+      },
+      {
+        "command": "CI push 47006683251 and pull_request 47006691967 at f71f101 (3 jobs each, success)",
+        "exit_code": 0,
+        "ran": true
+      }
+    ],
+    "verdict": "APPROVE_WITH_NOTES"
   }
 ]

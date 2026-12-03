@@ -5,8 +5,8 @@
     "PR #10 targets main, not ai-dev; retargeting is an owner decision"
   ],
   "branch": "ai-dev",
-  "ci_status": "CI green at reviewed head 07ad7a1 (runs 47002902634 push and 47002908816 pull_request, backend and frontend); nexus_merge VERIFIED at 92ba9d2 with main unchanged at 48ef6fc.",
-  "commit": "92ba9d212d1d3b8c578bb5790a4ca9406b436d4c",
+  "ci_status": "CI green at reviewed head f71f101 (runs 47006683251 push and 47006691967 pull_request, three jobs each: backend, backend-postgres, frontend); nexus_merge VERIFIED at 362ed17 with main unchanged at 48ef6fc.",
+  "commit": "362ed172c7e72914e499549d4ca6be7b8db56b56",
   "completed_tasks": [
     "Created ai-dev from main @ 48ef6fc and pushed it; verified with `git ls-remote --heads origin ai-dev`.",
     "Wrote docs/NEXUS/branch-policy.json as the single machine-readable contract (release_branch, integration_branch, agent_may_merge_to, agent_must_never_merge_to, autonomous_work_prefixes).",
@@ -183,20 +183,33 @@
       "title": "A state-aware decision provider behind the vendor-neutral port",
       "verdict": "APPROVE_WITH_NOTES"
     },
-    "NEX-145 (PR #71, 92ba9d2): replaced the NEXUS skills with the Pantheon framework — nine skills installed and adapted from anotherhale/orynth @ eaa34e3, five nexus-* directories and NEXUS.md removed, enforcement kept, policy check widened, structural test added."
+    "NEX-145 (PR #71, 92ba9d2): replaced the NEXUS skills with the Pantheon framework \u2014 nine skills installed and adapted from anotherhale/orynth @ eaa34e3, five nexus-* directories and NEXUS.md removed, enforcement kept, policy check widened, structural test added.",
+    {
+      "completed": "2026-12-02",
+      "first_review_sha": "f71f101bac743d8b99eeb3a33eb5a05202a5772c",
+      "id": "NEX-146",
+      "merge_commit": "362ed172c7e72914e499549d4ca6be7b8db56b56",
+      "merge_verified_by": "nexus_merge (VERIFIED)",
+      "note": "Four LOW findings, no blocking one: compare_metadata does not compare CHECK constraints; the parity fixture drops only the model tables; rows already written through a non-UTC session cannot be repaired; the full suite still runs only on SQLite.",
+      "pr": 72,
+      "remediation_cycles": 0,
+      "reviewed_sha": "f71f101bac743d8b99eeb3a33eb5a05202a5772c",
+      "title": "PostgreSQL schema parity: three timestamp columns matched to the models",
+      "verdict": "APPROVE_WITH_NOTES"
+    }
   ],
   "decisions_this_run": [
-    "D-109: Pantheon replaces NEXUS as the agent framework, while tools/nexus_*, docs/NEXUS/ and the nexus/** branch prefix are kept as the mechanical enforcement of the branch and review contract."
+    "D-110 \u2014 A column's type is part of its contract; parity is checked where the provider differs (NEX-146, 362ed17)"
   ],
-  "last_completed": "PR #71 (NEX-145) replaced the NEXUS skills with the Pantheon framework and squash-merged to ai-dev as 92ba9d2. Nine skills installed and adapted from anotherhale/orynth @ eaa34e3; the five nexus-* skill directories and NEXUS.md deleted; tools/nexus_*, docs/NEXUS/ and the nexus/** prefix deliberately kept as enforcement infrastructure (D-109). The branch-policy check now covers every installed skill, and a new test guards the framework structure. THEMIS APPROVE_WITH_NOTES at 07ad7a1 with three LOW; defects found in review were fixed before the verdict was recorded (574580f, 07ad7a1).",
-  "next_action": "Re-slice issue #62 (Ask Bluestaq) against what #66/#68 delivered before starting another Ask feature; issue #7 remains blocked on a vendor contract.",
-  "next_recommended": "Re-slice issue #62 against the delivered slices; do not start another Ask feature from the original issue text. Issue #18 stays tracked without being a prerequisite.",
-  "next_task": "Issue #62 needs a fresh slice after #66/#68. Blocked: Issue #7 (no vendor contract), PR #10 (targets main). Do not reopen NEX-145: the migration is integrated and pinned by tests.",
-  "pr_state": "PR #71 (NEX-145) MERGED into ai-dev as 92ba9d2. PR #64 (NEX-140) MERGED as c2bf416. PR #67 (NEX-144) MERGED as c86c48b. PR #70 (NEX-143) MERGED as e464348. PR #10 open, targets main.",
-  "product_commit": "92ba9d212d1d3b8c578bb5790a4ca9406b436d4c",
-  "product_commit_note": "PR #71 squash-merged to ai-dev; the Pantheon skills are the framework and the NEXUS skill directories are gone.",
-  "project_phase": "NEX-145 (PR #71, 92ba9d2) — the agent framework is Pantheon: nine skills, a catalog and PANTHEON.md replace five NEXUS skills and NEXUS.md, while tools/nexus_*, docs/NEXUS/ and the branch contract are kept and still enforced. Prior: NEX-140 (PR #64, c2bf416) System One documented as unverified; NEX-144 (PR #67) CAC/PKI login; NEX-143 (PR #70) hermetic test suite; NEX-141 (PR #63) seed reports what it wrote.",
-  "push_status": "PR #71 merged to ai-dev as 92ba9d2; main untouched at 48ef6fc.",
+  "last_completed": "PR #72 (NEX-146) brought the PostgreSQL schema back in line with the models and made the parity checkable. `alembic check` on PostgreSQL 16 reported drift on exactly three columns (agent_approval_requests.second_decided_at, operator_grants.revoked_at, policy_versions.approved_at): their migrations declared DateTime(timezone=True) while the models declare UTCDateTime, which binds naive UTC, so a timezone-aware column shifts the stored instant by the session's offset. SQLite stores both spellings identically, which is why nothing caught it. Revision e6b3d7f21a48 converts them with USING <column> AT TIME ZONE 'UTC' (instant preserved, session-independent, SQLite no-op). CI now builds the schema with Alembic on PostgreSQL, runs alembic check on both providers, and runs a parity test that fails without the migration. THEMIS APPROVE_WITH_NOTES at f71f101 with four LOW, 0 remediation cycles.",
+  "next_action": "Re-slice issue #62 before starting another Ask feature. The remaining #2 console candidate (unit/team delete) needs a product decision, not code. Issue #18 stays tracked without being a prerequisite.",
+  "next_recommended": "Re-slice issue #62 against the delivered slices; the PostgreSQL verification gap NEX-146 found is now closed, so the next verification gap to look for is elsewhere in the provider-specific code (engine.py connection args).",
+  "next_task": "Re-slice issue #62 (Ask Bluestaq) against what #66/#68 delivered. Blocked: issue #7 (no vendor contract), PR #10 (targets main). Do not reopen NEX-146: the migration is integrated and pinned by tests. A follow-up candidate: let conftest run the whole suite against PostgreSQL, not only the postgresql-marked tests.",
+  "pr_state": "PR #72 (NEX-146) MERGED into ai-dev as 362ed17. PR #71 (NEX-145) MERGED as 92ba9d2. PR #67 (NEX-144) MERGED as c86c48b. PR #70 (NEX-143) MERGED as e464348. PR #10 open, targets main.",
+  "product_commit": "f71f101bac743d8b99eeb3a33eb5a05202a5772c",
+  "product_commit_note": "PR #72 reviewed head; squash-merged to ai-dev as 362ed17. The migration is the product commit, so the parity tests and the CI job are pinned to it.",
+  "project_phase": "NEX-146 (PR #72, 362ed17) \u2014 the PostgreSQL schema a deployment builds matches the models, and CI checks it: a new backend-postgres job runs upgrade, alembic check and downgrade on a real server, and the SQLite job now runs alembic check too. Prior: NEX-145 (PR #71, 92ba9d2) Pantheon replaces NEXUS; NEX-140 (PR #64, c2bf416) System One documented as unverified; NEX-144 (PR #67) CAC/PKI login; NEX-143 (PR #70) hermetic test suite.",
+  "push_status": "PR #72 merged to ai-dev as 362ed17; main untouched at 48ef6fc.",
   "recovery_instructions": "GitHub truth supersedes this file. Resolve live state with `git ls-remote --heads origin ai-dev` and `gh pr list --base ai-dev`. A state file cannot contain the hash of the commit containing it; that lag is structural, not an error.",
   "risks": [
     "Issue #7 blocked: no authoritative vendor contract for Jev/System One. The adapter's wire shapes are plausible but unverified, and enabling systemone sends approved facts to an endpoint this repository cannot vouch for.",
@@ -205,8 +218,8 @@
     "Two LOW CAC findings are open by design: duplicate assertion headers collapse to the last value (the ingress must overwrite), and anonymous rate limiting keys on the ingress address so CAC logins share one bucket.",
     "Leftover worktrees from earlier runs exist outside the repo: /private/tmp/nex140trial, /private/tmp/nex142, /tmp/review-68, /private/tmp/aidev. Do not merge from them; GitHub is authoritative."
   ],
-  "run_id": "NEX-2026-12-02-03",
-  "run_summary": "Cold-start recovery found an incomplete Pantheon migration in the working tree: skills written, legacy directories still installed, tests still pointing at nexus-agent-coordination. Finished the replacement: deleted the five NEXUS skill directories and NEXUS.md, repointed five architecture tests, widened the branch-policy check to every installed skill, added a structural framework test, corrected three factual defects found in review, recorded D-109, and integrated as 92ba9d2 with THEMIS APPROVE_WITH_NOTES at 07ad7a1 and nexus_merge VERIFIED.",
+  "run_id": "NEX-2026-12-02-04",
+  "run_summary": "Cold start with no conversation history: context rebuilt from the repository and GitHub. The backlog's open items were checked against the tree rather than trusted, and the highest-value gap turned out to be verification, not features: production runs PostgreSQL and CI had never built the schema there nor run alembic check at all. Running it found real drift on three timestamp columns whose migrations disagreed with the models; on PostgreSQL that shifts stored instants. Fixed by revision e6b3d7f21a48 with an explicit USING ... AT TIME ZONE 'UTC', pinned by a parity test that fails without it, and enforced by a new backend-postgres CI job plus alembic check on SQLite. THEMIS APPROVE_WITH_NOTES at f71f101, integrated as 362ed17, nexus_merge VERIFIED.",
   "schema_version": 1,
   "task_status_legend": "PLANNED != STARTED != IMPLEMENTED != TESTED != VERIFIED != COMMITTED != PUSHED != PR UPDATED != CI PASSED. NEX-101 is VERIFIED: committed at ff8b6e63, pushed, and CI green at that product commit per run, per job and per step. The statuses were kept distinct during the run -- the slice was recorded as COMMITTED+PUSHED only while concluded CI was genuinely pending, and promoted afterwards on the evidence.",
   "task_statuses": {
@@ -222,18 +235,21 @@
     "NEX-142": "MERGED into ai-dev as 0ea7b55 (PR #68). THEMIS APPROVE_WITH_NOTES at 96c38d0, 0 remediation cycles, 2 LOW. Backend 3049 collected / exit 0; frontend 404 tests.",
     "NEX-143": "VERIFIED: merged to ai-dev as squash e464348 (PR #70); CI run 46976783271 green at reviewed head 974d8a3; pytest exit 0 on a clean and a polluted shell; 6 new tests, 3 fail under the fixture mutation; nexus_merge VERIFIED.",
     "NEX-144": "VERIFIED: merged to ai-dev as squash c86c48b (PR #67); first review at 4813131 found one MEDIUM and one LOW, both fixed at 8f31fdf; CI green on runs 46980274788 and 46980284667; full pytest suite exit 0 at the reviewed SHA; nexus_merge VERIFIED.",
-    "NEX-145": "VERIFIED"
+    "NEX-145": "VERIFIED",
+    "NEX-146": "VERIFIED: merged to ai-dev as squash 362ed17 (PR #72); CI green on runs 47006683251 and 47006691967 at reviewed head f71f101 across three jobs; pytest 3151 passed / 6 skipped, pytest -m postgresql 6 passed against PostgreSQL 16; alembic check clean on both providers; nexus_merge VERIFIED."
   },
-  "timestamp": "2026-12-03T00:29:12+00:00",
+  "timestamp": "2026-12-03T00:58:39+00:00",
   "tracking_issue": "#2 open (admin platform), #7 open (blocked on a vendor contract), #18 open (autonomous recovery is not proven and is not a prerequisite). #62 (Ask Bluestaq) is partially delivered by #66/#68 and needs re-slicing. PR #10 targets main and needs an owner decision.",
   "uncommitted_work": "state-record docs commit pending (this file, DECISIONS, EXECUTION_LOG, STATE, BACKLOG, reviews.json)",
   "validation": {
-    "ci": "green at 07ad7a1 (runs 47002902634, 47002908816)",
+    "alembic": "upgrade head -> alembic check -> downgrade base -> upgrade head clean on PostgreSQL 16; alembic check clean on SQLite",
+    "ci": "green at f71f101 (runs 47006683251, 47006691967); backend-postgres job green",
     "frontend": "not run locally (no frontend file changed); CI runs typecheck, lint, tests and build on the head",
     "mypy": "no issues in 205 source files",
-    "pytest": "3151 passed, 4 skipped at 07ad7a1 in a worktree pinned to that SHA",
+    "pytest": "3151 passed, 6 skipped at f71f101 (the 2 new tests skip without TEST_POSTGRESQL_URL)",
+    "pytest_postgresql": "6 passed against PostgreSQL 16 (4 pre-existing + 2 new parity tests)",
     "ruff_check": "all passed",
-    "ruff_format": "474 files already formatted"
+    "ruff_format": "483 files left unchanged"
   },
   "validation_status": "green"
 }

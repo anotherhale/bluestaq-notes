@@ -15348,3 +15348,86 @@ recorded.
 
 Issue #62 (Ask Bluestaq) still needs re-slicing; issue #7 remains blocked on a
 vendor contract; PR #10 still targets `main` and needs an owner decision.
+
+---
+
+## Run NEX-2026-12-02-04
+
+| Field | Value |
+| --- | --- |
+| Run ID | `NEX-2026-12-02-04` |
+| Timestamp | 2026-12-02T15:05Z |
+| Branch | `fix/postgres-timestamp-parity` → `ai-dev` |
+| Starting commit | `d59bf7d` |
+| Ending commit | `362ed17` (squash merge of PR #72) |
+| Phase | 4 — platform hardening |
+
+### Cold start
+
+No previous conversation was available. Context was reconstructed from the
+repository and GitHub: `AGENTS.md`, `PANTHEON.md`, `docs/NEXUS/` (STATE,
+CHECKPOINT, BACKLOG, DECISIONS, EXECUTION_LOG, branch policy, review ledger),
+`README.md`, the ADRs, and the CI workflow. `ai-dev` was at `d59bf7d`, `main` at
+`48ef6fc`, no open PRs of mine, CI green. Nothing from the prior session was
+assumed.
+
+### Task selection
+
+The backlog's open items were checked against the tree rather than trusted:
+issues #62 and #7 need product/vendor input, and the #2 console candidates need a
+product decision. The higher-value gap was in *verification*: production runs
+PostgreSQL, and CI had never built the schema on PostgreSQL nor run
+`alembic check` at all.
+
+### NEX-146 — the PostgreSQL schema a deployment builds matches the models
+
+**Found.** On a real PostgreSQL 16, `alembic upgrade head` followed by
+`alembic check` reported drift on exactly three columns —
+`agent_approval_requests.second_decided_at`, `operator_grants.revoked_at`,
+`policy_versions.approved_at`. Their migrations declared
+`sa.DateTime(timezone=True)`; the models declare `UTCDateTime`, whose PostgreSQL
+column is `TIMESTAMP WITHOUT TIME ZONE`. SQLite stores both the same way, which
+is why the suite never noticed. It matters because `UTCDateTime` binds a *naive*
+UTC value: into a timezone-aware column PostgreSQL reinterprets it in the
+session's timezone, so the row reads back shifted. ADR-006 promises no drift on
+either provider.
+
+**Fix.** Revision `e6b3d7f21a48` retargets the three columns on PostgreSQL only,
+with `USING <column> AT TIME ZONE 'UTC'` so the stored instant is preserved
+rather than reinterpreted. Downgrade is symmetric; SQLite is a no-op.
+
+**Regression barrier.** `tests/persistence/test_postgres_schema_parity.py`
+builds the schema with Alembic (not `create_all`) and asserts the column types and
+that `compare_metadata` finds no drift. Removing the migration fails both. CI
+gains a `backend-postgres` job (service container, `alembic upgrade head`,
+`alembic check`, `alembic downgrade base`, `pytest -m postgresql`), and the SQLite
+job now runs `alembic check` too.
+
+### Evidence
+
+At `f71f101`: `ruff format --check` 483 files unchanged, `ruff check` clean,
+`mypy` clean (205 files), `pytest` **3151 passed, 6 skipped**. Against PostgreSQL
+16: `pytest -m postgresql` **6 passed**; `upgrade → check → downgrade base →
+upgrade` clean at each step. A row holding `2026-01-02 03:04:05+00` converted to
+`2026-01-02 03:04:05` naive under both a UTC and an `America/Denver` session, so
+the conversion does not depend on the deploy session's timezone. Negative
+control: with the migration removed, both parity tests fail (`timestamp with time
+zone`; a `modify_type` drift entry). CI green on push `47006683251` and
+pull_request `47006691967`, all three jobs.
+
+### Review
+
+THEMIS `APPROVE_WITH_NOTES` at `f71f101`, four LOW, no CRITICAL or HIGH, 0
+remediation cycles. `nexus_review check` returned `APPROVED` with CI `GREEN`.
+
+### Integration
+
+Squash-merged to `ai-dev` as `362ed17`; `nexus_merge` `VERIFIED` — `ai-dev`
+advanced, `main` unchanged at `48ef6fc`, CI green.
+
+### Next
+
+Issues #62 (Ask Bluestaq) and #7 (Jev/System One) still need re-slicing and a
+vendor contract respectively; the remaining #2 console candidate (unit/team
+delete) needs a product decision. The full suite still runs only on SQLite; a
+follow-up could let `conftest` run the whole suite against PostgreSQL.

@@ -785,3 +785,48 @@ THEMIS read-only and non-merging, and APOLLO distinct from review.
   replace the framework with Pantheon, not to invent a lookalike; importing and
   adapting keeps the names, responsibilities and operating principles traceable
   to the source commit.
+
+## D-110 — A column's type is part of its contract; parity is checked where the provider differs (NEX-146, `362ed17`)
+
+**Context.** Three migrations (`e5a9c3b7d812`, `7c4e9b2a81f5`, `c4e7a1b93d05`)
+declared `sa.DateTime(timezone=True)` for
+`agent_approval_requests.second_decided_at`, `operator_grants.revoked_at` and
+`policy_versions.approved_at`; the models declare `UTCDateTime`. SQLite stores
+both spellings identically, so the whole suite — and every local gate — agreed
+with both. On PostgreSQL they are different types, and `alembic check` reported
+the drift the first time it was run against a real server. ADR-006 had promised
+"no drift on either provider" since the decorator landed; nothing enforced it.
+
+The behavioural half is worse than the schema half. `UTCDateTime` exists because
+PostgreSQL converts an aware datetime to the session's wall clock on a
+timezone-less column; it avoids that by binding a *naive* UTC value. A
+timezone-aware column reintroduces the same shift from the other side: the naive
+value is interpreted in the session's timezone, so the stored instant moves by the
+server's offset and the row reads back wrong.
+
+**Decision.** The database is brought to the models, not the models to the
+database. Revision `e6b3d7f21a48` converts the three columns to `TIMESTAMP WITHOUT
+TIME ZONE` on PostgreSQL with `USING <column> AT TIME ZONE 'UTC'`, which keeps the
+instant and does not depend on the deploy session's timezone; SQLite is a no-op.
+`tests/persistence/test_postgres_schema_parity.py` builds the schema with Alembic
+and pins both the column types and `compare_metadata` equality, and CI gained a
+`backend-postgres` job plus `alembic check` on SQLite so the promise is enforced
+rather than narrated.
+
+**Alternatives rejected.**
+
+- *Change the models to `DateTime(timezone=True)`.* That is the alternative ADR-006
+  already rejected: it makes the schema provider-dependent, and it would leave
+  `UTCDateTime`'s normalisation contract describing a column that no longer obeys
+  it. It also converts a latent shift into a permanent one for every future write.
+- *Leave the columns and document the drift.* `alembic check` would stay red on
+  PostgreSQL forever, which trains readers to ignore it — the same failure mode as
+  a permanently skipped test.
+- *A bare `ALTER COLUMN … TYPE timestamp`.* PostgreSQL would reinterpret existing
+  values in the session timezone, moving every stored revocation, approval and
+  second-signature instant by the server's offset. The explicit `USING` clause is
+  the whole point.
+- *Repair rows already written through a non-UTC session.* Not possible: the value
+  the application bound is not recoverable from a shifted instant. The migration
+  preserves what the application has been reading and stops further movement; a
+  deployment that needs the old values corrected has to know what wrote them.

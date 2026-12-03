@@ -5369,3 +5369,49 @@ descriptions were preserved when they were adapted). THEMIS
 `APPROVE_WITH_NOTES` at `07ad7a1`, three LOW, no blocking finding;
 squash-merged to `ai-dev` as `92ba9d2`; `nexus_merge` `VERIFIED`; `main`
 unchanged at `48ef6fc`.
+
+---
+
+## NEX-146 — The PostgreSQL schema a deployment builds matches the models
+
+| Field | Value |
+| --- | --- |
+| Phase | 4 |
+| Priority | P1 |
+| Status | **VERIFIED / COMMITTED** (PR #72, squash `362ed17`) |
+| Dependencies | none |
+
+**Objective:** a database built by `alembic upgrade head` on PostgreSQL must hold
+the same column types as the models that read it, so `UTCDateTime`'s naive-UTC
+contract is not defeated by a timezone-aware column.
+
+**Architecture refs:** ADR-006 (SQLite default, PostgreSQL compatibility),
+`infrastructure/db/base.py` (`UTCDateTime`), `migrations/env.py`.
+
+**Acceptance criteria**
+
+- The three columns whose migrations declared `DateTime(timezone=True)`
+  (`agent_approval_requests.second_decided_at`, `operator_grants.revoked_at`,
+  `policy_versions.approved_at`) are `timestamp without time zone` after
+  `alembic upgrade head` on PostgreSQL.
+- `alembic check` reports no drift on PostgreSQL, and still none on SQLite.
+- Converting those columns preserves the stored instant, independently of the
+  session timezone the migration runs under.
+- CI builds the schema with Alembic on PostgreSQL, runs `alembic check` on both
+  providers, and runs the `postgresql`-marked tests.
+- No change to SQLite behaviour; the full suite stays green.
+
+**Required tests:** `tests/persistence/test_postgres_schema_parity.py` (2 cases:
+column types, `compare_metadata` drift), both failing without the migration;
+`tests/persistence/test_repositories.py` (the four pre-existing PostgreSQL
+cases).
+
+**Security considerations:** no authorization, identity or tenancy path is
+touched. The migration is a type change on three nullable audit timestamps; it
+neither invents nor removes a row.
+
+**Outcome:** implemented on `fix/postgres-timestamp-parity`; revision
+`e6b3d7f21a48` converts the columns with `USING <column> AT TIME ZONE 'UTC'`
+(PostgreSQL only; SQLite is a no-op). THEMIS `APPROVE_WITH_NOTES` at `f71f101`,
+four LOW, no blocking finding, 0 remediation cycles; squash-merged to `ai-dev` as
+`362ed17`; `nexus_merge` `VERIFIED`; `main` unchanged at `48ef6fc`.
