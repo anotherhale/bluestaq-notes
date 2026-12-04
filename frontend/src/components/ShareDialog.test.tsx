@@ -77,3 +77,60 @@ describe("ShareDialog team sharing", () => {
     expect(onRevokeTeam).toHaveBeenCalledWith("team-1");
   });
 });
+
+  it("keeps additional team grants inside the note's bound organization", () => {
+    const otherTeam: ShareableTeam = {
+      ...team,
+      id: "team-2",
+      organization_id: "org-2",
+      name: "Operations",
+      organization_name: "Other org",
+    };
+    render(
+      <ShareDialog
+        open
+        noteTitle="Roadmap"
+        ownerId="owner-1"
+        permissions={[]}
+        candidates={[]}
+        teamPermissions={[grant]}
+        teams={[team, otherTeam]}
+        busy={false}
+        onClose={() => {}}
+        onGrant={vi.fn().mockResolvedValue(true)}
+        onRevoke={vi.fn().mockResolvedValue(true)}
+        onGrantTeam={vi.fn().mockResolvedValue(true)}
+        onRevokeTeam={vi.fn().mockResolvedValue(true)}
+      />,
+    );
+
+    const select = screen.getByLabelText("Choose a team to share with");
+    expect(screen.getByRole("option", { name: "Engineering · Acme" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Operations · Other org" })).not.toBeInTheDocument();
+    expect(select).toHaveValue("");
+  });
+
+  it("keeps archived team grants visible but does not allow changing their level", () => {
+    const archivedTeam = { ...team, status: "archived" as const };
+    render(
+      <ShareDialog
+        open
+        noteTitle="Roadmap"
+        ownerId="owner-1"
+        permissions={[]}
+        candidates={[]}
+        teamPermissions={[grant]}
+        teams={[archivedTeam]}
+        busy={false}
+        onClose={() => {}}
+        onGrant={vi.fn().mockResolvedValue(true)}
+        onRevoke={vi.fn().mockResolvedValue(true)}
+        onGrantTeam={vi.fn().mockResolvedValue(true)}
+        onRevokeTeam={vi.fn().mockResolvedValue(true)}
+      />,
+    );
+
+    expect(screen.getByText("Engineering · Acme")).toBeInTheDocument();
+    expect(screen.getByLabelText("Access level for Engineering · Acme")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeEnabled();
+  });
