@@ -51,6 +51,7 @@ from notes_service.infrastructure.db.models import (
     NoteRow,
     NoteStarRow,
     TeamNotePermissionRow,
+    TeamRow,
     UserRow,
     UserSessionRow,
 )
@@ -344,10 +345,14 @@ class SqlAlchemyNoteRepository:
             select(NoteRow.id)
             .outerjoin(NotePermissionRow, NotePermissionRow.note_id == NoteRow.id)
             .outerjoin(TeamNotePermissionRow, TeamNotePermissionRow.note_id == NoteRow.id)
+            .outerjoin(TeamRow, TeamRow.id == TeamNotePermissionRow.team_id)
             .where(
                 (NoteRow.owner_id == uid)
                 | (NotePermissionRow.user_id == uid)
-                | TeamNotePermissionRow.team_id.in_(active_team_uuids)
+                | (
+                    TeamNotePermissionRow.team_id.in_(active_team_uuids)
+                    & (TeamRow.organization_id == NoteRow.organization_id)
+                )
             )
             .distinct()
         )
@@ -466,7 +471,12 @@ class SqlAlchemyNoteRepository:
         team_permissions = [
             _team_permission_to_domain(permission)
             for permission in self._session.execute(
-                select(TeamNotePermissionRow).where(TeamNotePermissionRow.note_id == row.id)
+                select(TeamNotePermissionRow)
+                .join(TeamRow, TeamRow.id == TeamNotePermissionRow.team_id)
+                .where(
+                    TeamNotePermissionRow.note_id == row.id,
+                    TeamRow.organization_id == row.organization_id,
+                )
             )
             .scalars()
             .all()
