@@ -141,6 +141,24 @@ This repository uses the **Pantheon** skill framework, not NEXUS. Read
   allowed via `CORS_ALLOW_ORIGINS`. This trips people up when wiring the
   frontend; the error looks like a network/CORS failure in the browser console.
 
+### Team note grants: integration state (NEX-83, #88, #92)
+
+- Explicit team sharing from `main` (#84, #86) is integrated on `ai-dev`; the
+  decision record is ADR-021. `main` remains the owner-controlled release
+  branch, so autonomous work targets `ai-dev` and never merges into `main`.
+- `EvidenceDiscovery.discover` and `MultiNoteContextAssembler` resolve
+  `uow.team_memberships.list_active_team_ids_for_user(...)` once and pass it to
+  `list_accessible`/`count_accessible` **and** to `_can_read_note`, which
+  hydrates `Note.active_team_ids` before the policy runs. That is the #92 fix;
+  do not add a second authorization path for Ask, context or agent tools.
+- Team grants, direct-user grants and ownership all resolve through
+  `_accessible_note_ids` for list and count, so `meta.total` cannot describe
+  rows the page withholds. Association-only membership remains 404 and is never
+  cited.
+- The `main` / `ai-dev` split is reconciled. The squadron scenario merged via
+  #90 was reverted (`8e2289e`) and #91 is not merged because its diff carries
+  that excluded content; do not reintroduce either.
+
 ### Note context and multi-note judgment (NEX-81)
 
 - Projects, labels, and typed note relationships are explicit tenant-scoped
