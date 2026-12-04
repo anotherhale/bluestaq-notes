@@ -7,8 +7,8 @@ to be *shown* to somebody.
 | --- | --- | --- |
 | Source | `infrastructure/db/demo_content.py` | `infrastructure/db/showcase_content.py`, `showcase_organization.py` |
 | People | 13 (4 teams) | 7 named personas |
-| Notes | ~400, procedurally generated | 39, hand-written |
-| Organization | none | one tenant: 7 units, 6 teams, 6 members, 31 audit events |
+| Notes | ~400, procedurally generated | 36, hand-written |
+| Organization | none | one tenant: 6 units, 5 teams, 6 members, 27 audit events |
 | Agents | 2 (Alice, Bob) | 2 (Alex, Sarah) |
 | Purpose | volume for load and paging tests | an environment you can demo |
 | Seed | `notes-service seed` | `notes-service showcase` |
@@ -32,15 +32,15 @@ person without hardcoding a lookup.
 
 | Persona | Id | Email | Notes | Folders | Reads shared in | Writes shared in |
 | --- | --- | --- | --- | --- | --- | --- |
-| Alex Morgan — VP Engineering | `a1111111-1111-4111-8111-111111111111` | `alex.morgan@example.com` | 8 | 8 | 12 | 1 |
-| Sarah Chen — Principal Engineer | `a2222222-2222-4222-8222-222222222222` | `sarah.chen@example.com` | 9 | 3 | 9 | 5 |
+| Alex Morgan — VP Engineering | `a1111111-1111-4111-8111-111111111111` | `alex.morgan@example.com` | 8 | 8 | 10 | 0 |
+| Sarah Chen — Principal Engineer | `a2222222-2222-4222-8222-222222222222` | `sarah.chen@example.com` | 6 | 3 | 9 | 5 |
 | Marcus Johnson — Product Manager | `a3333333-3333-4333-8333-333333333333` | `marcus.johnson@example.com` | 5 | 3 | 4 | 0 |
 | Emily Rodriguez — Security Engineer | `a4444444-4444-4444-8444-444444444444` | `emily.rodriguez@example.com` | 5 | 3 | 3 | 1 |
-| David Kim — Senior Engineer | `a5555555-5555-4555-8555-555555555555` | `david.kim@example.com` | 5 | 3 | 10 | 6 |
+| David Kim — Senior Engineer | `a5555555-5555-4555-8555-555555555555` | `david.kim@example.com` | 5 | 3 | 8 | 6 |
 | Olivia Parker — Engineering Manager | `a6666666-6666-4666-8666-666666666666` | `olivia.parker@example.com` | 5 | 4 | 7 | 1 |
 | James Wilson — External collaborator | `a7777777-7777-4777-8777-777777777777` | `james.wilson@partner.example.com` | 2 | 2 | 3 | 0 |
 
-26 folders, 39 notes, 62 shares, 53 stars. Seven notes are shared with nobody,
+26 folders, 36 notes, 57 shares, 50 stars. Seven notes are shared with nobody,
 so the privacy rule is visible in the demo rather than only documented.
 
 ## What each persona demonstrates
@@ -84,11 +84,11 @@ no members, and seven personas with no organizational standing at all.
 | --- | --- |
 | Organization | **Bluestaq Technologies** — `bluestaq-technologies` |
 | Id | `b0000000-0000-4000-8000-000000000001` |
-| Units | 7: `engineering` (a division) with `platform` and `architecture` under it, plus `product`, `security`, `executive`, and the `squadron` branch (`71st Space Operations Squadron`) |
-| Teams | 6, each inside a unit, each with exactly one lead and at least one member |
+| Units | 6: `engineering` (a division) with `platform` and `architecture` under it, plus `product`, `security`, `executive` |
+| Teams | 5, each inside a unit, each with exactly one lead and at least one member |
 | Members | 6 of the 7 personas |
-| Team memberships | 12: Sarah sits on four teams, David on three and Olivia on two |
-| Audit events | 31, written by the seeding itself |
+| Team memberships | 10, so three people sit on two teams |
+| Audit events | 27, written by the seeding itself |
 
 Stable ids, like the persona ids, so a `curl` example can name the tenant
 without a lookup. Units and teams have stable ids too (`c0000000-…` and
@@ -134,7 +134,7 @@ team membership is never a side door into the organization.
 
 - **It does not fabricate history.** The organization, its units, teams and
   memberships are created by the real use cases, so each one writes its own
-  audit event — 31 of them, all attributed to Alex, the owner who performed the
+  audit event — 27 of them, all attributed to Alex, the owner who performed the
   bootstrap. The events are dated at seed time (one second apart, so ordering is
   stable and there are no ties). Nothing is backdated to look like a
   multi-week-old tenant, because the membership rows carry their own creation
@@ -146,50 +146,6 @@ team membership is never a side door into the organization.
 - **It does not park a suspended member in the dataset.** Suspension, role
   change and deprovisioning are demonstrated live — see the walkthrough — so the
   demo shows the operation rather than a leftover state.
-
-## NEX-81: the multi-note Jev demo
-
-The showcase dataset is also the fixture for the multi-note context slice. Two
-notes are deliberately set up as Jev anchors; open either note, look at the
-context panel, and choose **Get a second opinion**.
-
-### Anchor 1 — Platform Architecture Overview (Alex)
-
-| | |
-| --- | --- |
-| Project | Atlas Platform |
-| Teams | Platform Engineering, Architecture & Infrastructure |
-| Labels | Architecture, Decision |
-| Related | Q4 Engineering Strategy (updates), System Reliability Goals (references), Data Retention Policy (references), Security Review — Authentication (references), Observability Strategy (relates_to), Production Release Checklist (relates_to), Weekly Leadership Sync (relates_to), Quarterly Goals (relates_to) |
-
-The private `CI/CD Improvements` note is linked to the same project, team and
-label, so discovery finds it; the note-read policy then omits it without leaking
-its title. `Security Review — Authentication` is readable (Emily shared it) but
-not disclosable, so the context panel lists it and Jev's excerpt context does
-not. That is the read/disclose split made visible.
-
-### Anchor 2 — Incident Response Runbook — v2 (Sarah)
-
-| | |
-| --- | --- |
-| Project | Squadron Operations |
-| Team | Squadron Operations |
-| Labels | Runbook, Incident |
-| Related | Incident Response Runbook — v1 (supersedes; historical), Incident Response Retrospective (derived_from) |
-
-This scenario exercises the two relationship types the architecture anchor does
-not: `supersedes` marks v1 historical, and `derived_from` links the
-retrospective to v2. The unit `71st Space Operations Squadron` is a `branch`
-under the organization and the team sits inside it; unit type is descriptive,
-not a second authorization scope.
-
-### Provider mode
-
-The judgment runs through the configured `DecisionProvider`. In the local demo
-the provider is the deterministic `stub`, so the demo shows the *context* and
-*authorization* behavior, not a live model's prose. Check the response's
-`provider_mode` (or the UI's provider badge) before claiming live Jev; a stub
-run is a stub run.
 
 ## Timestamps
 
@@ -225,8 +181,8 @@ command seeds the notes, then the organization, the note context and the
 agents, and prints a count for each layer:
 
 ```text
-wrote 7 users, 26 folders, 39 notes, 62 shares, 53 stars
-showcase organization (created): Bluestaq Technologies, 7 units, 6 teams, 6 members, 12 team memberships, 31 audit events written
+wrote 7 users, 26 folders, 36 notes, 57 shares, 50 stars
+showcase organization (created): Bluestaq Technologies, 6 units, 5 teams, 6 members, 10 team memberships, 27 audit events written
 showcase agents: wrote 4 rows (2 agents, 2 delegations)
 ```
 
@@ -239,7 +195,7 @@ are.
 
 ```text
 added nothing: the showcase dataset is already present
-showcase organization (already present): Bluestaq Technologies, 7 units, 6 teams, 6 members, 12 team memberships, 0 audit events written
+showcase organization (already present): Bluestaq Technologies, 6 units, 5 teams, 6 members, 10 team memberships, 0 audit events written
 showcase agents: wrote 0 rows (0 agents, 0 delegations)
 ```
 

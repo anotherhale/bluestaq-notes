@@ -3,7 +3,7 @@
 ``notes-service showcase`` printed the authored dataset (``len(dataset.users)``
 and friends) under the heading "seeded showcase dataset". Seeding is idempotent,
 so a second run inserted nothing and still claimed to have written seven users,
-26 folders, 39 notes, 62 shares and 53 stars.
+26 folders, 36 notes, 57 shares and 50 stars.
 
 These tests drive the real command against a real SQLite file: no monkeypatched
 seeding, because the defect lived in the *report* and a fake would have agreed
@@ -39,7 +39,7 @@ def test_a_first_run_reports_the_rows_it_wrote(
     assert cli.main(["showcase", "--now", "2026-12-01T12:00:00+00:00"]) == 0
 
     out = capsys.readouterr().out
-    assert "wrote 7 users, 26 folders, 39 notes, 62 shares, 53 stars" in out
+    assert "wrote 7 users, 26 folders, 36 notes, 57 shares, 50 stars" in out
 
 
 def test_a_second_run_reports_that_it_added_nothing(
@@ -54,7 +54,7 @@ def test_a_second_run_reports_that_it_added_nothing(
     out = capsys.readouterr().out
     assert "added nothing: the showcase dataset is already present" in out
     # The old report said the opposite, and a demo operator would believe it.
-    assert "39 notes" not in out
+    assert "36 notes" not in out
 
 
 def test_a_non_showcase_roster_is_not_polluted(
@@ -83,7 +83,7 @@ def test_a_reset_run_reports_the_whole_dataset_again(
     # The snapshot must be taken after the reset: taken before it, a rebuild
     # would report "added nothing" for a database it had just wiped and refilled.
     out = capsys.readouterr().out
-    assert "wrote 7 users, 26 folders, 39 notes, 62 shares, 53 stars" in out
+    assert "wrote 7 users, 26 folders, 36 notes, 57 shares, 50 stars" in out
 
 
 def test_a_second_run_does_not_duplicate_rows(database: Path) -> None:
@@ -100,7 +100,7 @@ def test_a_second_run_does_not_duplicate_rows(database: Path) -> None:
     assert counted == {
         "users": 7,
         "folders": 26,
-        "notes": 39,
-        "note_permissions": 62,
-        "note_stars": 53,
+        "notes": 36,
+        "note_permissions": 57,
+        "note_stars": 50,
     }
