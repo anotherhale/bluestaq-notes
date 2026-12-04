@@ -94,6 +94,13 @@ SHOWCASE_PROJECTS: tuple[ShowcaseProjectSpec, ...] = (
         name="Beacon Rollout",
         description="External delivery, observability and the partner-facing release.",
     ),
+    ShowcaseProjectSpec(
+        slug="squadron-operations",
+        name="Squadron Operations",
+        description=(
+            "Runbooks, incident response and readiness for the 71st Space Operations Squadron."
+        ),
+    ),
 )
 
 SHOWCASE_LABELS: tuple[ShowcaseLabelSpec, ...] = (
@@ -103,6 +110,8 @@ SHOWCASE_LABELS: tuple[ShowcaseLabelSpec, ...] = (
     ShowcaseLabelSpec("meeting", "Meeting"),
     ShowcaseLabelSpec("action-item", "Action Item"),
     ShowcaseLabelSpec("release", "Release"),
+    ShowcaseLabelSpec("runbook", "Runbook"),
+    ShowcaseLabelSpec("incident", "Incident"),
 )
 
 #: Team ids are the ones ``showcase_organization`` creates.
@@ -112,6 +121,7 @@ _TEAMS = {
     "product-management": TeamId("d0000000-0000-4000-8000-000000000003"),
     "security-compliance": TeamId("d0000000-0000-4000-8000-000000000004"),
     "executive-leadership": TeamId("d0000000-0000-4000-8000-000000000005"),
+    "squadron-operations": TeamId("d0000000-0000-4000-8000-000000000006"),
 }
 
 SHOWCASE_NOTE_ORGANIZATION: tuple[ShowcaseNoteOrganization, ...] = (
@@ -171,6 +181,28 @@ SHOWCASE_NOTE_ORGANIZATION: tuple[ShowcaseNoteOrganization, ...] = (
         teams=("platform-engineering",),
         labels=("risk",),
     ),
+    # A second JEV scenario in the squadron: a current runbook, the version it
+    # supersedes, and a retrospective derived from it. These share no project,
+    # team or label with the architecture anchor, so the anchor's discovery set
+    # stays stable.
+    ShowcaseNoteOrganization(
+        key="incident-response-runbook-v1",
+        projects=("squadron-operations",),
+        teams=("squadron-operations",),
+        labels=("runbook", "incident"),
+    ),
+    ShowcaseNoteOrganization(
+        key="incident-response-runbook-v2",
+        projects=("squadron-operations",),
+        teams=("squadron-operations",),
+        labels=("runbook", "incident"),
+    ),
+    ShowcaseNoteOrganization(
+        key="incident-response-retrospective",
+        projects=("squadron-operations",),
+        teams=("squadron-operations",),
+        labels=("incident", "meeting"),
+    ),
 )
 
 #: The anchor edges are authored by Alex, who owns the anchor; the final edge is
@@ -197,6 +229,20 @@ SHOWCASE_RELATIONSHIPS: tuple[ShowcaseRelationshipSpec, ...] = (
     # overview but not the CI/CD note, so the edge is discovered and then silently
     # dropped by the read policy -- never named in the context response.
     ShowcaseRelationshipSpec("cicd-improvements", RelationshipType.REFERENCES, ANCHOR_KEY),
+    # The remaining two relationship types, in the squadron scenario: v2
+    # supersedes v1 (so v1 is historical), and the retrospective was derived
+    # from v2. All three notes belong to Sarah, who passes the owner-only
+    # ``ORGANIZE`` rule for each edge.
+    ShowcaseRelationshipSpec(
+        "incident-response-runbook-v2",
+        RelationshipType.SUPERSEDES,
+        "incident-response-runbook-v1",
+    ),
+    ShowcaseRelationshipSpec(
+        "incident-response-retrospective",
+        RelationshipType.DERIVED_FROM,
+        "incident-response-runbook-v2",
+    ),
 )
 
 

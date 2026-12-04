@@ -199,7 +199,7 @@ class TestOrganization:
     def test_the_unit_tree_is_the_documented_one(self, harness: Harness, showcase: None) -> None:
         units = harness.make(ListOrganizationUnits).run(principal_for("alex"), organization_id=ORG)
         by_slug = {str(unit.slug): unit for unit in units}
-        assert len(by_slug) == len(SHOWCASE_UNITS) == 6
+        assert len(by_slug) == len(SHOWCASE_UNITS) == 7
         for spec in SHOWCASE_UNITS:
             unit = by_slug[spec.slug]
             assert str(unit.name) == spec.name
@@ -226,7 +226,7 @@ class TestOrganization:
         }
         teams = harness.make(ListTeams).run(principal_for("alex"), organization_id=ORG)
         by_slug = {str(team.slug): team for team in teams}
-        assert len(by_slug) == len(SHOWCASE_TEAMS) == 5
+        assert len(by_slug) == len(SHOWCASE_TEAMS) == 6
         for spec in SHOWCASE_TEAMS:
             team = by_slug[spec.slug]
             assert str(team.name) == spec.name
