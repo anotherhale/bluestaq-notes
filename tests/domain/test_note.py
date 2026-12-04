@@ -243,9 +243,7 @@ class TestTeamPermissions:
             actor_id=OWNER,
             organization_id=OrganizationId("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
         )
-        note.grant_team_permission(
-            actor_id=OWNER, team_id=team_id, level=PermissionLevel.WRITE
-        )
+        note.grant_team_permission(actor_id=OWNER, team_id=team_id, level=PermissionLevel.WRITE)
         note.grant_team_permission(actor_id=OWNER, team_id=team_id, level=PermissionLevel.READ)
         assert len(note.team_permissions) == 1
         assert note.team_permissions[0].level is PermissionLevel.READ
