@@ -432,6 +432,8 @@ export function useWorkspace(api: NotesApi): Workspace {
       setDraft({ title: "", content: "" });
       setPermissions([]);
       setTeamPermissions([]);
+      setShareCandidates([]);
+      setShareableTeams([]);
       setConflict(null);
       setError(null);
       setNotice(null);
