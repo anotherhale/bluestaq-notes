@@ -206,8 +206,6 @@ describe("HttpNotesApi", () => {
     await api.deleteFolder("f1");
     expect((fetchMock.mock.calls[6]?.[1] as RequestInit).method).toBe("DELETE");
   });
-});
-
 
   it("calls the organization and team sharing endpoints with the expected contracts", async () => {
     fetchMock.mockImplementation(async () =>
@@ -240,3 +238,4 @@ describe("HttpNotesApi", () => {
     );
     expect((fetchMock.mock.calls[4]?.[1] as RequestInit).method).toBe("DELETE");
   });
+});
