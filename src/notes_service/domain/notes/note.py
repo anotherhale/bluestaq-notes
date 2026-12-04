@@ -194,7 +194,7 @@ class Note:
             self._touch(now)
             return existing
 
-        if len(self.permissions) >= MAX_PERMISSIONS_PER_NOTE:
+        if len(self.permissions) + len(self.team_permissions) >= MAX_PERMISSIONS_PER_NOTE:
             raise ValidationError(
                 f"a note may have at most {MAX_PERMISSIONS_PER_NOTE} permission grants"
             )
