@@ -227,6 +227,12 @@ class TestTeamNoteSharing:
 
     def test_note_owner_must_be_an_active_member_of_target_tenant(self, client: TestClient) -> None:
         team = create_team(client, member=CAROL)
+        other_tenant = client.post(
+            "/api/v1/organizations",
+            headers=auth_headers(BOB),
+            json={"name": "Bob Tenant", "slug": "bob-tenant"},
+        )
+        assert other_tenant.status_code == 201, other_tenant.text
         note_id = create_note(client, owner=BOB)
 
         response = client.post(
