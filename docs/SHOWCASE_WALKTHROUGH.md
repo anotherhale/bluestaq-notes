@@ -236,14 +236,14 @@ If useful, demonstrate the API boundaries:
 
 ```bash
 # As Marcus: forbidden to create a team (403).
-curl -s -o /dev/null -w '%{http_code}\\n' -X POST \
+curl -s -o /dev/null -w '%{http_code}\n' -X POST \
   -H 'X-Demo-User-ID: a3333333-3333-4333-8333-333333333333' \
   -H 'Content-Type: application/json' \
   -d '{"unit_id":"c0000000-0000-4000-8000-000000000004","name":"Shadow","slug":"shadow"}' \
   http://127.0.0.1:8010/api/v1/organizations/b0000000-0000-4000-8000-000000000001/teams
 
 # As James: tenant existence is concealed (404).
-curl -s -o /dev/null -w '%{http_code}\\n' \
+curl -s -o /dev/null -w '%{http_code}\n' \
   -H 'X-Demo-User-ID: a7777777-7777-4777-8777-777777777777' \
   http://127.0.0.1:8010/api/v1/organizations/b0000000-0000-4000-8000-000000000001
 ```
