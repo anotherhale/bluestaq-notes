@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import ALICE, BOB, auth_headers
+from tests.conftest import ALICE, BOB, CAROL, auth_headers
 
 
 def create_note(client: TestClient, owner: str = ALICE) -> str:
@@ -226,7 +226,7 @@ class TestTeamNoteSharing:
         assert client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB)).status_code == 404
 
     def test_note_owner_must_be_an_active_member_of_target_tenant(self, client: TestClient) -> None:
-        team = create_team(client)
+        team = create_team(client, member=CAROL)
         note_id = create_note(client, owner=BOB)
 
         response = client.post(
