@@ -29,6 +29,11 @@ import type {
   PermissionGrantInput,
   PermissionList,
   UserList,
+  OrganizationList,
+  TeamList,
+  TeamPermission,
+  TeamPermissionGrantInput,
+  TeamPermissionList,
 } from "./types";
 
 /**
@@ -60,6 +65,11 @@ export interface NotesApi {
   listPermissions(noteId: string): Promise<PermissionList>;
   grantPermission(noteId: string, input: PermissionGrantInput): Promise<Permission>;
   revokePermission(noteId: string, userId: string): Promise<void>;
+  listOrganizations(): Promise<OrganizationList>;
+  listTeams(organizationId: string): Promise<TeamList>;
+  listTeamPermissions(noteId: string): Promise<TeamPermissionList>;
+  grantTeamPermission(noteId: string, input: TeamPermissionGrantInput): Promise<TeamPermission>;
+  revokeTeamPermission(noteId: string, teamId: string): Promise<void>;
 }
 
 /** The default backend origin when VITE_API_BASE_URL is not set. */
@@ -304,6 +314,39 @@ export class HttpNotesApi implements NotesApi {
     return this.request<void>(
       "DELETE",
       `/api/v1/notes/${encodeURIComponent(noteId)}/permissions/${encodeURIComponent(userId)}`,
+    );
+  }
+
+  listOrganizations(): Promise<OrganizationList> {
+    return this.request<OrganizationList>("GET", "/api/v1/organizations");
+  }
+
+  listTeams(organizationId: string): Promise<TeamList> {
+    return this.request<TeamList>(
+      "GET",
+      `/api/v1/organizations/${encodeURIComponent(organizationId)}/teams`,
+    );
+  }
+
+  listTeamPermissions(noteId: string): Promise<TeamPermissionList> {
+    return this.request<TeamPermissionList>(
+      "GET",
+      `/api/v1/notes/${encodeURIComponent(noteId)}/permissions/teams`,
+    );
+  }
+
+  grantTeamPermission(noteId: string, input: TeamPermissionGrantInput): Promise<TeamPermission> {
+    return this.request<TeamPermission>(
+      "POST",
+      `/api/v1/notes/${encodeURIComponent(noteId)}/permissions/teams`,
+      { body: input },
+    );
+  }
+
+  revokeTeamPermission(noteId: string, teamId: string): Promise<void> {
+    return this.request<void>(
+      "DELETE",
+      `/api/v1/notes/${encodeURIComponent(noteId)}/permissions/teams/${encodeURIComponent(teamId)}`,
     );
   }
 }
