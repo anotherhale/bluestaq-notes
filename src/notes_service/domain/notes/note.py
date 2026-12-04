@@ -44,7 +44,8 @@ class Note:
 
     * exactly one owner, fixed at creation;
     * the owner can never hold a :class:`NotePermission` (they are implicit);
-    * a user holds at most one permission, and ``WRITE`` supersedes ``READ``;
+    * direct-user and team grants are unique per principal and ``WRITE`` supersedes ``READ``;
+    * team grants require an organization-bound note and current membership is projected per request;
     * only the owner may mutate content or the permission set.
     """
 
@@ -247,6 +248,8 @@ class Note:
     ) -> TeamNotePermission:
         """Grant or update a team ACL entry. Owner-only."""
         self.assert_owned_by(actor_id)
+        if self.organization_id is None:
+            raise InvariantViolation("a note must be organization-bound before team sharing")
         existing = next((p for p in self.team_permissions if p.team_id == team_id), None)
         if existing is not None:
             existing.upgrade_to(level)
