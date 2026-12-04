@@ -76,7 +76,6 @@ describe("ShareDialog team sharing", () => {
 
     expect(onRevokeTeam).toHaveBeenCalledWith("team-1");
   });
-});
 
   it("keeps additional team grants inside the note's bound organization", () => {
     const sameOrgTeam: ShareableTeam = {
@@ -139,3 +138,4 @@ describe("ShareDialog team sharing", () => {
     expect(screen.getByLabelText("Access level for Engineering · Acme")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Revoke" })).toBeEnabled();
   });
+});
