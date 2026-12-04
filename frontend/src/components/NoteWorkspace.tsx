@@ -61,6 +61,8 @@ export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
     currentUser,
     permissions,
     shareCandidates,
+    teamPermissions,
+    shareableTeams,
     saving,
     deleting,
     sharing,
@@ -83,6 +85,8 @@ export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
     deleteFolder,
     grantPermission,
     revokePermission,
+    grantTeamPermission,
+    revokeTeamPermission,
     dismissError,
   } = workspace;
 
@@ -253,10 +257,14 @@ export function NoteWorkspace({ workspace }: NoteWorkspaceProps) {
           ownerId={selectedNote.owner_id}
           permissions={permissions}
           candidates={shareCandidates}
+          teamPermissions={teamPermissions}
+          teams={shareableTeams}
           busy={sharing}
           onClose={() => setShareOpen(false)}
           onGrant={grantPermission}
           onRevoke={revokePermission}
+          onGrantTeam={grantTeamPermission}
+          onRevokeTeam={revokeTeamPermission}
         />
       ) : null}
 

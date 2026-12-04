@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from notes_service.domain.errors import InvariantViolation, ValidationError, VersionConflict
 from notes_service.domain.identity.value_objects import UserId
 from notes_service.domain.notes.permission import NotePermission, NotePermissionId
+from notes_service.domain.notes.team_permission import TeamNotePermission, TeamNotePermissionId
 from notes_service.domain.notes.value_objects import (
     FolderId,
     NoteContent,
@@ -22,6 +23,7 @@ from notes_service.domain.notes.value_objects import (
     NoteVersion,
     PermissionLevel,
 )
+from notes_service.domain.organization.value_objects import OrganizationId, TeamId
 
 MAX_PERMISSIONS_PER_NOTE = 100
 
@@ -42,7 +44,8 @@ class Note:
 
     * exactly one owner, fixed at creation;
     * the owner can never hold a :class:`NotePermission` (they are implicit);
-    * a user holds at most one permission, and ``WRITE`` supersedes ``READ``;
+    * direct-user and team grants are unique per principal and ``WRITE`` supersedes ``READ``;
+    * team grants require an organization-bound note; current membership is projected per request;
     * only the owner may mutate content or the permission set.
     """
 
@@ -54,6 +57,12 @@ class Note:
     created_at: datetime = field(default_factory=_utcnow)
     updated_at: datetime = field(default_factory=_utcnow)
     permissions: list[NotePermission] = field(default_factory=list)
+    team_permissions: list[TeamNotePermission] = field(default_factory=list)
+    # Transient authorization projection populated from authoritative active
+    # membership state for the current request; never persisted on the note.
+    active_team_ids: set[TeamId] = field(default_factory=set, repr=False)
+    # Bound on first team share. Association alone is never an access grant.
+    organization_id: OrganizationId | None = None
     # The folder this note lives in, or ``None`` for the owner's root ("My Drive").
     folder_id: FolderId | None = None
     # Whether the *requesting* user has starred this note. This is a projection
@@ -94,11 +103,18 @@ class Note:
         return None
 
     def effective_level(self, user_id: UserId) -> PermissionLevel | None:
-        """The highest level ``user_id`` holds, or ``None`` if no access."""
+        """Highest direct or team-derived level for this request's active teams."""
         if self.is_owned_by(user_id):
             return PermissionLevel.WRITE
-        permission = self.permission_for(user_id)
-        return permission.level if permission else None
+        levels = [
+            permission.level for permission in self.permissions if permission.user_id == user_id
+        ]
+        levels.extend(
+            permission.level
+            for permission in self.team_permissions
+            if permission.team_id in self.active_team_ids
+        )
+        return max(levels, key=lambda level: level.rank) if levels else None
 
     def can_read(self, user_id: UserId) -> bool:
         level = self.effective_level(user_id)
@@ -176,7 +192,7 @@ class Note:
             self._touch(now)
             return existing
 
-        if len(self.permissions) >= MAX_PERMISSIONS_PER_NOTE:
+        if len(self.permissions) + len(self.team_permissions) >= MAX_PERMISSIONS_PER_NOTE:
             raise ValidationError(
                 f"a note may have at most {MAX_PERMISSIONS_PER_NOTE} permission grants"
             )
@@ -205,6 +221,62 @@ class Note:
         if existing is None:
             return False
         self.permissions.remove(existing)
+        self._touch(now)
+        return True
+
+    def bind_to_organization(
+        self, *, actor_id: UserId, organization_id: OrganizationId, now: datetime | None = None
+    ) -> None:
+        """Bind an unscoped note to the tenant of its first team share."""
+        self.assert_owned_by(actor_id)
+        if self.organization_id is not None and self.organization_id != organization_id:
+            raise InvariantViolation("a note cannot be shared with teams across organizations")
+        if self.organization_id is None:
+            self.organization_id = organization_id
+            self._touch(now)
+
+    def grant_team_permission(
+        self,
+        *,
+        actor_id: UserId,
+        team_id: TeamId,
+        level: PermissionLevel,
+        permission_id: TeamNotePermissionId | None = None,
+        now: datetime | None = None,
+    ) -> TeamNotePermission:
+        """Grant or update a team ACL entry. Owner-only."""
+        self.assert_owned_by(actor_id)
+        if self.organization_id is None:
+            raise InvariantViolation("a note must be organization-bound before team sharing")
+        existing = next((p for p in self.team_permissions if p.team_id == team_id), None)
+        if existing is not None:
+            existing.upgrade_to(level)
+            self._touch(now)
+            return existing
+        if len(self.permissions) + len(self.team_permissions) >= MAX_PERMISSIONS_PER_NOTE:
+            raise ValidationError(
+                f"a note may have at most {MAX_PERMISSIONS_PER_NOTE} permission grants"
+            )
+        permission = TeamNotePermission(
+            id=permission_id or TeamNotePermissionId.new(),
+            note_id=self.id,
+            team_id=team_id,
+            level=level,
+            granted_by=actor_id,
+        )
+        self.team_permissions.append(permission)
+        self._touch(now)
+        return permission
+
+    def revoke_team_permission(
+        self, *, actor_id: UserId, team_id: TeamId, now: datetime | None = None
+    ) -> bool:
+        """Remove a team grant. Owner-only; returns whether a grant existed."""
+        self.assert_owned_by(actor_id)
+        existing = next((p for p in self.team_permissions if p.team_id == team_id), None)
+        if existing is None:
+            return False
+        self.team_permissions.remove(existing)
         self._touch(now)
         return True
 

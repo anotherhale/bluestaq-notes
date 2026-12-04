@@ -206,4 +206,36 @@ describe("HttpNotesApi", () => {
     await api.deleteFolder("f1");
     expect((fetchMock.mock.calls[6]?.[1] as RequestInit).method).toBe("DELETE");
   });
+
+  it("calls the organization and team sharing endpoints with the expected contracts", async () => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(200, { items: [], meta: { total: 0, limit: 0, offset: 0 } }),
+    );
+    const api = new HttpNotesApi("http://backend.test");
+    api.selectIdentity("u1");
+
+    await api.listOrganizations();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://backend.test/api/v1/organizations");
+    await api.listTeams("org/1");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "http://backend.test/api/v1/organizations/org%2F1/teams",
+    );
+    await api.listTeamPermissions("note-1");
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      "http://backend.test/api/v1/notes/note-1/permissions/teams",
+    );
+    await api.grantTeamPermission("note-1", { team_id: "team-1", permission: "write" });
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
+      "http://backend.test/api/v1/notes/note-1/permissions/teams",
+    );
+    expect((fetchMock.mock.calls[3]?.[1] as RequestInit).method).toBe("POST");
+    expect((fetchMock.mock.calls[3]?.[1] as RequestInit).body).toBe(
+      JSON.stringify({ team_id: "team-1", permission: "write" }),
+    );
+    await api.revokeTeamPermission("note-1", "team-1");
+    expect(fetchMock.mock.calls[4]?.[0]).toBe(
+      "http://backend.test/api/v1/notes/note-1/permissions/teams/team-1",
+    );
+    expect((fetchMock.mock.calls[4]?.[1] as RequestInit).method).toBe("DELETE");
+  });
 });

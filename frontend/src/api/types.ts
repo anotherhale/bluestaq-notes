@@ -113,6 +113,46 @@ export interface PermissionList {
   meta: PageMeta;
 }
 
+/** Organization and team resources used by explicit team sharing. */
+export interface Organization {
+  id: string;
+  name: string;
+  status: "active" | "suspended" | "archived";
+}
+
+export interface OrganizationList {
+  items: Organization[];
+  meta: PageMeta;
+}
+
+export interface Team {
+  id: string;
+  organization_id: string;
+  name: string;
+  status: "active" | "archived";
+}
+
+export interface TeamList {
+  items: Team[];
+  meta: PageMeta;
+}
+
+export interface ShareableTeam extends Team {
+  organization_name: string;
+}
+
+export interface TeamPermission {
+  team_id: string;
+  permission: PermissionLevel;
+  granted_by: string;
+  created_at: string;
+}
+
+export interface TeamPermissionList {
+  items: TeamPermission[];
+  meta: PageMeta;
+}
+
 export interface FolderList {
   items: Folder[];
   meta: PageMeta;
@@ -145,5 +185,10 @@ export interface FolderInput {
 /** Request body for granting/upgrading a permission. */
 export interface PermissionGrantInput {
   user_id: string;
+  permission: PermissionLevel;
+}
+
+export interface TeamPermissionGrantInput {
+  team_id: string;
   permission: PermissionLevel;
 }

@@ -59,6 +59,9 @@ things that are easy to get wrong and expensive to rediscover.
 ### Security invariants (do not regress)
 
 - Notes are private by default; only the owner may delete or manage sharing.
+- Team access requires an explicit owner-created READ/WRITE grant. Team membership, team-lead/admin roles, and note-to-organization association alone never grant note-content access.
+- A note binds to one organization on its first team share; later team grants must target that same tenant. Effective team access requires the user's active team membership, active organization membership, active team, active user, and operational organization on every request.
+- Team-derived grants must be enforced in single-note authorization and SQL-level list/search/count queries before pagination. Jev/agent retrieval must reuse these authorized note paths and must not widen the requesting principal's authority.
 - Inaccessible resources return **404**, not 403, for read/update paths to avoid
   leaking existence; a *known but insufficient* permission (e.g. a READ user
   attempting an update) returns **403**. This split is intentional — see

@@ -283,7 +283,7 @@ describe("App — revocation", () => {
     await user.click(within(dialog).getByRole("button", { name: "Revoke" }));
     await user.click(within(dialog).getByRole("button", { name: "Confirm revoke" }));
     await waitFor(() =>
-      expect(within(dialog).getByText(/Not shared with anyone yet/i)).toBeInTheDocument(),
+      expect(within(dialog).getByText(/Not shared directly with anyone yet/i)).toBeInTheDocument(),
     );
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
 

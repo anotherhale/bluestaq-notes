@@ -41,6 +41,7 @@ class UseCase:
         note = uow.notes.get(note_id)
         if note is None:
             raise ResourceNotFound("note not found")
+        note.active_team_ids = uow.team_memberships.list_active_team_ids_for_user(principal.user_id)
         decision = self._authorization.decide(principal=principal, action=Action.READ, note=note)
         if not decision.allowed:
             raise ResourceNotFound("note not found")

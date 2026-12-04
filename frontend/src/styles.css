@@ -635,6 +635,13 @@ body {
   margin: 0;
 }
 
+.modal__hint {
+  margin: 0 0 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .modal__footer {
   display: flex;
   justify-content: flex-end;

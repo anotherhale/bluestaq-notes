@@ -14,13 +14,13 @@ from __future__ import annotations
 import uuid
 from typing import Any, cast
 
-from sqlalchemy import ColumnElement, func, select, update
+from sqlalchemy import ColumnElement, and_, func, select, update
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from notes_service.domain.errors import VersionConflict
-from notes_service.domain.identity.value_objects import UserId
+from notes_service.domain.identity.value_objects import UserId, UserStatus
 from notes_service.domain.organization.entities import (
     Organization,
     OrganizationMembership,
@@ -50,6 +50,7 @@ from notes_service.infrastructure.db.models import (
     OrganizationUnitRow,
     TeamMembershipRow,
     TeamRow,
+    UserRow,
 )
 
 
@@ -646,6 +647,41 @@ class SqlAlchemyTeamMembershipRepository:
             .all()
         )
         return [_team_membership_to_domain(row) for row in rows]
+
+    def list_active_team_ids_for_user(self, user_id: UserId) -> set[TeamId]:
+        """Return only teams whose membership, tenant membership, team and org are active.
+
+        This is deliberately evaluated from authoritative rows on every request:
+        team removal, suspension, organization suspension, and team archival
+        therefore revoke effective note access without ACL fan-out.
+        """
+        rows = (
+            self._session.execute(
+                select(TeamMembershipRow.team_id)
+                .join(TeamRow, TeamRow.id == TeamMembershipRow.team_id)
+                .join(UserRow, UserRow.id == TeamMembershipRow.user_id)
+                .join(
+                    OrganizationMembershipRow,
+                    and_(
+                        OrganizationMembershipRow.organization_id == TeamRow.organization_id,
+                        OrganizationMembershipRow.user_id == TeamMembershipRow.user_id,
+                    ),
+                )
+                .join(OrganizationRow, OrganizationRow.id == TeamRow.organization_id)
+                .where(
+                    TeamMembershipRow.user_id == _as_uuid(user_id),
+                    TeamMembershipRow.status == MembershipStatus.ACTIVE.value,
+                    UserRow.status == UserStatus.ACTIVE.value,
+                    TeamRow.status == TeamStatus.ACTIVE.value,
+                    OrganizationMembershipRow.status == MembershipStatus.ACTIVE.value,
+                    OrganizationRow.status == OrganizationStatus.ACTIVE.value,
+                )
+                .order_by(TeamMembershipRow.team_id)
+            )
+            .scalars()
+            .all()
+        )
+        return {TeamId(str(team_id)) for team_id in rows}
 
 
 __all__ = [
