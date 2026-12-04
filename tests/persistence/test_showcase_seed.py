@@ -58,8 +58,8 @@ def _count(session: Session, model: type) -> int:
 
 
 class TestDataset:
-    def test_roster_is_the_seven_personas(self) -> None:
-        assert len(SHOWCASE_USERS) == 7
+    def test_roster_is_the_eight_personas(self) -> None:
+        assert len(SHOWCASE_USERS) == 8
         assert [spec.display_name for spec in SHOWCASE_USERS] == [
             "Alex Morgan",
             "Sarah Chen",
@@ -67,21 +67,22 @@ class TestDataset:
             "Emily Rodriguez",
             "David Kim",
             "Olivia Parker",
+            "Priya Nair",
             "James Wilson",
         ]
         # Stable ids are documented for curl examples; a change breaks the docs.
         assert SHOWCASE_USERS[0].id == "a1111111-1111-4111-8111-111111111111"
-        assert len({spec.id for spec in SHOWCASE_USERS}) == 7
-        assert len({spec.email for spec in SHOWCASE_USERS}) == 7
+        assert len({spec.id for spec in SHOWCASE_USERS}) == 8
+        assert len({spec.email for spec in SHOWCASE_USERS}) == 8
 
     def test_shape_is_the_documented_one(self) -> None:
         dataset = build_showcase_dataset(now=_REFERENCE)
-        assert len(dataset.folders) == len(SHOWCASE_FOLDERS) == 26
-        assert len(dataset.notes) == 39
-        assert len(dataset.users) == 7
-        # Seven notes are shared with nobody: the privacy rule is visible in the
+        assert len(dataset.folders) == len(SHOWCASE_FOLDERS) == 28
+        assert len(dataset.notes) == 57
+        assert len(dataset.users) == 8
+        # Nine notes are shared with nobody: the privacy rule is visible in the
         # demo rather than only documented.
-        assert sum(1 for spec in SHOWCASE_NOTES if not spec.shares) == 7
+        assert sum(1 for spec in SHOWCASE_NOTES if not spec.shares) == 9
 
     def test_a_naive_reference_time_is_read_as_utc(self) -> None:
         # `--now` takes whatever ISO-8601 string the operator types. A naive one
@@ -208,10 +209,10 @@ class TestSeed:
         with session_factory() as session:
             dataset = seed_showcase_data(session, now=_REFERENCE)
             session.commit()
-            assert _count(session, UserRow) == 7
-            assert _count(session, ExternalIdentityRow) == 7
+            assert _count(session, UserRow) == 8
+            assert _count(session, ExternalIdentityRow) == 8
             assert _count(session, FolderRow) == len(dataset.folders)
-            assert _count(session, NoteRow) == 39
+            assert _count(session, NoteRow) == 57
             assert _count(session, NotePermissionRow) == len(dataset.permissions)
             assert _count(session, NoteStarRow) == len(dataset.stars)
 
@@ -254,8 +255,8 @@ class TestSeed:
             session.commit()
             deleted = reset_demo_data(session)
             session.commit()
-            assert deleted["notes"] == 39
-            assert deleted["users"] == 7
+            assert deleted["notes"] == 57
+            assert deleted["users"] == 8
             for model in (UserRow, NoteRow, FolderRow, NotePermissionRow, NoteStarRow):
                 assert _count(session, model) == 0
 
@@ -272,7 +273,7 @@ class TestSeed:
             session.commit()
             after = session.execute(select(NoteRow.id).order_by(NoteRow.id)).scalars().all()
             assert before == after
-            assert len(after) == 39
+            assert len(after) == 57
 
     def test_reset_keeps_the_schema_usable(self, session_factory: sessionmaker[Session]) -> None:
         with session_factory() as session:
@@ -283,7 +284,7 @@ class TestSeed:
             assert _count(session, NoteRow) == 0
             seed_showcase_data(session, now=_REFERENCE)
             session.commit()
-            assert _count(session, NoteRow) == 39
+            assert _count(session, NoteRow) == 57
 
     def test_reset_reports_zero_on_an_empty_database(
         self, session_factory: sessionmaker[Session]
@@ -310,7 +311,7 @@ class TestSeedReport:
     ``notes-service showcase`` used to print the *authored* dataset
     (``len(dataset.users)`` and friends) under the heading "seeded showcase
     dataset". Seeding is idempotent, so a second run inserted nothing and still
-    reported seven users, 26 folders, 39 notes, 62 shares and 53 stars.
+    reported eight users, 28 folders, 57 notes, 111 shares and 83 stars.
     """
 
     def test_a_first_seed_reports_the_documented_rows(

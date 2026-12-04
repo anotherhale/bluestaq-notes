@@ -173,9 +173,9 @@ class TestOrganization:
         page = harness.make(ListOrganizationMembers).run(
             principal_for("alex"), organization_id=ORG, limit=50, offset=0
         )
-        assert page.total == 6
+        assert page.total == 7
         assert {m.user_id for m in page.items} == {
-            IDS[key] for key in ("alex", "sarah", "marcus", "emily", "david", "olivia")
+            IDS[key] for key in ("alex", "sarah", "marcus", "emily", "david", "olivia", "priya")
         }
         assert all(m.status is MembershipStatus.ACTIVE for m in page.items)
         assert all(m.grants_access for m in page.items)
@@ -199,7 +199,7 @@ class TestOrganization:
     def test_the_unit_tree_is_the_documented_one(self, harness: Harness, showcase: None) -> None:
         units = harness.make(ListOrganizationUnits).run(principal_for("alex"), organization_id=ORG)
         by_slug = {str(unit.slug): unit for unit in units}
-        assert len(by_slug) == len(SHOWCASE_UNITS) == 7
+        assert len(by_slug) == len(SHOWCASE_UNITS) == 9
         for spec in SHOWCASE_UNITS:
             unit = by_slug[spec.slug]
             assert str(unit.name) == spec.name
@@ -226,7 +226,7 @@ class TestOrganization:
         }
         teams = harness.make(ListTeams).run(principal_for("alex"), organization_id=ORG)
         by_slug = {str(team.slug): team for team in teams}
-        assert len(by_slug) == len(SHOWCASE_TEAMS) == 6
+        assert len(by_slug) == len(SHOWCASE_TEAMS) == 8
         for spec in SHOWCASE_TEAMS:
             team = by_slug[spec.slug]
             assert str(team.name) == spec.name
@@ -252,13 +252,13 @@ class TestOrganization:
             assert sum(1 for _, role in actual if role.is_lead) == 1
             assert len(actual) >= 2
 
-    def test_two_people_belong_to_two_teams(self, showcase: None) -> None:
+    def test_several_people_belong_to_more_than_one_team(self, showcase: None) -> None:
         """Multi-team membership is visible in the demo, not only in the schema."""
         counts: dict[str, int] = {}
         for spec in SHOWCASE_TEAM_MEMBERSHIPS:
             counts[spec.key] = counts.get(spec.key, 0) + 1
         multi = {key for key, count in counts.items() if count > 1}
-        assert multi == {"sarah", "david", "olivia"}
+        assert multi == {"sarah", "david", "olivia", "marcus"}
 
     def test_a_team_slug_may_repeat_in_another_unit(
         self,
@@ -321,6 +321,7 @@ class TestOrganization:
             "olivia": OrganizationRole.ORG_AUDITOR,
             "marcus": OrganizationRole.ORG_MEMBER,
             "david": OrganizationRole.ORG_MEMBER,
+            "priya": OrganizationRole.ORG_MEMBER,
         }
         # The read-only pair really is read-only in this build; the demo would
         # be lying if the docs claimed otherwise.

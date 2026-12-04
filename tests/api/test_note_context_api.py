@@ -384,3 +384,116 @@ def test_the_squadron_runbook_jev_includes_both_related_notes(
     assert sources["Incident Response Runbook — v1"]["historical"] is True
     assert sources["Incident Response Runbook — v1"]["excerpt_included"] is True
     assert sources["Incident Response Retrospective"]["excerpt_included"] is True
+
+
+# -- the Atlas Platform release-readiness context ---------------------------
+
+_ATLAS_ANCHOR = str(showcase_note_id("q4-release-readiness-review"))
+_SECURITY_ASSESSMENT = str(showcase_note_id("security-control-assessment"))
+_ATTACHMENT_SCOPE = str(showcase_note_id("attachment-scope-verification"))
+
+
+def _related_by_title(client: TestClient, note_id: str, persona: str) -> dict[str, dict]:
+    response = client.get(f"/api/v1/notes/{note_id}/context", headers=_as(persona))
+    assert response.status_code == 200, response.text
+    return {item["title"]: item for item in response.json()["related"]}
+
+
+def test_atlas_q4_context_is_scoped_to_each_personas_authorized_relationships(
+    make_client: object,
+) -> None:
+    with make_client() as client:  # type: ignore[operator]
+        alex = _related_by_title(client, _ATLAS_ANCHOR, "alex")
+        sarah = _related_by_title(client, _ATLAS_ANCHOR, "sarah")
+        emily = _related_by_title(client, _ATLAS_ANCHOR, "emily")
+        marcus = _related_by_title(client, _ATLAS_ANCHOR, "marcus")
+        priya = _related_by_title(client, _ATLAS_ANCHOR, "priya")
+
+    # The historical review is visible to Alex and marked historical, not current.
+    assert alex["Historical Release Review"]["historical"] is True
+    assert alex["Historical Release Review"]["relationship"] == "supersedes"
+    assert alex["Historical Release Review"]["direction"] == "outgoing"
+    assert alex["Data Retention Decision"]["caller_permission"] == "read"
+    assert "Security Control Assessment" not in alex
+
+    # Sarah owns the write result but is not on the security assessment's share
+    # list, even though she is a member of the security team.
+    assert sarah["Write Performance Test Results"]["caller_permission"] == "write"
+    assert "Security Control Assessment" not in sarah
+    assert "Identity Control Evidence" not in sarah
+    assert "Data Retention Decision" not in sarah
+    assert "Customer Impact Brief" not in sarah
+
+    # Emily owns the security evidence and the retention decision; she cannot see
+    # the write result or the customer brief.
+    assert emily["Security Control Assessment"]["caller_permission"] == "write"
+    assert emily["Data Retention Decision"]["caller_permission"] == "write"
+    assert "Write Performance Test Results" not in emily
+    assert "Customer Impact Brief" not in emily
+
+    # Product sees the customer brief and the historical comparison.
+    assert marcus["Customer Impact Brief"]["caller_permission"] == "write"
+    assert marcus["Historical Release Review"]["historical"] is True
+    assert "Security Control Assessment" not in marcus
+    assert "Data Retention Decision" not in marcus
+    assert "Write Performance Test Results" not in marcus
+
+    # Operations owns the migration evidence and has an explicit READ on the
+    # write result and the customer brief.
+    assert priya["Legacy Store Migration Plan"]["caller_permission"] == "write"
+    assert priya["Checksum Job Results"]["caller_permission"] == "write"
+    assert priya["Write Performance Test Results"]["caller_permission"] == "read"
+    assert priya["Customer Impact Brief"]["caller_permission"] == "read"
+    assert "Security Control Assessment" not in priya
+    assert "Data Retention Decision" not in priya
+
+
+def test_atlas_jev_excludes_readable_but_not_disclosable_evidence(
+    make_client: object,
+) -> None:
+    with make_client() as client:  # type: ignore[operator]
+        response = client.post(
+            f"/api/v1/decisioning/notes/{_ATLAS_ANCHOR}/review?question=sharing_risk_category",
+            headers=_as("alex"),
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+
+    assert body["multi_note"] is True
+    titles = {source["title"] for source in body["sources"]}
+    # Alex owns the anchor and the charter; those may be disclosed.
+    assert "Atlas Platform — Project Charter" in titles
+    # Readable but not owned: visible in context, absent from Jev's disclosure.
+    assert "Data Retention Decision" not in titles
+    assert "Write Performance Test Results" not in titles
+    assert "Customer Impact Brief" not in titles
+    # Unreadable: absent from both.
+    assert "Security Control Assessment" not in titles
+    assert "Identity Control Evidence" not in titles
+    assert "Data Retention Decision" not in body["state"]
+    assert "Security Control Assessment" not in body["state"]
+
+
+def test_a_team_associated_private_note_is_not_readable_or_contextual(
+    make_client: object,
+) -> None:
+    """Association discovers a candidate; the note-read policy still decides."""
+    with make_client() as client:  # type: ignore[operator]
+        sarah_read = client.get(f"/api/v1/notes/{_SECURITY_ASSESSMENT}", headers=_as("sarah"))
+        sarah_context = client.get(
+            f"/api/v1/notes/{_SECURITY_ASSESSMENT}/context", headers=_as("sarah")
+        )
+        emily_read = client.get(f"/api/v1/notes/{_SECURITY_ASSESSMENT}", headers=_as("emily"))
+
+        david_read = client.get(f"/api/v1/notes/{_ATTACHMENT_SCOPE}", headers=_as("david"))
+        david_context = client.get(
+            f"/api/v1/notes/{_ATTACHMENT_SCOPE}/context", headers=_as("david")
+        )
+        priya_read = client.get(f"/api/v1/notes/{_ATTACHMENT_SCOPE}", headers=_as("priya"))
+
+    assert sarah_read.status_code == 404
+    assert sarah_context.status_code == 404
+    assert emily_read.status_code == 200
+    assert david_read.status_code == 404
+    assert david_context.status_code == 404
+    assert priya_read.status_code == 200

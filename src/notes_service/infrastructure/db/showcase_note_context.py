@@ -84,9 +84,16 @@ class SeededNoteContext:
 SHOWCASE_PROJECTS: tuple[ShowcaseProjectSpec, ...] = (
     ShowcaseProjectSpec(
         slug="atlas-platform",
-        name="Atlas Platform",
+        name="Atlas Platform Modernization",
         description=(
             "The multi-tenant notes platform: architecture, security posture and release readiness."
+        ),
+    ),
+    ShowcaseProjectSpec(
+        slug="legacy-data-migration",
+        name="Legacy Data Migration",
+        description=(
+            "Attachments, checksums, the 30-day read-only window and legacy-store decommission."
         ),
     ),
     ShowcaseProjectSpec(
@@ -112,6 +119,11 @@ SHOWCASE_LABELS: tuple[ShowcaseLabelSpec, ...] = (
     ShowcaseLabelSpec("release", "Release"),
     ShowcaseLabelSpec("runbook", "Runbook"),
     ShowcaseLabelSpec("incident", "Incident"),
+    ShowcaseLabelSpec("performance", "Performance"),
+    ShowcaseLabelSpec("security", "Security"),
+    ShowcaseLabelSpec("migration", "Migration"),
+    ShowcaseLabelSpec("customer", "Customer"),
+    ShowcaseLabelSpec("historical", "Historical"),
 )
 
 #: Team ids are the ones ``showcase_organization`` creates.
@@ -122,6 +134,8 @@ _TEAMS = {
     "security-compliance": TeamId("d0000000-0000-4000-8000-000000000004"),
     "executive-leadership": TeamId("d0000000-0000-4000-8000-000000000005"),
     "squadron-operations": TeamId("d0000000-0000-4000-8000-000000000006"),
+    "design": TeamId("d0000000-0000-4000-8000-000000000007"),
+    "operations": TeamId("d0000000-0000-4000-8000-000000000008"),
 }
 
 SHOWCASE_NOTE_ORGANIZATION: tuple[ShowcaseNoteOrganization, ...] = (
@@ -203,6 +217,124 @@ SHOWCASE_NOTE_ORGANIZATION: tuple[ShowcaseNoteOrganization, ...] = (
         teams=("squadron-operations",),
         labels=("incident", "meeting"),
     ),
+    # --- Atlas Platform Modernization ---------------------------------------
+    ShowcaseNoteOrganization(
+        key="atlas-project-charter",
+        projects=("atlas-platform",),
+        teams=("executive-leadership",),
+        labels=("decision", "release"),
+    ),
+    ShowcaseNoteOrganization(
+        key="q4-release-readiness-review",
+        projects=("atlas-platform",),
+        teams=(
+            "executive-leadership",
+            "platform-engineering",
+            "product-management",
+            "security-compliance",
+            "operations",
+        ),
+        labels=("release", "risk"),
+    ),
+    ShowcaseNoteOrganization(
+        key="write-performance-test-results",
+        projects=("atlas-platform",),
+        teams=("platform-engineering",),
+        labels=("performance", "risk"),
+    ),
+    ShowcaseNoteOrganization(
+        key="notes-list-performance-baseline",
+        projects=("atlas-platform",),
+        teams=("platform-engineering",),
+        labels=("performance",),
+    ),
+    ShowcaseNoteOrganization(
+        key="legacy-store-migration-plan",
+        projects=("legacy-data-migration",),
+        teams=("operations",),
+        labels=("migration", "risk"),
+    ),
+    ShowcaseNoteOrganization(
+        key="attachment-scope-verification",
+        projects=("legacy-data-migration",),
+        teams=("operations",),
+        labels=("migration", "risk"),
+    ),
+    ShowcaseNoteOrganization(
+        key="checksum-job-results",
+        projects=("legacy-data-migration",),
+        teams=("platform-engineering",),
+        labels=("migration", "action-item"),
+    ),
+    ShowcaseNoteOrganization(
+        key="thirty-day-read-only-signoff",
+        projects=("legacy-data-migration",),
+        teams=("security-compliance",),
+        labels=("migration", "security", "release"),
+    ),
+    ShowcaseNoteOrganization(
+        key="legacy-store-decommission-runbook",
+        projects=("legacy-data-migration",),
+        teams=("operations",),
+        labels=("runbook", "migration"),
+    ),
+    ShowcaseNoteOrganization(
+        key="observability-gap-assessment",
+        projects=("atlas-platform",),
+        teams=("platform-engineering",),
+        labels=("performance", "risk", "release"),
+    ),
+    # Private to Emily and associated with the security team. Sarah is a member
+    # of that team, so this is the association-without-access probe: discovery
+    # can find it, and the read policy must still refuse it.
+    ShowcaseNoteOrganization(
+        key="security-control-assessment",
+        projects=("atlas-platform",),
+        teams=("security-compliance",),
+        labels=("security", "risk"),
+    ),
+    ShowcaseNoteOrganization(
+        key="data-retention-decision",
+        projects=("atlas-platform",),
+        teams=("security-compliance",),
+        labels=("security", "decision"),
+    ),
+    ShowcaseNoteOrganization(
+        key="customer-impact-brief",
+        projects=("atlas-platform",),
+        teams=("product-management",),
+        labels=("customer", "release"),
+    ),
+    ShowcaseNoteOrganization(
+        key="atlas-architecture-decision-record",
+        projects=("atlas-platform",),
+        teams=("architecture-infrastructure",),
+        labels=("architecture", "decision"),
+    ),
+    ShowcaseNoteOrganization(
+        key="migration-rehearsal-retrospective",
+        projects=("legacy-data-migration",),
+        teams=("operations",),
+        labels=("migration", "meeting", "action-item"),
+    ),
+    ShowcaseNoteOrganization(
+        key="historical-release-review",
+        projects=("atlas-platform",),
+        teams=("executive-leadership",),
+        labels=("historical", "release"),
+    ),
+    ShowcaseNoteOrganization(
+        key="release-open-questions",
+        projects=("atlas-platform",),
+        teams=("product-management",),
+        labels=("risk", "action-item"),
+    ),
+    ShowcaseNoteOrganization(
+        key="identity-control-evidence",
+        projects=("atlas-platform",),
+        teams=("security-compliance",),
+        labels=("security", "risk"),
+    ),
 )
 
 #: The anchor edges are authored by Alex, who owns the anchor; the final edge is
@@ -242,6 +374,154 @@ SHOWCASE_RELATIONSHIPS: tuple[ShowcaseRelationshipSpec, ...] = (
         "incident-response-retrospective",
         RelationshipType.DERIVED_FROM,
         "incident-response-runbook-v2",
+    ),
+    # --- Atlas Platform Modernization ---------------------------------------
+    # The Q4 review is the current hub. Every edge is authored by the owner of
+    # the ``from`` note, so it passes the owner-only ORGANIZE rule; targets the
+    # author cannot read are dropped by the read policy rather than leaked.
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "atlas-project-charter",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "write-performance-test-results",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "notes-list-performance-baseline",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "legacy-store-migration-plan",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "attachment-scope-verification",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "checksum-job-results",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "thirty-day-read-only-signoff",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "legacy-store-decommission-runbook",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "observability-gap-assessment",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "data-retention-decision",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "customer-impact-brief",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "atlas-architecture-decision-record",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "migration-rehearsal-retrospective",
+    ),
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.REFERENCES,
+        "release-open-questions",
+    ),
+    # The older review is kept for comparison and marked historical by the edge.
+    ShowcaseRelationshipSpec(
+        "q4-release-readiness-review",
+        RelationshipType.SUPERSEDES,
+        "historical-release-review",
+    ),
+    # Technical evidence links its own history.
+    ShowcaseRelationshipSpec(
+        "write-performance-test-results",
+        RelationshipType.UPDATES,
+        "performance-testing-results",
+    ),
+    ShowcaseRelationshipSpec(
+        "write-performance-test-results",
+        RelationshipType.RELATES_TO,
+        "notes-list-performance-baseline",
+    ),
+    ShowcaseRelationshipSpec(
+        "observability-gap-assessment",
+        RelationshipType.UPDATES,
+        "observability-strategy",
+    ),
+    ShowcaseRelationshipSpec(
+        "atlas-architecture-decision-record",
+        RelationshipType.UPDATES,
+        "adr-event-driven-architecture",
+    ),
+    # Migration chain: plan -> runbook -> rehearsal retrospective.
+    ShowcaseRelationshipSpec(
+        "legacy-store-migration-plan",
+        RelationshipType.REFERENCES,
+        "attachment-scope-verification",
+    ),
+    ShowcaseRelationshipSpec(
+        "legacy-store-migration-plan",
+        RelationshipType.REFERENCES,
+        "checksum-job-results",
+    ),
+    ShowcaseRelationshipSpec(
+        "legacy-store-migration-plan",
+        RelationshipType.REFERENCES,
+        "legacy-store-decommission-runbook",
+    ),
+    ShowcaseRelationshipSpec(
+        "legacy-store-decommission-runbook",
+        RelationshipType.DERIVED_FROM,
+        "legacy-store-migration-plan",
+    ),
+    ShowcaseRelationshipSpec(
+        "migration-rehearsal-retrospective",
+        RelationshipType.DERIVED_FROM,
+        "legacy-store-decommission-runbook",
+    ),
+    # Product and security evidence, authored by their owners.
+    ShowcaseRelationshipSpec(
+        "customer-impact-brief",
+        RelationshipType.UPDATES,
+        "customer-feedback-summary",
+    ),
+    ShowcaseRelationshipSpec(
+        "security-control-assessment",
+        RelationshipType.REFERENCES,
+        "q4-release-readiness-review",
+    ),
+    ShowcaseRelationshipSpec(
+        "identity-control-evidence",
+        RelationshipType.REFERENCES,
+        "security-control-assessment",
+    ),
+    ShowcaseRelationshipSpec(
+        "data-retention-decision",
+        RelationshipType.SUPERSEDES,
+        "data-retention-policy",
     ),
 )
 

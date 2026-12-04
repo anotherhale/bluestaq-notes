@@ -392,6 +392,32 @@ Revoke a collaborator's access.
 **204** on success. `404` if no such grant exists or the note is not readable.
 `403` if the caller can read but is not the owner.
 
+### Team sharing (merged on `main`, pending #88 here)
+
+The merged `main` line adds a second, explicit grant type: a note may be shared
+with a team, and only **current active members** of that team receive access.
+The endpoints are owner-only:
+
+- `GET /api/v1/notes/{note_id}/permissions/teams` — list team grants.
+- `POST /api/v1/notes/{note_id}/permissions/teams` — grant or upgrade a team.
+  Body: `{ "team_id": "uuid", "permission": "read" | "write" }`.
+- `DELETE /api/v1/notes/{note_id}/permissions/teams/{team_id}` — revoke.
+
+`GET` returns the same `items` + `meta` envelope as the direct-user listing, with
+`team_id` in place of `user_id`. A `POST` returns **201** with
+`{ "team_id", "permission", "granted_by", "created_at" }`. A cross-tenant or
+inactive team is refused with **422**; a non-owner gets **403** (or **404** if
+the note is unreadable). Team membership alone never grants access, and a team
+lead/admin role does not bypass note authorization. Removing or suspending a
+member, archiving the team, or suspending the organization removes effective
+access on the next request.
+
+This branch (`feat/nex-81-demo-seed`, based on `ai-dev`) does **not** expose these
+routes yet; the integration is tracked in **#88**. The contract above is the one
+to target when the branch is rebased/merged. Until then, this branch's Ask and
+context paths resolve only ownership and direct-user grants; note/team
+association is discovery-only and never an access grant.
+
 ---
 
 ## Organization audit trail

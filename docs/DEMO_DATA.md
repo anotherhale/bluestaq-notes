@@ -6,9 +6,9 @@ to be *shown* to somebody.
 | | Generated demo set | **Showcase set** |
 | --- | --- | --- |
 | Source | `infrastructure/db/demo_content.py` | `infrastructure/db/showcase_content.py`, `showcase_organization.py` |
-| People | 13 (4 teams) | 7 named personas |
-| Notes | ~400, procedurally generated | 39, hand-written |
-| Organization | none | one tenant: 7 units, 6 teams, 6 members, 31 audit events |
+| People | 13 (4 teams) | 8 named personas |
+| Notes | ~400, procedurally generated | 57, hand-written |
+| Organization | none | one tenant: 9 units, 8 teams, 7 members, 40 audit events |
 | Agents | 2 (Alice, Bob) | 2 (Alex, Sarah) |
 | Purpose | volume for load and paging tests | an environment you can demo |
 | Seed | `notes-service seed` | `notes-service showcase` |
@@ -20,7 +20,7 @@ tests use. The showcase set is opt-in and is what a visitor should see.
 
 A demo is judged on whether it reads like a real workspace. Procedural content
 does not: it produces titles like *"Meeting notes 47"* and bodies that repeat a
-template with a noun swapped. Thirty-six notes written by hand cost less than a
+template with a noun swapped. Fifty-seven notes written by hand cost less than a
 generator that produces convincing text, and they exercise every surface the UI
 has — headings, bold, lists, quotes, links, code blocks and horizontal rules —
 so the editor's toolbar has something to show for every control it offers.
@@ -32,25 +32,26 @@ person without hardcoding a lookup.
 
 | Persona | Id | Email | Notes | Folders | Reads shared in | Writes shared in |
 | --- | --- | --- | --- | --- | --- | --- |
-| Alex Morgan — VP Engineering | `a1111111-1111-4111-8111-111111111111` | `alex.morgan@example.com` | 8 | 8 | 12 | 1 |
-| Sarah Chen — Principal Engineer | `a2222222-2222-4222-8222-222222222222` | `sarah.chen@example.com` | 9 | 3 | 9 | 5 |
-| Marcus Johnson — Product Manager | `a3333333-3333-4333-8333-333333333333` | `marcus.johnson@example.com` | 5 | 3 | 4 | 0 |
-| Emily Rodriguez — Security Engineer | `a4444444-4444-4444-8444-444444444444` | `emily.rodriguez@example.com` | 5 | 3 | 3 | 1 |
-| David Kim — Senior Engineer | `a5555555-5555-4555-8555-555555555555` | `david.kim@example.com` | 5 | 3 | 10 | 6 |
-| Olivia Parker — Engineering Manager | `a6666666-6666-4666-8666-666666666666` | `olivia.parker@example.com` | 5 | 4 | 7 | 1 |
+| Alex Morgan — VP Engineering | `a1111111-1111-4111-8111-111111111111` | `alex.morgan@example.com` | 11 | 8 | 25 | 1 |
+| Sarah Chen — Principal Engineer | `a2222222-2222-4222-8222-222222222222` | `sarah.chen@example.com` | 11 | 3 | 18 | 6 |
+| Marcus Johnson — Product Manager | `a3333333-3333-4333-8333-333333333333` | `marcus.johnson@example.com` | 6 | 3 | 11 | 0 |
+| Emily Rodriguez — Security Engineer | `a4444444-4444-4444-8444-444444444444` | `emily.rodriguez@example.com` | 9 | 3 | 7 | 1 |
+| David Kim — Senior Engineer | `a5555555-5555-4555-8555-555555555555` | `david.kim@example.com` | 8 | 3 | 14 | 7 |
+| Olivia Parker — Engineering Manager | `a6666666-6666-4666-8666-666666666666` | `olivia.parker@example.com` | 6 | 4 | 8 | 2 |
 | James Wilson — External collaborator | `a7777777-7777-4777-8777-777777777777` | `james.wilson@partner.example.com` | 2 | 2 | 3 | 0 |
+| Priya Nair — Operations Lead | `a8888888-8888-4888-8888-888888888888` | `priya.nair@example.com` | 4 | 2 | 7 | 1 |
 
-26 folders, 39 notes, 62 shares, 53 stars. Seven notes are shared with nobody,
+28 folders, 57 notes, 111 shares, 83 stars. Nine notes are shared with nobody,
 so the privacy rule is visible in the demo rather than only documented.
 
 ## What each persona demonstrates
 
 **Alex** owns the full folder structure (Executive & Strategy, Engineering,
 Architecture, Product Planning, Security & Compliance, Meeting Notes, Research,
-Personal Notes) and reads ten notes shared *with* him, so `All notes` is not the
-same list as `My Drive`. He owns three of the seven private notes.
+Personal Notes) and reads 25 notes shared *with* him, so `All notes` is not the
+same list as `My Drive`. He owns two of the nine private notes.
 
-**Sarah** holds **WRITE** on five notes and owns six. She is the persona to use
+**Sarah** holds **WRITE** on six notes and owns eleven. She is the persona to use
 for "a collaborator can edit but cannot manage sharing": open *Sprint 24
 Planning* (Marcus owns it, WRITE) and the editor saves, while Share… is absent
 from her view of Marcus's note.
@@ -62,9 +63,9 @@ with Olivia as **WRITE**, which is the cleanest two-account edit demo.
 shared with her **READ**, so it is read-only in her editor and a save attempt
 returns 403 — a known-but-insufficient permission, per ADR-008.
 
-**David** is the busiest collaborator: WRITE on six, READ on eight, and eleven
-stars including notes he does not own. `Starred` for David mixes owned and
-shared notes.
+**David** is the busiest collaborator: WRITE on seven, READ on fourteen, and
+sixteen stars including notes he does not own. `Starred` for David mixes owned
+and shared notes.
 
 **Olivia** owns *ADR — Event-Driven Architecture* and *Research — Customer Usage
 Trends*, both shared with Alex and Sarah, so the same note appears in three
@@ -74,21 +75,26 @@ people's `All notes` with different `caller_permission` values.
 with him. His `My Drive` is small and his `Shared with me` is not, which is the
 story that explains the product to a visitor in one click.
 
+**Priya** is the Operations lead. She owns the migration and decommission
+notes, has an explicit READ on the write result and the customer brief, and a
+WRITE on *Checksum Job Results* — the persona who proves that Operations can
+contribute without owning Engineering's evidence.
+
 ## The organization
 
 The showcase dataset also builds **one tenant**, because the admin console is
 part of the product and it otherwise opens on an empty state: no organization,
-no members, and seven personas with no organizational standing at all.
+no members, and eight personas with no organizational standing at all.
 
 | | |
 | --- | --- |
 | Organization | **Bluestaq Technologies** — `bluestaq-technologies` |
 | Id | `b0000000-0000-4000-8000-000000000001` |
-| Units | 7: `engineering` (a division) with `platform` and `architecture` under it, plus `product`, `security`, `executive`, and the `squadron` branch (`71st Space Operations Squadron`) |
-| Teams | 6, each inside a unit, each with exactly one lead and at least one member |
-| Members | 6 of the 7 personas |
-| Team memberships | 12: Sarah sits on four teams, David on three and Olivia on two |
-| Audit events | 31, written by the seeding itself |
+| Units | 9: `engineering` (a division) with `platform` and `architecture` under it, plus `product`, `security`, `executive`, the `squadron` branch (`71st Space Operations Squadron`), `design`, and `operations` |
+| Teams | 8, each inside a unit, each with exactly one lead and at least one member |
+| Members | 7 of the 8 personas |
+| Team memberships | 16: Sarah and David sit on four teams, Olivia on three, and Marcus on two |
+| Audit events | 40, written by the seeding itself |
 
 Stable ids, like the persona ids, so a `curl` example can name the tenant
 without a lookup. Units and teams have stable ids too (`c0000000-…` and
@@ -104,6 +110,7 @@ without a lookup. Units and teams have stable ids too (`c0000000-…` and
 | Olivia Parker | Engineering Manager | `org_auditor` | read the organization and the audit trail |
 | Marcus Johnson | Product Manager | `org_member` | read the organization |
 | David Kim | Senior Engineer | `org_member` | read the organization |
+| Priya Nair | Operations Lead | `org_member` | read the organization |
 | James Wilson | External collaborator | *none* | read the notes shared with him, and nothing organizational |
 
 Two things here are deliberate and easy to mistake for a data bug:
@@ -149,8 +156,8 @@ team membership is never a side door into the organization.
 
 ## NEX-81: the multi-note Jev demo
 
-The showcase dataset is also the fixture for the multi-note context slice. Two
-notes are deliberately set up as Jev anchors; open either note, look at the
+The showcase dataset is also the fixture for the multi-note context slice. Three
+notes are deliberately set up as Jev anchors; open any of them, look at the
 context panel, and choose **Get a second opinion**.
 
 ### Anchor 1 — Platform Architecture Overview (Alex)
@@ -182,6 +189,45 @@ not: `supersedes` marks v1 historical, and `derived_from` links the
 retrospective to v2. The unit `71st Space Operations Squadron` is a `branch`
 under the organization and the team sits inside it; unit type is descriptive,
 not a second authorization scope.
+
+### Anchor 3 — Q4 Release Readiness Review (Alex) — the Atlas story
+
+The curated *Atlas Platform Modernization* corpus is the multi-user Ask Bluestaq
+story. It is 18 notes written around one release decision, with deliberate
+ownership, direct grants, and team associations:
+
+| | |
+| --- | --- |
+| Project | Atlas Platform Modernization |
+| Teams | Platform Engineering, Architecture & Infrastructure, Product Management, Security & Compliance, Operations, Executive Leadership |
+| Labels | Release, Risk, Security, Migration, Customer, Architecture, Decision |
+| Related | Write Performance Test Results (references), Legacy Store Migration Plan (references), Attachment Scope Verification (references), Checksum Job Results (references), Observability Gap Assessment (references), Data Retention Decision (references), Customer Impact Brief (references), Atlas Architecture Decision Record (references), Release Open Questions (references), Historical Release Review (supersedes; historical) |
+
+The same question — *"What are the biggest unresolved risks to the Atlas
+Platform release, and what evidence supports each one?"* — produces a different,
+authorized answer for each persona:
+
+| Persona | What they uniquely see | What stays out |
+| --- | --- | --- |
+| Alex (chair) | the anchor, the charter, both sides of the write disagreement | Emily's security assessment; the retention decision is readable but not disclosable |
+| Sarah (Engineering) | the write result, the checksum, the migration plan | the security assessment (team association only); the customer brief; retention |
+| Emily (Security) | the security assessment, identity evidence, the retention decision | the write result; the customer brief; the migration plan |
+| Marcus (Product) | the customer brief, the open questions, the historical comparison | the security assessment; the write result; retention |
+| Priya (Operations) | the migration plan, the checksum result (WRITE), the write result (READ) | the security assessment; the customer brief is readable but not in the top evidence |
+
+The private `Security Control Assessment` is linked to the Security & Compliance
+team and to the Atlas project, yet Sarah — a member of that team — receives
+**404** for it and never sees its title in Ask or in the context panel. The
+`Attachment Scope Verification` is linked to Operations, yet David — an
+Operations member — receives **404**. Association is discovery, not access.
+
+**Team-level note grants are not implemented on this branch.** The corpus uses
+direct user grants (`note_permissions`) and team associations (`note_teams`).
+The explicit "grant READ/WRITE to a team" flow is tracked in **#88** and is not
+available here; do not demo it as if it were. The team-sharing story this branch
+can prove is the negative one: team membership and note/team association never
+grant note content, and access still requires an owner-managed direct grant.
+When #88 lands, the same corpus is the fixture for the positive flow.
 
 ### Provider mode
 
@@ -225,8 +271,8 @@ command seeds the notes, then the organization, the note context and the
 agents, and prints a count for each layer:
 
 ```text
-wrote 7 users, 26 folders, 39 notes, 62 shares, 53 stars
-showcase organization (created): Bluestaq Technologies, 7 units, 6 teams, 6 members, 12 team memberships, 31 audit events written
+wrote 8 users, 28 folders, 57 notes, 111 shares, 83 stars
+showcase organization (created): Bluestaq Technologies, 9 units, 8 teams, 7 members, 16 team memberships, 40 audit events written
 showcase agents: wrote 4 rows (2 agents, 2 delegations)
 ```
 
@@ -239,7 +285,7 @@ are.
 
 ```text
 added nothing: the showcase dataset is already present
-showcase organization (already present): Bluestaq Technologies, 7 units, 6 teams, 6 members, 12 team memberships, 0 audit events written
+showcase organization (already present): Bluestaq Technologies, 9 units, 8 teams, 7 members, 16 team memberships, 0 audit events written
 showcase agents: wrote 0 rows (0 agents, 0 delegations)
 ```
 
@@ -251,7 +297,7 @@ SEED_SHOWCASE_DATA=true docker compose up -d
 
 The entrypoint seeds **one or the other**, not both: the identity selector is
 built from `GET /api/v1/demo/identities`, and seeding both would offer twenty
-identities in a seven-person demo.
+identities in an eight-person demo.
 
 The flag is additive, and `notes-service showcase` now **refuses to mix the two
 rosters**: if the database already holds users outside the showcase set it
@@ -316,12 +362,13 @@ note content.
 ## Multi-note context (NEX-81)
 
 The showcase seed also builds the organization around notes:
-`showcase_note_context.py` creates two projects (`atlas-platform`,
-`beacon-rollout`), six reusable labels (`architecture`, `decision`, `risk`,
-`meeting`, `action-item`, `release`), project/team/label links for a coherent
-engineering story, and nine typed relationships, eight from the anchor
-`platform-architecture-overview` (`updates` the Q4 strategy, `references`
-reliability goals and the retention policy, and so on).
+`showcase_note_context.py` creates four projects (`atlas-platform`,
+`legacy-data-migration`, `beacon-rollout`, `squadron-operations`), thirteen
+reusable labels (`architecture`, `decision`, `risk`, `meeting`, `action-item`,
+`release`, `runbook`, `incident`, `security`, `migration`, `customer`,
+`observability`, `performance`), 29 project links, 35 team links, 56 label
+links, and 39 typed relationships. The Q4 review anchor carries nine outgoing
+`references` and one `supersedes` edge to the historical review.
 
 Associations are **discovery signals, not permissions**. In particular:
 
