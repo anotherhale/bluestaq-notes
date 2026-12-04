@@ -9,6 +9,7 @@ to be *shown* to somebody.
 | People | 13 (4 teams) | 7 named personas |
 | Notes | ~400, procedurally generated | 36, hand-written |
 | Organization | none | one tenant: 6 units, 5 teams, 6 members, 27 audit events |
+| Agents | 2 (Alice, Bob) | 2 (Alex, Sarah) |
 | Purpose | volume for load and paging tests | an environment you can demo |
 | Seed | `notes-service seed` | `notes-service showcase` |
 
@@ -176,11 +177,13 @@ DATABASE_PROVIDER=sqlite DATABASE_URL="sqlite:///./notes.db" ENVIRONMENT=develop
 
 Both are idempotent. Seeding matches rows by their deterministic ids and leaves
 existing rows alone; resetting an empty database reports zero deletions. The
-command seeds the notes **and then** the organization, and prints both counts:
+command seeds the notes, then the organization, the note context and the
+agents, and prints a count for each layer:
 
 ```text
 wrote 7 users, 26 folders, 36 notes, 57 shares, 50 stars
 showcase organization (created): Bluestaq Technologies, 6 units, 5 teams, 6 members, 10 team memberships, 27 audit events written
+showcase agents: wrote 4 rows (2 agents, 2 delegations)
 ```
 
 Those figures are **counted, not quoted from the dataset**: the command snapshots
@@ -193,6 +196,7 @@ are.
 ```text
 added nothing: the showcase dataset is already present
 showcase organization (already present): Bluestaq Technologies, 6 units, 5 teams, 6 members, 10 team memberships, 0 audit events written
+showcase agents: wrote 0 rows (0 agents, 0 delegations)
 ```
 
 To make a stack start with the showcase data instead of the generated set:
@@ -205,9 +209,11 @@ The entrypoint seeds **one or the other**, not both: the identity selector is
 built from `GET /api/v1/demo/identities`, and seeding both would offer twenty
 identities in a seven-person demo.
 
-That flag is additive, so it only produces a clean roster on an empty database.
-On a stack that already holds the generated set it *adds* seven people to
-fourteen. The order that works is reset first, then start with the flag:
+The flag is additive, and `notes-service showcase` now **refuses to mix the two
+rosters**: if the database already holds users outside the showcase set it
+prints `refusing to mix ...` and exits 0 without writing anything. A fresh
+volume seeds the showcase; an existing generated volume is left untouched. To
+replace it deliberately, reset first:
 
 ```bash
 docker compose exec api notes-service showcase --reset   # wipes, then seeds showcase
@@ -284,6 +290,23 @@ Associations are **discovery signals, not permissions**. In particular:
 The seed is idempotent and uses the same owner-only `OrganizeNoteContext` use
 case a future editor will. Reseed with `notes-service showcase --reset`; the
 walkthrough is in [`MULTI_NOTE_CONTEXT.md`](MULTI_NOTE_CONTEXT.md).
+
+## Agents
+
+Both datasets seed two agents and the delegation their owner has granted, so the
+**Agents** view opens on real rows:
+
+| Owner | Agent | Ceiling | Delegated |
+| --- | --- | --- | --- |
+| Alex Morgan | Atlas research assistant | search, read, list teams | search, read |
+| Sarah Chen | Release notes bot | read, create, update | read, create |
+
+The generated set uses Alice's read-only research assistant and Bob's drafting
+assistant instead. The delegated set is deliberately narrower than the agent's
+ceiling, so the view demonstrates attenuation rather than repeating the same
+list twice. **No token is minted**: a token is a bearer secret, and a demo
+database is copied, screenshotted and shared. Seeding is idempotent by
+deterministic id, so a restart adds nothing.
 
 ## Known gaps
 

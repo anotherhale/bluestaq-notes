@@ -24,6 +24,8 @@ from sqlalchemy.orm import Session
 from notes_service.application.ports.identity import DEMO_PROVIDER_NAME
 from notes_service.domain.identity.entities import ExternalIdentity, User
 from notes_service.domain.identity.value_objects import Email, UserId
+from notes_service.infrastructure.db.agent_seed import seed_agent_specs
+from notes_service.infrastructure.db.demo_agents import DEMO_AGENTS
 from notes_service.infrastructure.db.demo_content import (
     DEMO_TEAMS,
     DEMO_USERS,
@@ -84,7 +86,8 @@ def seed_demo_data(session: Session, *, now: datetime | None = None) -> DemoData
     """
     seed_demo_users(session)
 
-    dataset = build_demo_dataset(now=now or datetime.now(UTC))
+    stamp = now or datetime.now(UTC)
+    dataset = build_demo_dataset(now=stamp)
 
     folders_repo = SqlAlchemyFolderRepository(session)
     notes_repo = SqlAlchemyNoteRepository(session)
@@ -104,6 +107,8 @@ def seed_demo_data(session: Session, *, now: datetime | None = None) -> DemoData
 
     for star in dataset.stars:
         stars_repo.add(star.note_id, star.user_id)
+
+    seed_agent_specs(session, DEMO_AGENTS, now=stamp)
 
     session.flush()
     return dataset

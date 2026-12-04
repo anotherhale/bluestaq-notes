@@ -91,10 +91,11 @@ This repository uses the **Pantheon** skill framework, not NEXUS. Read
   - Bob   `22222222-2222-2222-2222-222222222222`
   - Carol `33333333-3333-3333-3333-333333333333`
 - `seed`/`init-db --seed` also generate a deterministic demo dataset (13 users
-  across 4 teams, ~400 notes, folders, READ/WRITE shares, stars) via
-  `infrastructure/db/demo_content.py`. Use `--users-only` to skip it. The
-  generator is deterministic (uuid5 + SHA-256) and seeding is idempotent; do not
-  assign demo UUIDs that collide with the test sentinels (`99999999-…`).
+  across 4 teams, ~400 notes, folders, READ/WRITE shares, stars, and two agents
+  with narrowed delegations) via `infrastructure/db/demo_content.py` and
+  `demo_agents.py`. Use `--users-only` to skip it. The generator is
+  deterministic (uuid5 + SHA-256) and seeding is idempotent; do not assign demo
+  UUIDs that collide with the test sentinels (`99999999-…`).
 - **There are two demo datasets, and they are different rosters.** The generated
   set above is for volume and is what the tests use. The *showcase* set
   (`infrastructure/db/showcase_content.py`: 7 named personas, 36 hand-written
@@ -102,9 +103,12 @@ This repository uses the **Pantheon** skill framework, not NEXUS. Read
   should see; seed it with `notes-service showcase [--reset]`, or set
   `SEED_SHOWCASE_DATA=true` so the container seeds it *instead of* the generated
   set. Seeding both would put twenty identities in a seven-person demo, because
-  the selector is built from `GET /api/v1/demo/identities`. `--reset` deletes
-  every application row (schema and `alembic_version` untouched) and refuses to
-  run outside `ENVIRONMENT=development`. Details: `docs/DEMO_DATA.md`.
+  the selector is built from `GET /api/v1/demo/identities`. `notes-service
+  showcase` therefore refuses to mix the rosters: if the database already holds
+  users outside the showcase set it prints `refusing to mix` and writes nothing.
+  Both sets seed two agents with narrowed delegations and **no tokens**. `--reset`
+  deletes every application row (schema and `alembic_version` untouched) and
+  refuses to run outside `ENVIRONMENT=development`. Details: `docs/DEMO_DATA.md`.
   `tests/persistence/test_showcase_seed.py` pins the data invariants and
   `tests/api/test_showcase_permissions.py` pins the HTTP authorization story —
   the same rules as any seeded graph, so a regression fails both.

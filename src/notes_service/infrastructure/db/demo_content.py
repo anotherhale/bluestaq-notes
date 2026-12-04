@@ -13,11 +13,12 @@ Two properties matter and are both guaranteed here:
   (whose method output is not contractually stable across Python versions) and
   derive every identifier with :func:`uuid.uuid5`, so note/folder/permission ids
   are stable and reseeding is idempotent.
-* **No schema invention.** "Teams" are a *demo grouping* that shapes the sharing
-  graph — the domain has no Team entity and the assignment's schema has no teams
-  table. A team is expressed purely through data: a lead owns a "team hub" note
-  shared with the members, plus assorted 1:1 shares. This keeps the model honest
-  rather than adding a first-class concept the product does not have.
+* **No invented tenancy.** This set is for volume, not administration. Its
+  "Teams" are a *demo grouping* that shapes the sharing graph — a lead owns a
+  "team hub" note shared with the members, plus assorted 1:1 shares. The product
+  does have first-class organizations and teams, and the showcase set seeds
+  them; this generated set deliberately does not, so the two datasets stay
+  distinguishable.
 
 The module builds **domain objects only**; persistence is the job of
 :mod:`notes_service.infrastructure.db.seed`.
@@ -56,7 +57,7 @@ class DemoUserSpec:
     # A stable UUID makes curl examples and docs reproducible.
     id: str
     status: UserStatus = UserStatus.ACTIVE
-    # The demo team this user belongs to (a data grouping, not a domain entity).
+    # The demo grouping this user belongs to; it shapes shares, not tenancy.
     team: str | None = None
 
 

@@ -57,6 +57,20 @@ def test_a_second_run_reports_that_it_added_nothing(
     assert "36 notes" not in out
 
 
+def test_a_non_showcase_roster_is_not_polluted(
+    database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["init-db", "--seed", "--users-only"]) == 0
+    capsys.readouterr()
+
+    assert cli.main(["showcase"]) == 0
+
+    assert "refusing to mix" in capsys.readouterr().err
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("select count(*) from users").fetchone()[0] == 13
+        assert connection.execute("select count(*) from notes").fetchone()[0] == 0
+
+
 def test_a_reset_run_reports_the_whole_dataset_again(
     database: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
