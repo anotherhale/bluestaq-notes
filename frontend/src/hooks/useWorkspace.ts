@@ -176,6 +176,7 @@ export function useWorkspace(api: NotesApi): Workspace {
   // Guards against duplicate submissions from repeated clicks: the disabled
   // state is the UI affordance, this ref is the correctness backstop.
   const busyRef = useRef(false);
+  const noteLoadSequenceRef = useRef(0);
 
   const isDirty = useMemo(() => {
     if (!selectedNote) return draft.title.trim().length > 0 || draft.content.length > 0;
@@ -285,11 +286,13 @@ export function useWorkspace(api: NotesApi): Workspace {
   }, [api]);
 
   const loadPermissions = useCallback(
-    async (noteId: string) => {
+    async (noteId: string, requestSequence?: number) => {
       try {
         const result = await api.listPermissions(noteId);
+        if (requestSequence !== undefined && requestSequence !== noteLoadSequenceRef.current) return;
         setPermissions(result.items);
       } catch (caught) {
+        if (requestSequence !== undefined && requestSequence !== noteLoadSequenceRef.current) return;
         const apiError = toApiError(caught);
         // 403/404 simply means "not the owner": no permission list to show.
         if (!apiError.isForbidden && !apiError.isNotFound) {
@@ -302,11 +305,13 @@ export function useWorkspace(api: NotesApi): Workspace {
   );
 
   const loadTeamPermissions = useCallback(
-    async (noteId: string) => {
+    async (noteId: string, requestSequence?: number) => {
       try {
         const result = await api.listTeamPermissions(noteId);
+        if (requestSequence !== undefined && requestSequence !== noteLoadSequenceRef.current) return;
         setTeamPermissions(result.items);
       } catch (caught) {
+        if (requestSequence !== undefined && requestSequence !== noteLoadSequenceRef.current) return;
         const apiError = toApiError(caught);
         if (!apiError.isForbidden && !apiError.isNotFound) setError(apiError);
         setTeamPermissions([]);
@@ -348,10 +353,12 @@ export function useWorkspace(api: NotesApi): Workspace {
 
   const loadNote = useCallback(
     async (noteId: string) => {
+      const requestSequence = ++noteLoadSequenceRef.current;
       setLoadingNote(true);
       setError(null);
       try {
         const note = await api.getNote(noteId);
+        if (requestSequence !== noteLoadSequenceRef.current) return;
         setSelectedNote(note);
         setSelectedNoteId(note.id);
         setDraft({ title: note.title, content: note.content });
@@ -359,12 +366,16 @@ export function useWorkspace(api: NotesApi): Workspace {
         setConflict(null);
         // Only the owner may list permissions; others would receive 403/404.
         if (currentUser && note.owner_id === currentUser.id) {
-          await Promise.all([loadPermissions(note.id), loadTeamPermissions(note.id)]);
+          await Promise.all([
+            loadPermissions(note.id, requestSequence),
+            loadTeamPermissions(note.id, requestSequence),
+          ]);
         } else {
           setPermissions([]);
           setTeamPermissions([]);
         }
       } catch (caught) {
+        if (requestSequence !== noteLoadSequenceRef.current) return;
         const apiError = toApiError(caught);
         // A note that vanished or became inaccessible: drop the selection.
         if (apiError.isNotFound || apiError.isForbidden) {
@@ -375,7 +386,7 @@ export function useWorkspace(api: NotesApi): Workspace {
           setError(apiError);
         }
       } finally {
-        setLoadingNote(false);
+        if (requestSequence === noteLoadSequenceRef.current) setLoadingNote(false);
       }
     },
     [api, currentUser, loadPermissions, loadTeamPermissions],
@@ -440,6 +451,7 @@ export function useWorkspace(api: NotesApi): Workspace {
     (userId: string) => {
       // Clear ALL user-specific state so nothing from the previous identity can
       // linger on screen.
+      noteLoadSequenceRef.current += 1;
       api.selectIdentity(userId);
       setSelectedNote(null);
       setSelectedNoteId(null);
@@ -504,6 +516,7 @@ export function useWorkspace(api: NotesApi): Workspace {
   );
 
   const clearSelection = useCallback(() => {
+    noteLoadSequenceRef.current += 1;
     setSelectedNote(null);
     setSelectedNoteId(null);
     setDraft({ title: "", content: "" });
