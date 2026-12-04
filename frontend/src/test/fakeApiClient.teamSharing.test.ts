@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { ApiError } from "../api/errors";
 import { FakeApiClient, FAKE_ALICE, FAKE_BOB } from "./fakeApiClient";
 
 describe("FakeApiClient team note sharing", () => {
