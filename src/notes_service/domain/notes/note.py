@@ -107,9 +107,7 @@ class Note:
         if self.is_owned_by(user_id):
             return PermissionLevel.WRITE
         levels = [
-            permission.level
-            for permission in self.permissions
-            if permission.user_id == user_id
+            permission.level for permission in self.permissions if permission.user_id == user_id
         ]
         levels.extend(
             permission.level
