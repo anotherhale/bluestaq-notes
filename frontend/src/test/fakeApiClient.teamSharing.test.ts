@@ -10,6 +10,10 @@ describe("FakeApiClient team note sharing", () => {
     const organization = api.seedOrganization(FAKE_ALICE, "Acme", [FAKE_BOB]);
     const team = api.seedTeam(organization.id, "Engineering", [FAKE_BOB]);
 
+    api.selectIdentity(FAKE_BOB);
+    await expect(api.getNote(note.id)).rejects.toMatchObject({ status: 404 });
+    api.selectIdentity(FAKE_ALICE);
+
     const organizations = await api.listOrganizations();
     expect(organizations.items.map((item) => item.id)).toContain(organization.id);
     expect((await api.listTeams(organization.id)).items.map((item) => item.id)).toContain(team.id);
