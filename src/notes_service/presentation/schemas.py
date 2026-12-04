@@ -76,7 +76,6 @@ from notes_service.domain.organization.value_objects import (
     OrgUnitType,
     TeamRole,
     TeamStatus,
-    TeamId,
     UnitStatus,
 )
 from notes_service.infrastructure.governance.policy_codec import encode_condition
