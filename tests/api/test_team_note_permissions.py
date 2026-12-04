@@ -145,9 +145,7 @@ class TestTeamNoteSharing:
         grant_team(client, note_id, team["team_id"], "read")
         assert client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB)).status_code == 200
 
-        removed = client.delete(
-            f"{team['team_members_path']}/{BOB}", headers=auth_headers(ALICE)
-        )
+        removed = client.delete(f"{team['team_members_path']}/{BOB}", headers=auth_headers(ALICE))
         assert removed.status_code == 204, removed.text
 
         assert client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB)).status_code == 404
