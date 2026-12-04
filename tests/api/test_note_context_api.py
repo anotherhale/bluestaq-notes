@@ -350,9 +350,7 @@ def test_the_squadron_runbook_context_shows_supersedes_and_derived_from(
     make_client: object,
 ) -> None:
     with make_client() as client:  # type: ignore[operator]
-        response = client.get(
-            f"/api/v1/notes/{_SQUADRON_RUNBOOK_V2}/context", headers=_as("sarah")
-        )
+        response = client.get(f"/api/v1/notes/{_SQUADRON_RUNBOOK_V2}/context", headers=_as("sarah"))
     assert response.status_code == 200, response.text
     body = response.json()
     assert {item["name"] for item in body["projects"]} == {"Squadron Operations"}
@@ -386,4 +384,3 @@ def test_the_squadron_runbook_jev_includes_both_related_notes(
     assert sources["Incident Response Runbook — v1"]["historical"] is True
     assert sources["Incident Response Runbook — v1"]["excerpt_included"] is True
     assert sources["Incident Response Retrospective"]["excerpt_included"] is True
-
