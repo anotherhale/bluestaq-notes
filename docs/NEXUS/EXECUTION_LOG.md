@@ -12834,3 +12834,142 @@ Read CI on the pushed head per run, per job and per step. If green, mark NEX-106
 the merge to the owner. Then reconcile `ROADMAP.md` (M1.5/M1.6). Before trusting any future squash
 merge, run the R41 detector: `git log --no-merges <squash>..origin/<branch> -- src tests migrations`.
 
+
+---
+
+## Run `NEX-2026-11-28-109` — R41: a gate that judges delivery, not the branch
+
+**Trigger.** Run 108 found four security slices stranded by a squash merge and closed the incident
+by hand. It also named the ambient defect: *no gate compares `main` against the branch it came
+from.* Closing an incident leaves the cause in place. This run builds the missing control.
+
+NEX-106/PR #9 and #8 are merged; `git ls-remote origin refs/heads/main` = `5037eab`
+(`Merge pull request #9`). This run forks from there.
+
+### The problem, stated exactly
+
+Every existing gate tests a branch at a point in time. None answers "did this PR's work reach
+`main`?" A squash merge is precisely where the two questions diverge: the branch stays green
+forever, and commits pushed after the squash point are unreachable from `main` with no error
+anywhere. PR #5 is the worked example — green branch CI, merged PR, four slices missing.
+
+### What was built
+
+`tools/nexus_reconcile/` — an operator tool outside `src/` (it is not shipped behaviour), with
+`model.py` (verdicts), `gitinspect.py` (read-only git), `reconcile.py` (the judgement),
+`ledger.py` (append-only, idempotent evidence), `acceptance.py` (reviewed exemptions),
+`report.py`, `mutation_check.py`, `cli.py` (`merge` / `audit` / `status`).
+
+For one merged PR, given the shas recorded at merge time, it asks of every path the PR changed:
+*is that change on the destination now?* Verdicts are `RECONCILED` / `UNRECONCILED` (a path is
+provably absent) / `INDETERMINATE` (delivery cannot be proven).
+
+**`INDETERMINATE` fails the gate.** A guard whose unknown state passes reports success when it has
+learned nothing. Exit codes keep the distinction (`0`/`1`/`2`) so a caller that only sees a status
+can tell a proven loss from an unproven one.
+
+Three design decisions were forced by this repository's own history, each recorded because the
+naive version was demonstrably wrong:
+
+- **Delivery is judged against the merge commit, not today's tip.** Comparing an old PR with the
+  current tip turns every legitimately later-edited file into "cannot prove delivery" — measured
+  on this history it mislabelled dozens of unrelated paths, which is how a guard teaches people to
+  ignore it. The current tip has one job: deciding whether post-merge branch work landed.
+- **The remote branch is the only reading of a branch.** A leftover local `feat/rich-demo-data`
+  pointed at an unrelated checkpoint while the remote pointed at the merge head, inventing three
+  post-merge commits that did not exist.
+- **Post-merge drift is graded on product paths only.** Post-merge NEXUS docs commits were all
+  superseded by later runs; the four security commits were the only thing that mattered. Judging
+  docs as stranded makes the gate permanently red.
+
+### Reviewed acceptances — an exemption that cannot be widened
+
+Two findings are unprovable from git: PR #3 (`AGENTS.md`, 194/195 paths proven) and PR #1
+(`AGENTS.md`, `README.md`; both rewritten by 7 later documentation commits each, so the pre-rewrite
+blob is unrecoverable). Neither is a missing path, and on a permanently-red gate nobody reads the
+next real finding. `docs/NEXUS/reconciliation-accepted.json` records them.
+
+The rules are in the loader, not in a convention:
+
+- one record, one exemption — no "accept this PR" scope to widen;
+- **a proven loss (`UNRECONCILED`) can never be accepted** — absence is proof, not doubt;
+- a passing record cannot be accepted (that is a stale entry);
+- blank `reason` / `accepted_by` is refused (an unattributed mute is not a review);
+- a corrupt register raises instead of reading as "no exemptions";
+- an acceptance naming no verdict in the ledger is a **gate failure**, so the register cannot rot.
+
+`merge` never applies acceptances; only `audit`/`status` do. A fresh verdict must fail on its own
+merits. Every exemption is printed on every run with its reason and author.
+
+### Defect found and fixed while smoke-testing the documented path
+
+`--source-branch` is `required: false` in `r41-reconcile-merge.yml`, and the domain agrees — 
+`PRContext.missing_metadata` requires only the three shas, and `_post_merge_status` reports an
+absent branch as drift it cannot rule out. The CLI nonetheless called
+`_check_branch(..., required default True)`, so **every** `workflow_dispatch` invocation exited 2
+with `source_branch is required`. The documented manual path never worked. Now optional at the CLI
+and still required for `--dest-branch` (without a destination there is no question to answer).
+Pinned by `test_merge_without_a_source_branch_judges_delivery_honestly`; reverting the one-line fix
+fails it.
+
+### Also fixed
+
+- `nexus_reconcile` was absent from mypy's `packages`, so the new tool was unchecked. Added; that
+  surfaced two genuine errors (`_check_sha`/`_check_branch` Optional narrowing), fixed with
+  `@overload` — and deliberately *not* by changing `_check_sha` to return `""` for "absent", which
+  broke two tests that correctly insist an unknown sha is `None` and not empty.
+- `status --fail-on-unresolved` flattened `INDETERMINATE` to exit 1, discarding the distinction it
+  had already computed.
+- Removed `${{ inputs.* }}` interpolation from `run:` blocks in both workflows (command injection);
+  values now arrive via `env:`.
+- Three references to `docs/RECONCILIATION.md` pointed at a file that did not exist. Written.
+
+### Verification — measured
+
+| Gate | Result |
+| --- | --- |
+| `ruff format --check` | 356 files already formatted |
+| `ruff check` | All checks passed |
+| `mypy` | no issues in **154** source files (was 145 + the tool) |
+| `pytest` | **2135 passed / 0 failed / 4 skipped** |
+| `tests/reconciliation` | **77 passed** |
+| alembic `upgrade head` → `downgrade base` | exit 0 both ways |
+| mutation harness | **19 / 19 killed** |
+
+**The gate is load-bearing, proven on the real ledger:** with the two reviewed acceptances the
+gate exits 0; emptying the register exits 1; deleting it exits 1; restoring it exits 0. An
+exemption that did not change the outcome would mean the finding was never open.
+
+**Mutations are load-bearing:** each of the 19 deliberately breaks one guard and requires the suite
+to go red (missing-path detection, INDETERMINATE-as-success, the deleted-branch caution, local-ref
+shadowing, docs-as-product, ledger idempotency, accepting a proven loss, an unattributed exemption,
+a corrupt register, the optional source branch, and exit-code collapse). Reverting `--source-branch`
+to required fails exactly the new test.
+
+### Ledger — real verdicts, derived from this history
+
+| PR | State | Note |
+| --- | --- | --- |
+| #9 | RECONCILED | `5037eab` |
+| #8 | RECONCILED | `3a21607` |
+| #5 | RECONCILED | `7ec710e` — the squash that stranded NEX-103…105; the slices were re-landed by PR #9, so delivery now holds |
+| #4 | RECONCILED | `997a6ac` |
+| #3 | INDETERMINATE | `AGENTS.md` only, accepted after review |
+| #1 | INDETERMINATE | `AGENTS.md` + `README.md`, accepted after review |
+
+### Not done, and why
+
+- **Issue #7 (Jev/System One) still not implemented.** Unchanged from run 108: the first acceptance
+  criterion is a *verified* vendor contract, and no authoritative API/MCP/protocol documentation
+  exists in the repository or is reachable. A speculative adapter behind a green conformance suite
+  is the stub the issue forbids. Blocked, reported as blocked.
+- **`ROADMAP.md` M1.5/M1.6 still not reconciled** (R41b). OIDC and identity linkage are implemented
+  and tested while the roadmap reads NOT STARTED. Its own slice; this diff is already large.
+- **`audit` was not run against a live GitHub payload** in this run — the ledger above was derived
+  locally from the real merge shas. A first live audit run is the next evidence this guard needs.
+
+### Next exact action
+
+Read CI on the pushed head per run, per job and per step. If green, the guard is available to the
+owner; leave the merge to them. Then: run `audit` once against live PRs to exercise the
+`pull_request`-payload path, and reconcile `ROADMAP.md` M1.5/M1.6.

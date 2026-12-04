@@ -152,6 +152,33 @@ things that are easy to get wrong and expensive to rediscover.
 - `styles.css` holds the base design tokens/layout; `styles.workspace.css`
   (imported after it in `main.tsx`) holds the Drive-style workspace styles.
 
+## Delivery reconciliation (R41)
+
+- **Every other gate tests a branch. This one tests whether the branch's work reached `main`.**
+  PR #5 was squash-merged, four security commits were then pushed to that branch, and every gate
+  stayed green while the work sat unreachable. `tools/nexus_reconcile/` is the control for that.
+- It is an operator tool, not shipped behaviour: it lives in `tools/` (not `src/`), is **not**
+  installed, and `tests/reconciliation/conftest.py` puts `tools/` on `sys.path`. `mypy` has
+  `mypy_path = "src:tools"` and lists `nexus_reconcile` in `packages` — keep it there, or the tool
+  silently goes unchecked.
+- Verdicts: `RECONCILED` / `UNRECONCILED` (a path is provably absent) / `INDETERMINATE` (cannot
+  prove). **`INDETERMINATE` fails the gate** and exits `2`; a proven loss exits `1`. Never make an
+  unknown pass — that is the defect the tool exists to catch.
+- **Delivery is judged against the merge commit, not the current tip.** Comparing an old PR with
+  today's tip turns every later-edited file into a false "cannot prove delivery"; on this repo's own
+  history it mislabelled dozens of paths.
+- **Read the branch from `origin/<branch>`, never the local ref.** A leftover local branch pointed
+  at an unrelated commit and invented three post-merge commits that did not exist.
+- `docs/NEXUS/reconciliation-accepted.json` holds reviewed exemptions. Enforced by the loader, not
+  by convention: one record per exemption, **a proven loss can never be accepted**, a passing
+  record cannot be accepted, blank reason/author refused, corrupt register raises, and an
+  acceptance naming no verdict fails the gate. `merge` never applies them.
+- `docs/NEXUS/reconciliation-ledger.jsonl` is append-only and idempotent (re-running with the same
+  verdict appends nothing). Do not hand-edit it.
+- Runbook: `docs/RECONCILIATION.md`. Proving the guard still guards:
+  `.venv/bin/python tools/nexus_reconcile/mutation_check.py` — **19 mutations, all must be killed.**
+  A green test suite alone proves only that the tests agree with the code.
+
 ## Docker
 
 - `docker compose up --build` starts the whole stack: `db` (postgres:16-alpine),

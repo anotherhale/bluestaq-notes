@@ -1,0 +1,24 @@
+{
+  "_comment": [
+    "Reviewed acceptances for R41 findings the guard cannot resolve from git alone.",
+    "See tools/nexus_reconcile/acceptance.py for the rules enforced on this file.",
+    "An acceptance covers ONE record_id (one verdict at one set of shas). A later",
+    "verdict for the same PR is a different id and is not covered. UNRECONCILED",
+    "(proven-missing) findings can never be accepted here; the loader refuses them.",
+    "Each entry needs a reason and an attributable author, or it will not load."
+  ],
+  "acceptances": [
+    {
+      "record_id": "150240aa758e7284183e1a63d2b5ce22",
+      "reason": "PR #1 (squash, first merge into an empty-ish main) shows AGENTS.md and README.md as ambiguous: main's current content matches neither the PR base nor its head. Both files have since been rewritten by later documentation commits (7 commits touching each on main), so the pre-rewrite blob is not recoverable from the current tree. Documentation only; no product path is affected, and no path is proven missing.",
+      "accepted_by": "NEXUS (autonomous reconciliation, R41 landing)",
+      "accepted_at": "2026-11-28T00:00:00Z"
+    },
+    {
+      "record_id": "b1e9c1575def951851ae637c40e4e17f",
+      "reason": "PR #3 shows AGENTS.md as ambiguous for the same structural reason: 194 of 195 paths are proven delivered, and the single unprovable one is a documentation file that later commits rewrote. The PR's own post-merge analysis finds all 248 branch commits represented and zero undelivered product paths, so there is no evidence of a silent loss.",
+      "accepted_by": "NEXUS (autonomous reconciliation, R41 landing)",
+      "accepted_at": "2026-11-28T00:00:00Z"
+    }
+  ]
+}
