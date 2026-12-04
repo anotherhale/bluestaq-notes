@@ -20,7 +20,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from notes_service.domain.errors import VersionConflict
-from notes_service.domain.identity.value_objects import UserId
+from notes_service.domain.identity.value_objects import UserId, UserStatus
 from notes_service.domain.organization.entities import (
     Organization,
     OrganizationMembership,
@@ -50,6 +50,7 @@ from notes_service.infrastructure.db.models import (
     OrganizationUnitRow,
     TeamMembershipRow,
     TeamRow,
+    UserRow,
 )
 
 
@@ -627,6 +628,7 @@ class SqlAlchemyTeamMembershipRepository:
                 .where(
                     TeamMembershipRow.team_id == _as_uuid(team_id),
                     TeamMembershipRow.status == MembershipStatus.ACTIVE.value,
+                UserRow.status == UserStatus.ACTIVE.value,
                 )
                 .order_by(TeamMembershipRow.created_at, TeamMembershipRow.id)
             )
@@ -657,6 +659,7 @@ class SqlAlchemyTeamMembershipRepository:
         rows = self._session.execute(
             select(TeamMembershipRow.team_id)
             .join(TeamRow, TeamRow.id == TeamMembershipRow.team_id)
+            .join(UserRow, UserRow.id == TeamMembershipRow.user_id)
             .join(
                 OrganizationMembershipRow,
                 and_(
