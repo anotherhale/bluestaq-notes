@@ -327,9 +327,7 @@ export function useWorkspace(api: NotesApi): Workspace {
       );
       setShareableTeams(
         teamsByOrganization.flatMap(({ organization, teams }) =>
-          teams.items
-            .filter((team) => team.status === "active")
-            .map((team) => ({ ...team, organization_name: organization.name })),
+          teams.items.map((team) => ({ ...team, organization_name: organization.name })),
         ),
       );
     } catch (caught) {
