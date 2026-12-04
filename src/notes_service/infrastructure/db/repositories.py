@@ -381,14 +381,23 @@ class SqlAlchemyNoteRepository:
     ) -> int:
         uid = _as_uuid(user_id)
         active_team_uuids = [_as_uuid(team_id) for team_id in (team_ids or set())]
+        # Must mirror ``list_accessible`` exactly, including the tenant guard:
+        # a team grant only widens visibility when the note is bound to the
+        # same organization as the team. Omitting that join here would let
+        # ``meta.total`` count a note the listing (correctly) withholds, which
+        # both leaks that a note exists and makes pagination lie.
         accessible = (
             select(NoteRow.id)
             .outerjoin(NotePermissionRow, NotePermissionRow.note_id == NoteRow.id)
             .outerjoin(TeamNotePermissionRow, TeamNotePermissionRow.note_id == NoteRow.id)
+            .outerjoin(TeamRow, TeamRow.id == TeamNotePermissionRow.team_id)
             .where(
                 (NoteRow.owner_id == uid)
                 | (NotePermissionRow.user_id == uid)
-                | TeamNotePermissionRow.team_id.in_(active_team_uuids)
+                | (
+                    TeamNotePermissionRow.team_id.in_(active_team_uuids)
+                    & (TeamRow.organization_id == NoteRow.organization_id)
+                )
             )
             .distinct()
         )

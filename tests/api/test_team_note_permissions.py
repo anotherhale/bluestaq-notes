@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
+import uuid
 
+from fastapi.testclient import TestClient
+from sqlalchemy import update
+from sqlalchemy.orm import Session, sessionmaker
+
+from notes_service.infrastructure.db.models import NoteRow
 from tests.conftest import ALICE, BOB, CAROL, auth_headers
 
 
@@ -252,3 +257,33 @@ class TestTeamNoteSharing:
         )
 
         assert response.status_code == 422, response.text
+
+    def test_tenant_mismatched_grant_grants_no_access_and_is_not_counted(
+        self, client: TestClient, session_factory: sessionmaker[Session]
+    ) -> None:
+        """A team grant only widens visibility inside the note's tenant.
+
+        Grant creation already rejects a cross-tenant team, so this simulates a
+        corrupted binding (a note whose ``organization_id`` no longer matches
+        the granted team). The read, the listing, and the pagination total must
+        all agree that the note is inaccessible: if ``count_accessible`` forgot
+        the tenant guard it would report a total the listing withholds, leaking
+        both existence and a wrong page count.
+        """
+        team = create_team(client)
+        note_id = create_note(client)
+        grant_team(client, note_id, team["team_id"], "read")
+
+        with session_factory() as session:
+            session.execute(
+                update(NoteRow).where(NoteRow.id == uuid.UUID(note_id)).values(organization_id=None)
+            )
+            session.commit()
+
+        assert client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB)).status_code == 404
+
+        listing = client.get("/api/v1/notes", headers=auth_headers(BOB))
+        assert listing.status_code == 200
+        body = listing.json()
+        assert note_id not in {item["id"] for item in body["items"]}
+        assert body["meta"]["total"] == len(body["items"])
