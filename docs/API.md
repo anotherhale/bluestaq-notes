@@ -366,7 +366,16 @@ Revoke a collaborator's access.
 
 List explicit team grants. Owner only.
 
-**200** — an array of grants, each containing `team_id`, `permission`, `granted_by`, and `created_at`. An empty array means no team grants.
+**200** — the standard paginated envelope:
+```json
+{
+  "items": [
+    { "team_id": "…", "permission": "read", "granted_by": "…", "created_at": "…" }
+  ],
+  "meta": { "total": 1, "limit": 1, "offset": 0 }
+}
+```
+An empty `items` array means no team grants. The envelope shape matches the direct-user permission listing and the frontend API contract.
 
 ### `POST /api/v1/notes/{note_id}/permissions/teams`
 
