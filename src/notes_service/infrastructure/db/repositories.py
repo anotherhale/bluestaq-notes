@@ -676,11 +676,15 @@ class SqlAlchemyTeamNotePermissionRepository:
         )
 
     def list_for_note(self, note_id: NoteId) -> list[TeamNotePermission]:
-        rows = self._session.execute(
-            select(TeamNotePermissionRow)
-            .where(TeamNotePermissionRow.note_id == _as_uuid(note_id))
-            .order_by(TeamNotePermissionRow.created_at, TeamNotePermissionRow.id)
-        ).scalars().all()
+        rows = (
+            self._session.execute(
+                select(TeamNotePermissionRow)
+                .where(TeamNotePermissionRow.note_id == _as_uuid(note_id))
+                .order_by(TeamNotePermissionRow.created_at, TeamNotePermissionRow.id)
+            )
+            .scalars()
+            .all()
+        )
         return [_team_permission_to_domain(row) for row in rows]
 
     def remove(self, note_id: NoteId, team_id: TeamId) -> bool:
