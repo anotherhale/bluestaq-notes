@@ -13,10 +13,24 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
-from notes_service.infrastructure.db.models import NoteTeamRow
+from notes_service.domain.identity.value_objects import UserStatus
+from notes_service.domain.organization.value_objects import (
+    MembershipStatus,
+    OrganizationStatus,
+    TeamStatus,
+)
+from notes_service.infrastructure.db.models import (
+    NoteTeamRow,
+    OrganizationRow,
+    TeamMembershipRow,
+    TeamRow,
+    UserRow,
+)
 from tests.conftest import ALICE, BOB, CAROL, auth_headers
 
 QUESTION = "What are the unresolved Atlas Platform rollout risks?"
@@ -174,3 +188,74 @@ def test_a_team_association_without_a_grant_is_not_evidence(
     assert client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB)).status_code == 404
     assert note_id not in _listed_ids(client, BOB)
     assert note_id not in _cited(client, BOB)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "user_suspended",
+        "team_membership_suspended",
+        "team_archived",
+        "organization_suspended",
+    ],
+)
+def test_an_inactive_user_team_or_organization_cannot_read_or_be_cited(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    mutation: str,
+) -> None:
+    """Every inactive dimension revokes read, list and Ask citation together."""
+    team = _create_team(client, member=BOB)
+    note_id = _create_note(client)
+    _grant_read(client, note_id, team["team_id"])
+    assert note_id in _cited(client, BOB)
+
+    with session_factory() as session:
+        if mutation == "user_suspended":
+            session.execute(
+                update(UserRow)
+                .where(UserRow.id == uuid.UUID(BOB))
+                .values(status=UserStatus.SUSPENDED.value)
+            )
+        elif mutation == "team_membership_suspended":
+            session.execute(
+                update(TeamMembershipRow)
+                .where(
+                    TeamMembershipRow.user_id == uuid.UUID(BOB),
+                    TeamMembershipRow.team_id == uuid.UUID(team["team_id"]),
+                )
+                .values(status=MembershipStatus.SUSPENDED.value)
+            )
+        elif mutation == "team_archived":
+            session.execute(
+                update(TeamRow)
+                .where(TeamRow.id == uuid.UUID(team["team_id"]))
+                .values(status=TeamStatus.ARCHIVED.value)
+            )
+        else:
+            session.execute(
+                update(OrganizationRow)
+                .where(OrganizationRow.id == uuid.UUID(team["organization_id"]))
+                .values(status=OrganizationStatus.SUSPENDED.value)
+            )
+        session.commit()
+
+    assert client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB)).status_code in (
+        401,
+        404,
+    )
+    listing = client.get("/api/v1/notes", headers=auth_headers(BOB))
+    if listing.status_code == 200:
+        assert note_id not in {str(item["id"]) for item in listing.json()["items"]}
+    else:
+        assert listing.status_code in (401, 403)
+
+    ask = client.post(
+        "/api/v1/ask",
+        headers=auth_headers(BOB),
+        json={"question": QUESTION},
+    )
+    if ask.status_code == 200:
+        assert note_id not in {str(source["note_id"]) for source in ask.json()["sources"]}
+    else:
+        assert ask.status_code in (401, 403)
