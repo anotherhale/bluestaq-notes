@@ -697,7 +697,6 @@ class SqlAlchemyTeamNotePermissionRepository:
         return cast(CursorResult[Any], result).rowcount > 0
 
 
-
 def _login_transaction_to_domain(row: LoginTransactionRow) -> LoginTransaction:
     return LoginTransaction(
         id=LoginTransactionId(str(row.id)),
