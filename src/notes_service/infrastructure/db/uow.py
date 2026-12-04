@@ -33,6 +33,7 @@ from notes_service.application.ports.repositories import (
     ExternalIdentityRepository,
     FolderRepository,
     NotePermissionRepository,
+    TeamNotePermissionRepository,
     NoteRepository,
     NoteStarRepository,
     UnitOfWork,
@@ -62,6 +63,7 @@ from notes_service.infrastructure.db.repositories import (
     SqlAlchemyFolderRepository,
     SqlAlchemyLoginTransactionRepository,
     SqlAlchemyNotePermissionRepository,
+    SqlAlchemyTeamNotePermissionRepository,
     SqlAlchemyNoteRepository,
     SqlAlchemyNoteStarRepository,
     SqlAlchemyUserRepository,
@@ -80,6 +82,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
     external_identities: ExternalIdentityRepository
     notes: NoteRepository
     permissions: NotePermissionRepository
+    team_permissions: TeamNotePermissionRepository
     folders: FolderRepository
     stars: NoteStarRepository
     organizations: OrganizationRepository
@@ -112,6 +115,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         self.external_identities = SqlAlchemyExternalIdentityRepository(self._session)
         self.notes = SqlAlchemyNoteRepository(self._session)
         self.permissions = SqlAlchemyNotePermissionRepository(self._session)
+        self.team_permissions = SqlAlchemyTeamNotePermissionRepository(self._session)
         self.folders = SqlAlchemyFolderRepository(self._session)
         self.stars = SqlAlchemyNoteStarRepository(self._session)
         self.organizations = SqlAlchemyOrganizationRepository(self._session)
