@@ -123,13 +123,15 @@ def seed_demo_data(session: Session, *, now: datetime | None = None) -> DemoData
             folders_repo.add(folder)
 
     for note in dataset.notes:
-        if notes_repo.get(note.id) is None:
+        existing = notes_repo.get(note.id)
+        if existing is None:
             notes_repo.add(note)
-
-    # A team share binds the note to its tenant. That binding is not itself an
-    # access grant; the explicit team permission below is.
-    for note in dataset.notes:
-        if note.organization_id is not None:
+            if note.organization_id is not None:
+                notes_repo.save_organization(note)
+        elif note.organization_id is not None and existing.organization_id != note.organization_id:
+            # A team share binds the note to its tenant; the binding is not an
+            # access grant. Rewrite only when it differs, so a re-seed does not
+            # bump ``updated_at`` (and reorder "recently updated") every restart.
             notes_repo.save_organization(note)
 
     for membership in dataset.organization_memberships:

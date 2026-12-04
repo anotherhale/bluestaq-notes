@@ -324,8 +324,9 @@ note. Content authorization stays with the note policy (see
 [Permissions](#permissions)).
 
 All paths are under `/api/v1`. Organization-scoped endpoints require an active
-membership; team-scoped endpoints additionally require the caller to be an
-active member of the organization.
+membership, except `POST /organizations`, which any authenticated caller may use.
+Mutating team endpoints additionally require the caller to hold `manage_teams`
+in the organization; read-only team endpoints require an active membership.
 
 | Method | Path | Purpose |
 |---|---|---|

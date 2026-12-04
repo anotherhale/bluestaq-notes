@@ -1,7 +1,7 @@
 # Domain Model
 
-The domain is pure Python with no framework dependencies. The currently implemented domain is split into two
-bounded contexts — **identity** and **notes** — under `src/notes_service/domain/`.
+The domain is pure Python with no framework dependencies. The currently implemented domain is split into three
+bounded contexts — **identity**, **organization**, and **notes** — under `src/notes_service/domain/`.
 The proposed enterprise expansion adds an **authorization** domain capability;
 its canonical target model is documented in
 [Authorization Domain Model](AUTHORIZATION_DOMAIN_MODEL.md). This is a target

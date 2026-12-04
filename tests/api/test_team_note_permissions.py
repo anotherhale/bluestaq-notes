@@ -127,6 +127,7 @@ class TestTeamNoteSharing:
         listing = client.get("/api/v1/notes", headers=auth_headers(BOB))
         assert listing.status_code == 200
         assert note_id in {item["id"] for item in listing.json()["items"]}
+        assert listing.json()["meta"]["total"] == 1
 
     def test_team_membership_alone_does_not_grant_note_access(self, client: TestClient) -> None:
         team = create_team(client, role="team_lead")
@@ -359,5 +360,7 @@ class TestTeamNoteSharing:
                 "idempotency_key": "outsider-read",
             },
         )
-        assert outsider.json().get("status") != "succeeded"
+        assert outsider.status_code == 404, outsider.text
+        assert outsider.json()["error"]["code"] == "not_found"
         assert "Team-only evidence" not in outsider.text
+        assert "confidential body" not in outsider.text

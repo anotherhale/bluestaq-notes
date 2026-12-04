@@ -8,11 +8,14 @@ the authorization rules.
 Two properties matter and are both guaranteed here:
 
 * **Determinism.** Everything is derived from a SHA-256 counter-based generator
-  seeded by stable strings, so the same code produces byte-identical data on
-  every machine and every run. We deliberately avoid the ``random`` module
-  (whose method output is not contractually stable across Python versions) and
-  derive every identifier with :func:`uuid.uuid5`, so note/folder/permission ids
-  are stable and reseeding is idempotent.
+  seeded by stable strings, so the same code produces the same identifiers and
+  note content on every machine and every run. We deliberately avoid the
+  ``random`` module (whose method output is not contractually stable across
+  Python versions) and derive every identifier with :func:`uuid.uuid5`, so
+  note/folder/permission/tenant ids are stable and reseeding is idempotent.
+  Note timestamps come from the supplied ``now``; tenant and membership rows use
+  the wall clock at construction, so timestamps are not part of the determinism
+  guarantee.
 * **No schema invention.** "Teams" are now a first-class domain concept
   (``organizations`` → ``organization_units`` → ``teams``, with memberships),
   and the demo graph seeds a real organization, its unit, its teams, and the

@@ -50,6 +50,11 @@ things that are easy to get wrong and expensive to rediscover.
   `infrastructure/db/demo_content.py`. Use `--users-only` to skip it. The
   generator is deterministic (uuid5 + SHA-256) and seeding is idempotent; do not
   assign demo UUIDs that collide with the test sentinels (`99999999-…`).
+- The same seed creates the tenant structure: one organization (`bluestaq`), a
+  `Teams` unit, the four teams, active organization/team memberships, and an
+  **explicit team WRITE grant** on each team hub. That is what populates the
+  Share dialog's team picker and `/notes/{id}/permissions/teams` on a fresh
+  demo. Membership alone still grants no note access.
 - `GET /api/v1/demo/identities` is an **unauthenticated** discovery endpoint: a
   client must learn which identities exist *before* it can authenticate, and it
   must not hardcode UUIDs. It returns `404` when demo mode is disabled

@@ -498,7 +498,8 @@ as_bob()   { curl -s -H "X-Demo-User-ID: $BOB"   "$@"; }
 as_carol() { curl -s -H "X-Demo-User-ID: $CAROL" "$@"; }
 jget() { python3 -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 
-ORG=$(as_alice $BASE/organizations | jget 'd["items"][0]["id"]')
+ORG=$(as_alice $BASE/organizations \
+  | jget "next(o[\"id\"] for o in d[\"items\"] if o[\"slug\"]==\"bluestaq\")")
 TEAM=$(as_alice $BASE/organizations/$ORG/teams \
   | jget 'next(t["id"] for t in d["items"] if t["name"]=="Engineering")')
 BOB_MEMBERSHIP=$(as_alice $BASE/organizations/$ORG/members \
