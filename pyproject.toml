@@ -11,7 +11,11 @@ requires-python = ">=3.12,<3.14"
 license = { text = "MIT" }
 authors = [{ name = "Andrew Hale" }]
 dependencies = [
-    "fastapi>=0.115",
+    # FastAPI 0.165.1 calls opentelemetry._logs.get_logger with positional
+    # arguments that opentelemetry-api 1.46 made keyword-only; every request
+    # then fails with a TypeError. Keep the compatible 0.115 line until the
+    # telemetry integration is updated.
+    "fastapi>=0.115,<0.116",
     "uvicorn[standard]>=0.32",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
