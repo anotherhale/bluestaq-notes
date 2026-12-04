@@ -129,6 +129,49 @@ outcome—not Jev. If the provider errors, refuses, returns malformed output, or
 falls below the confidence threshold, show the corresponding abstention reason.
 Never relabel fallback or abstention as a successful decision.
 
+## Verified end-to-end (2026-12-04)
+
+The slice was exercised through HTTP against a local SQLite database seeded with
+the showcase dataset. The configured provider was the deterministic **stub**
+(`DECISIONING_PROVIDER=stub`); this run is **not** a live Jev result.
+
+```bash
+DATABASE_PROVIDER=sqlite DATABASE_URL="sqlite:////tmp/nex81-demo.db" \
+  ENVIRONMENT=development .venv/bin/notes-service init-db --users-only
+DATABASE_PROVIDER=sqlite DATABASE_URL="sqlite:////tmp/nex81-demo.db" \
+  ENVIRONMENT=development .venv/bin/notes-service showcase --reset
+DATABASE_PROVIDER=sqlite DATABASE_URL="sqlite:////tmp/nex81-demo.db" \
+  ENVIRONMENT=development DECISIONING_ENABLED=true DECISIONING_PROVIDER=stub \
+  MULTI_NOTE_CONTEXT_ENABLED=true ASK_JUDGMENT_SCOPE=excerpts \
+  .venv/bin/notes-service serve --host 127.0.0.1 --port 8123
+```
+
+As Alex (`a1111111-1111-4111-8111-111111111111`), the anchor
+`platform-architecture-overview` returned one project (`atlas-platform`), two
+teams, two labels and eight readable related notes. `CI/CD Improvements`
+returned `404` from both `/notes/{id}` and `/notes/{id}/context`.
+
+The review (`?question=sharing_risk_category`) returned
+`provider_mode="stub"`, `scope="excerpts"`, `multi_note=true`,
+`outcome="abstained"` (`low_confidence`), and five included sources with reasons,
+timestamps, and historical status: System Reliability Goals (relationship,
+project, team), Production Release Checklist (relationship, team), Weekly
+Leadership Sync (relationship), Observability Strategy (relationship, team,
+label), and Q4 Engineering Strategy (relationship, project, label, history;
+historical). `Security Review — Authentication` was readable but is absent from
+the disclosed sources. `context_truncated=true` records that the aggregate
+budget shortened the last source's excerpt; each source reports its own
+`excerpt_included`/`excerpt_truncated`.
+
+With `MULTI_NOTE_CONTEXT_ENABLED=false`, the same request returned
+`multi_note=false`, `sources=[]`, and the unchanged single-note field set.
+
+Live System One/Jev was not established. `tools/verify_jev_live.py` was run with
+the environment's `OPENCODE_API_KEY`; every positive case abstained with
+`provider_error`, so no live decision is claimed. Supply a working
+`DECISIONING_SYSTEMONE_*` configuration and repeat the verifier before presenting
+a live result.
+
 ## Security boundaries to explain
 
 - Discovery associations are signals, not grants. A project, team, label, or

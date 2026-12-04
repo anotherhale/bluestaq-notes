@@ -386,6 +386,11 @@ class MultiNoteContextAssembler(UseCase):
         tuple[ContextSource, ...],
         bool,
     ]:
+        # ``truncated`` is the *aggregate* budget signal: it says the total cap,
+        # not a per-note cap, shortened or withheld text. Per-note cuts are
+        # reported on the anchor and each source, so a caller can tell the two
+        # apart. A flag that fired on every per-note cut would be true for almost
+        # every review and would tell a reader nothing.
         truncated = False
         remaining = self._max_total_excerpt_chars
         anchor_excerpt: str | None = None
@@ -397,7 +402,8 @@ class MultiNoteContextAssembler(UseCase):
             anchor_excerpt = plain_text(str(anchor.content), anchor_limit)
             anchor_truncated = plain_text_is_truncated(str(anchor.content), anchor_limit)
             remaining = max(0, remaining - len(anchor_excerpt))
-            truncated = truncated or anchor_truncated
+            if anchor_truncated and anchor_limit < self._max_excerpt_chars:
+                truncated = True
 
         facts: list[tuple[str, DataClassification, str]] = [
             ("note_title", DataClassification.INTERNAL, str(anchor.title)),
@@ -423,19 +429,23 @@ class MultiNoteContextAssembler(UseCase):
             excerpt_included = False
             excerpt_truncated = False
             if scope == SCOPE_EXCERPTS:
-                excerpt = plain_text(str(note.content), self._max_excerpt_chars)
-                excerpt_truncated = plain_text_is_truncated(
-                    str(note.content), self._max_excerpt_chars
-                )
-                if len(excerpt) <= remaining:
+                # Spend whatever is left of the aggregate budget rather than
+                # dropping a source's text whole. The source is already
+                # authorized and disclosed; a shorter excerpt is still evidence.
+                limit = min(self._max_excerpt_chars, remaining)
+                if limit > 0:
+                    excerpt = plain_text(str(note.content), limit)
+                    excerpt_truncated = plain_text_is_truncated(str(note.content), limit)
                     facts.append((f"source_{index}_excerpt", DataClassification.INTERNAL, excerpt))
                     remaining -= len(excerpt)
                     excerpt_included = True
+                    if excerpt_truncated and limit < self._max_excerpt_chars:
+                        truncated = True
                 else:
-                    # The source still contributes metadata; only its text was cut
-                    # by the aggregate budget, and the caller is told so.
+                    # The aggregate budget is spent, so this source contributes
+                    # metadata only. Nothing was sent, so nothing was truncated:
+                    # ``context_truncated`` records the withheld text instead.
                     truncated = True
-                truncated = truncated or excerpt_truncated
 
             facts.extend(
                 (

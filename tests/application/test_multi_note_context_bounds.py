@@ -77,3 +77,88 @@ def test_the_anchor_excerpt_cannot_exceed_the_aggregate_budget() -> None:
     assert anchor.excerpt_truncated is True
     assert sources == ()
     assert truncated is True
+
+
+def _assembler(
+    *, max_excerpt_chars: int, max_total_excerpt_chars: int
+) -> MultiNoteContextAssembler:
+    return MultiNoteContextAssembler(
+        uow_factory=lambda: None,  # type: ignore[arg-type]
+        authorization=object(),  # type: ignore[arg-type]
+        clock=lambda: NOW,  # type: ignore[arg-type]
+        disclosure=object(),  # type: ignore[arg-type]
+        max_excerpt_chars=max_excerpt_chars,
+        max_total_excerpt_chars=max_total_excerpt_chars,
+    )
+
+
+def _note(title: str, content: str) -> Note:
+    note = Note.create(owner_id=OWNER, title=title, content=content)
+    object.__setattr__(note, "updated_at", NOW)
+    return note
+
+
+def test_a_source_excerpt_is_shortened_to_the_remaining_budget() -> None:
+    assembler = _assembler(max_excerpt_chars=200, max_total_excerpt_chars=61)
+    anchor = _note("Anchor", "<p>short anchor</p>")
+    source = _note("Source", "<p>" + ("source text " * 100) + "</p>")
+
+    facts, _, sources, truncated = assembler._facts(
+        anchor=anchor,
+        anchor_historical=False,
+        selected=[(_Candidate(note_id=source.id, reasons={"project:atlas"}, score=80), source)],
+        scope=SCOPE_EXCERPTS,
+        caller_is_owner=True,
+        now=NOW,
+    )
+
+    values = {name: value for name, _, value in facts}
+    assert len(values["source_1_excerpt"]) <= 50
+    assert sources[0].excerpt_included is True
+    assert sources[0].excerpt_truncated is True
+    assert truncated is True
+
+
+def test_a_source_is_metadata_only_once_the_budget_is_spent() -> None:
+    assembler = _assembler(max_excerpt_chars=200, max_total_excerpt_chars=50)
+    # An unbroken anchor consumes the whole budget exactly (bounded_text keeps
+    # the ellipsis inside the limit), leaving nothing for the source.
+    anchor = _note("Anchor", "<p>" + ("x" * 1200) + "</p>")
+    source = _note("Source", "<p>" + ("source text " * 100) + "</p>")
+
+    facts, _, sources, truncated = assembler._facts(
+        anchor=anchor,
+        anchor_historical=False,
+        selected=[(_Candidate(note_id=source.id, reasons={"project:atlas"}, score=80), source)],
+        scope=SCOPE_EXCERPTS,
+        caller_is_owner=True,
+        now=NOW,
+    )
+
+    names = {name for name, _, _ in facts}
+    assert "source_1_excerpt" not in names
+    assert sources[0].excerpt_included is False
+    # Nothing was sent, so nothing was truncated; the aggregate flag carries it.
+    assert sources[0].excerpt_truncated is False
+    assert truncated is True
+
+
+def test_a_per_note_cut_is_not_reported_as_an_aggregate_cut() -> None:
+    assembler = _assembler(max_excerpt_chars=50, max_total_excerpt_chars=1000)
+    anchor = _note("Anchor", "<p>" + ("anchor text " * 100) + "</p>")
+    source = _note("Source", "<p>" + ("source text " * 100) + "</p>")
+
+    _, anchor_source, sources, truncated = assembler._facts(
+        anchor=anchor,
+        anchor_historical=False,
+        selected=[(_Candidate(note_id=source.id, reasons={"project:atlas"}, score=80), source)],
+        scope=SCOPE_EXCERPTS,
+        caller_is_owner=True,
+        now=NOW,
+    )
+
+    # Both excerpts hit the per-note cap, and the aggregate budget was never
+    # exhausted, so ``context_truncated`` stays false.
+    assert anchor_source.excerpt_truncated is True
+    assert sources[0].excerpt_truncated is True
+    assert truncated is False
