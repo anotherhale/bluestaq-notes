@@ -1212,6 +1212,8 @@ class NoteJudgmentResponse(ResponseModel):
     #: mode these are empty: the existing contract is unchanged.
     anchor: ContextSourceResponse | None = None
     sources: list[ContextSourceResponse] = Field(default_factory=list)
+    #: Whether the aggregate excerpt budget shortened or withheld text. Per-source
+    #: ``excerpt_included``/``excerpt_truncated`` say which source was affected.
     context_truncated: bool = False
 
     @classmethod

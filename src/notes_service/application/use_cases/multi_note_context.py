@@ -444,8 +444,10 @@ class MultiNoteContextAssembler(UseCase):
                 else:
                     # The aggregate budget is spent, so this source contributes
                     # metadata only. Nothing was sent, so nothing was truncated:
-                    # ``context_truncated`` records the withheld text instead.
-                    truncated = True
+                    # ``context_truncated`` records the withheld text, and only
+                    # when the note actually had a body to withhold.
+                    if plain_text(str(note.content)).strip():
+                        truncated = True
 
             facts.extend(
                 (

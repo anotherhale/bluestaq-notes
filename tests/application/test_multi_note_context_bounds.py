@@ -113,10 +113,66 @@ def test_a_source_excerpt_is_shortened_to_the_remaining_budget() -> None:
     )
 
     values = {name: value for name, _, value in facts}
-    assert len(values["source_1_excerpt"]) <= 50
+    anchor_excerpt = values["content_excerpt"]
+    source_excerpt = values["source_1_excerpt"]
+    assert len(anchor_excerpt) + len(source_excerpt) <= 61
+    assert len(source_excerpt) <= 61 - len(anchor_excerpt)
     assert sources[0].excerpt_included is True
     assert sources[0].excerpt_truncated is True
     assert truncated is True
+
+
+def test_the_aggregate_budget_is_shared_across_sources() -> None:
+    assembler = _assembler(max_excerpt_chars=200, max_total_excerpt_chars=40)
+    anchor = _note("Anchor", "<p>" + ("a" * 10) + "</p>")
+    notes = [
+        _note("First", "<p>" + ("f" * 600) + "</p>"),
+        _note("Second", "<p>" + ("s" * 600) + "</p>"),
+        _note("Third", "<p>" + ("t" * 600) + "</p>"),
+    ]
+
+    facts, _, sources, truncated = assembler._facts(
+        anchor=anchor,
+        anchor_historical=False,
+        selected=[
+            (_Candidate(note_id=note.id, reasons={"project:atlas"}, score=90 - index), note)
+            for index, note in enumerate(notes)
+        ],
+        scope=SCOPE_EXCERPTS,
+        caller_is_owner=True,
+        now=NOW,
+    )
+
+    values = {name: value for name, _, value in facts}
+    sent = [values.get(f"source_{index}_excerpt", "") for index in (1, 2, 3)]
+    assert len(values["content_excerpt"]) + sum(len(excerpt) for excerpt in sent) <= 40
+    assert sources[0].excerpt_included is True
+    assert sources[0].excerpt_truncated is True
+    assert sources[1].excerpt_included is False
+    assert sources[2].excerpt_included is False
+    assert truncated is True
+
+
+def test_an_empty_source_does_not_report_a_budget_cut() -> None:
+    assembler = _assembler(max_excerpt_chars=200, max_total_excerpt_chars=20)
+    anchor = _note("Anchor", "<p>" + ("a" * 20) + "</p>")
+    source = _note("Empty", "")
+
+    facts, _, sources, truncated = assembler._facts(
+        anchor=anchor,
+        anchor_historical=False,
+        selected=[(_Candidate(note_id=source.id, reasons={"project:atlas"}, score=80), source)],
+        scope=SCOPE_EXCERPTS,
+        caller_is_owner=True,
+        now=NOW,
+    )
+
+    names = {name for name, _, _ in facts}
+    assert "source_1_excerpt" not in names
+    assert sources[0].excerpt_included is False
+    assert sources[0].excerpt_truncated is False
+    # There was no body to withhold, so the aggregate budget cut nothing.
+    assert truncated is False
 
 
 def test_a_source_is_metadata_only_once_the_budget_is_spent() -> None:
