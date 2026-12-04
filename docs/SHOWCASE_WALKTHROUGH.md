@@ -1,68 +1,188 @@
 # Showcase walkthrough
 
-A script for demonstrating Bluestaq Notes on the showcase dataset: who to be,
-what to click, and what each screen proves. It assumes nothing about the
-audience beyond "they have used a notes app".
+A complete, presenter-led walkthrough of Bluestaq Notes using the hand-written
+showcase dataset. It covers the notes workspace, organization administration,
+permission boundaries, evidence-backed Ask Bluestaq, multi-note context, and
+the Jev/System One judgment path.
 
-The data is described in [`DEMO_DATA.md`](DEMO_DATA.md); this file is only the
-*route through it*.
+The seed and persona details are in [`DEMO_DATA.md`](DEMO_DATA.md). The
+permission-aware Jev sequence is also documented in
+[`MULTI_NOTE_CONTEXT.md`](MULTI_NOTE_CONTEXT.md).
 
 ## Before you start
 
+Use the **showcase** dataset, not the generated load-test dataset. It contains
+seven named personas, 36 hand-written notes, the Bluestaq Technologies
+organization, and the curated project/team/label/relationship graph.
+
 ```bash
-# Rebuild the demo database from scratch (development only; refuses to run
-# in production). Seeds notes and the organization, and prints both counts.
-DATABASE_PROVIDER=sqlite DATABASE_URL="sqlite:///./notes.db" ENVIRONMENT=development \
-  .venv/bin/notes-service showcase --reset
+# Development database only; reset deletes application rows.
+DATABASE_PROVIDER=sqlite DATABASE_URL="sqlite:///./notes.db" \
+  ENVIRONMENT=development .venv/bin/notes-service showcase --reset
+
+# Start the API. Keep the same DATABASE_* and ENVIRONMENT settings.
+DATABASE_PROVIDER=sqlite DATABASE_URL="sqlite:///./notes.db" \
+  ENVIRONMENT=development CORS_ALLOW_ORIGINS="http://localhost:5173" \
+  DECISIONING_ENABLED=true \
+  MULTI_NOTE_CONTEXT_ENABLED=true \
+  ASK_JUDGMENT_SCOPE=excerpts \
+  .venv/bin/notes-service serve --host 127.0.0.1 --port 8010
+
+# In another terminal:
+cd frontend
+VITE_API_BASE_URL=http://127.0.0.1:8010 npm run dev
 ```
 
-Start the API (`notes-service serve --port 8010`) and the frontend
-(`npm run dev` in `frontend/`, with `VITE_API_BASE_URL=http://127.0.0.1:8010`).
-Switch identity from the account menu in the header — the selector is built from
-`GET /api/v1/demo/identities`, so every persona below is one click away. The
-**Admin** view is the button next to *List* and *Board* in the header.
+Configure the System One credentials in the local environment (never commit
+them): `DECISIONING_PROVIDER=systemone`,
+`DECISIONING_SYSTEMONE_ENDPOINT`, `DECISIONING_SYSTEMONE_API_KEY`, and
+`DECISIONING_SYSTEMONE_MODEL=jev-1.13-free`. Keep
+`DECISIONING_ENABLED=true`. Use the provider name and timeout settings from
+the deployment configuration. Do not put secrets in shell history, screenshots,
+the demo script, or logs.
 
-Two views to keep straight, because the product keeps them straight:
+**Live-provider preflight is mandatory.** Run the repository's live verification
+(`tools/verify_jev_live.py`) with the same environment the API will use, then
+make one real review through the running Bluestaq Notes UI/API. Confirm that
+the response/telemetry identifies the System One provider and that a real
+decision was returned. A green mocked-transport test, catalog visibility, or
+the default `stub` provider is not proof of a live Jev call. If live verification
+fails or is unavailable, say so and do not present a stub or deterministic
+abstention as a Jev result.
 
-- the **notes** workspace (list, folders, editor, sharing, stars, search);
-- the **admin console** (organizations, members, structure, audit log).
+The identity selector is in the account menu in the header and is backed by
+`GET /api/v1/demo/identities`. The **Admin** view sits beside **List** and
+**Board**. The **Ask** view is available in the primary navigation.
 
-They are separate authorization surfaces. That separation is the story.
+Two authorization surfaces remain distinct:
+- the **notes workspace** controls note access and collaboration;
+- the **admin console** controls organization membership and administration.
+
+Organization membership, team membership, project association, and labels do
+not grant access to note content.
 
 ## The cast
 
 | Be | Identity | Notes demo | Admin demo |
 | --- | --- | --- | --- |
-| Alex Morgan | `a1111111-…` | owns the folder tree, 8 notes, reads 10 shared with him | `org_owner` — everything, including export |
-| Sarah Chen | `a2222222-…` | WRITE on 5, cannot manage sharing | `org_admin` — can reshape the structure |
-| Marcus Johnson | `a3333333-…` | owns product notes, shares one WRITE | `org_member` — read-only |
-| Emily Rodriguez | `a4444444-…` | READ-only on *Platform Architecture Overview* | `org_security_admin` — read + audit, no writes |
-| David Kim | `a5555555-…` | busiest collaborator; 11 stars | `org_member` — reports to Sarah |
+| Alex Morgan | `a1111111-…` | anchor-note owner; folder tree; reads shared notes | `org_owner` — everything, including export |
+| Sarah Chen | `a2222222-…` | owns the private CI/CD note; WRITE on five notes | `org_admin` — can manage the organization |
+| Marcus Johnson | `a3333333-…` | owns product notes; shares one WRITE | `org_member` — read-only |
+| Emily Rodriguez | `a4444444-…` | READ-only on Platform Architecture Overview | `org_security_admin` — read + audit, no writes |
+| David Kim | `a5555555-…` | busy collaborator; 11 stars | `org_member` — reports to Sarah |
 | Olivia Parker | `a6666666-…` | owns notes shared with Alex and Sarah | `org_auditor` — read + audit, no export |
-| James Wilson | `a7777777-…` | external collaborator: small drive, big "shared with me" | no standing at all |
+| James Wilson | `a7777777-…` | external collaborator: small drive, big Shared with me | no organizational standing |
 
-## 1. A member's workspace (2 minutes)
+## 1. Notes workspace and collaboration (2 minutes)
 
-As **Alex**: `My Drive` shows the folder tree (Executive & Strategy, Engineering,
-Architecture, Product Planning, Security & Compliance, Meeting Notes, Research,
-Personal Notes). `All notes` is longer than `My Drive` because it includes what
-others shared with him.
+As **Alex**, show:
+1. **My Drive** and its personal folder tree: Executive & Strategy,
+   Engineering, Architecture, Product Planning, Security & Compliance,
+   Meeting Notes, Research, and Personal Notes.
+2. **All notes**. It is longer than My Drive because it includes notes shared
+   with Alex; folders remain personal organization, not shared project folders.
+3. Open **Platform Architecture Overview**. The rich-text body exercises
+   headings, bold text, lists, a quote, a link, and a code block.
+4. Star the note, open **Starred**, then search for a phrase and show the
+   debounced server-side result filtering.
+5. Open the sharing dialog on a note Alex owns. Explain READ versus WRITE and
+   the owner's ability to grant or revoke access.
 
-Open *Platform Architecture Overview*. The editor shows headings, a list, a
-quote, a link and a code block, so every toolbar control has something to act on.
-Star it; open `Starred`; search for a phrase and watch the result set narrow
-(server-side, debounced).
+Switch to **Emily** and open the same architecture note. Emily has READ:
+the editor is read-only, Share is absent, and a write attempt is rejected.
+A caller who can read but cannot write receives **403**; a caller who cannot
+read a note receives **404**, so the API does not disclose its existence.
 
-Then switch to **Emily** and open the same note. It is read-only, and
-`Share…` is absent: she holds **READ**. Try to save — the API answers **403**,
-because she can see the note and may not write it. That distinction (403 for
-"known but insufficient", 404 for "not yours") is deliberate; see
-[ADR-008](ADR/ADR-008-http-error-semantics.md).
+## 2. Projects, teams, labels, and related notes (3 minutes)
 
-## 2. The admin console (5 minutes)
+Return to **Alex** and reopen **Platform Architecture Overview**.
 
-Stay as **Alex** and press **Admin**. The organization list shows one tenant,
-**Bluestaq Technologies**, with *Your role: Owner*.
+Point out the organization metadata attached to the note:
+- **Project:** Atlas Platform.
+- **Teams:** Platform Engineering and Architecture & Infrastructure.
+- **Labels:** architecture and decision.
+- **Typed relationships:** Q4 Engineering Strategy is updated by the anchor;
+  System Reliability Goals and Data Retention Policy are referenced; related
+  architecture, release, and leadership notes provide additional context.
+
+Open a related note from the context panel. It must navigate through the normal
+authorized note route. Explain that projects, teams, labels, and relationships
+are discovery/organization metadata—not permission grants. The model uses
+organization-scoped projects and reusable labels, existing organization teams,
+and typed directed note-to-note edges.
+
+## 3. Multi-note Jev judgment (3 minutes)
+
+With Alex still selected, open **Platform Architecture Overview** and choose
+**How risky is sharing this note?** in the Jev panel, then select
+**Get a second opinion**.
+
+The panel should make the decision path inspectable:
+- actual provider name and mode;
+- disclosure scope (bounded excerpts for this demo);
+- sources actually included in the decision context;
+- each source's title, modified timestamp, inclusion reason, and whether an
+  excerpt was sent, truncated, or metadata-only;
+- historical status when a note has been superseded or updated.
+
+Call out the distinction between the note context and the external judgment
+context. Alex can read **Security Review — Authentication** because Emily
+shared it READ, so it may be visible as related context; Alex does not own it,
+so the owner-only external-disclosure policy must withhold its text from Jev.
+
+Two negative cases are essential:
+- **CI/CD Improvements** is private to Sarah but linked to the anchor's project
+  and team. It must not appear in Alex's context, the Jev sources, or response
+  metadata. Its title, id, and owner must not leak.
+- **Security Review — Authentication** may appear in Alex's readable related
+  notes, but must not be included in the externally disclosed Jev sources.
+
+Click an included source to open it. Explain that Jev is advisory only: its
+judgment grants no permissions, changes no notes, and does not make the
+authorization decision.
+
+**Truthfulness check:** the UI/API must identify the provider that actually ran.
+Do not say “live Jev” unless the real configured provider completed this request.
+A stub, mocked response, or deterministic fallback is not a live Jev result.
+If the provider abstains, show the abstention and its reason rather than
+relabeling it as a decision.
+
+## 4. Ask Bluestaq — evidence-backed answers (2 minutes)
+
+Open **Ask** and ask:
+
+> What are the biggest unresolved issues across our engineering projects?
+
+Walk through the prioritized themes, quoted source passages, source-derived
+status labels, and citations. Click a citation to open its source note, then ask
+a follow-up question.
+
+Explain the boundaries:
+- Evidence is drawn only from notes the current identity may read; candidates
+  are independently authorized before excerpts are created.
+- Citations navigate through the normal note route and are re-authorized.
+- “Documented open” means a note recorded unfinished work when it was written;
+  it is not live issue-tracker status.
+- Ask Bluestaq's deterministic composer can produce an evidence-backed answer
+  without a model call. Jev judgment and answer composition are separate
+  capabilities; the UI must disclose which provider/composer was used.
+- Conversation state is client-side for the session; reloading clears it.
+
+## 5. Whiteboard / Board view (1 minute)
+
+Switch from **List** to **Board**. Show the note tray and spatial canvas. Drag a
+note onto the board, move or resize a card, change its colour/shape, and use an
+auto-arrange option.
+
+Explain that boards are per-user client-side layouts. A board card is only a
+placement for an existing note; moving or removing a card does not edit or
+delete the note, and a board grants no additional access. Switch identity to
+show that each user has their own boards.
+
+## 6. Organization administration (5 minutes)
+
+As **Alex**, open **Admin**. The organization list shows **Bluestaq
+Technologies**, with Alex's role displayed as Owner.
 
 ### Members
 
@@ -75,16 +195,13 @@ Stay as **Alex** and press **Admin**. The organization list shows one tenant,
 | Marcus Johnson — Product Manager | Member | active | Alex |
 | David Kim — Senior Engineer | Member | active | Sarah |
 
-What to point out: the roster shows **job titles** and **organization roles**
-side by side, and they are different things. David reports to Sarah, so the
-reporting line has two levels rather than a single star.
+Job titles and organization roles are shown side by side but are independent.
+David's reporting line demonstrates a two-level org chart.
 
 ### Structure
 
-A division (**Engineering**) with two departments under it (**Platform**,
-**Architecture**), plus **Product**, **Security & Compliance** and **Executive**.
-Each department holds one team, and each team shows its roster with one **Lead**
-and at least one **Member**:
+Show the Engineering division with Platform and Architecture departments,
+alongside Product, Security & Compliance, and Executive.
 
 | Team | Unit | Lead | Member |
 | --- | --- | --- | --- |
@@ -94,105 +211,89 @@ and at least one **Member**:
 | Security & Compliance | Security | Emily | Sarah |
 | Executive Leadership | Executive | Alex | Olivia |
 
-Three people (Sarah, David, Olivia) appear on two teams, so "a person can be on
-more than one team" is visible rather than asserted.
+Sarah, David, and Olivia each appear on two teams.
 
 ### Audit log
 
-Twenty-seven events, newest first, all attributed to Alex — because the dataset
-was built by the product's own use cases, not written into tables:
+The showcase seed creates 27 audit events through the real organization
+use cases: one organization, six units, five teams, five member invitations,
+and ten team-membership additions. Filter by action, result, or actor. As Alex,
+press **Export** and show the CSV export of the same trail.
 
-| Action | Count |
-| --- | --- |
-| `organization.created` | 1 |
-| `unit.created` | 6 |
-| `team.created` | 5 |
-| `member.invited` | 5 |
-| `team_member.added` | 10 |
+## 7. Separation of duties and authorization (3 minutes)
 
-Filter by action, by result, or by actor. Press **Export** — as the owner Alex
-holds `export_audit` — and the download is a CSV of the same trail.
+Switch identities and show the actual UI/API boundaries:
 
-## 3. Separation of duties (3 minutes)
-
-This is the part that a screenshot cannot show, so do it live.
-
-| Be | Admin view | What it proves |
+| Identity | Admin view | What it proves |
 | --- | --- | --- |
-| **Sarah** (admin) | Members, Structure, Audit log — all editable; Export present | an administrator can run the organization |
-| **Emily** (security admin) | Audit log present, **no create controls**, **no Export** | the security role is read-only in this build |
-| **Olivia** (auditor) | Audit log present, **no Export** | reading a trail is not the same capability as extracting it |
-| **Marcus** (member) | Members and Structure read-only, **no Audit log tab** | membership is not administration |
-| **James** (external) | Empty organization list | a collaborator on a note is not a member of the tenant |
+| Sarah | Members, Structure, Audit log editable; Export present | organization administrator |
+| Emily | Audit log; no create controls or Export | security admin is read-only |
+| Olivia | Audit log; no Export | reading is not exporting |
+| Marcus | Members and Structure read-only; no Audit log | membership is not administration |
+| James | Empty organization list | note collaboration is not tenant membership |
 
-Then try it from the other side — the UI hides what the API refuses, and the API
-refuses anyway:
+If useful, demonstrate the API boundaries:
 
 ```bash
-# 403: a plain member may not create a team.
-curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+# As Marcus: forbidden to create a team (403).
+curl -s -o /dev/null -w '%{http_code}\\n' -X POST \
   -H 'X-Demo-User-ID: a3333333-3333-4333-8333-333333333333' \
   -H 'Content-Type: application/json' \
   -d '{"unit_id":"c0000000-0000-4000-8000-000000000004","name":"Shadow","slug":"shadow"}' \
   http://127.0.0.1:8010/api/v1/organizations/b0000000-0000-4000-8000-000000000001/teams
 
-# 404: the external collaborator cannot tell the tenant exists.
-curl -s -o /dev/null -w '%{http_code}\n' \
+# As James: tenant existence is concealed (404).
+curl -s -o /dev/null -w '%{http_code}\\n' \
   -H 'X-Demo-User-ID: a7777777-7777-4777-8777-777777777777' \
   http://127.0.0.1:8010/api/v1/organizations/b0000000-0000-4000-8000-000000000001
 ```
 
-And the boundary that matters most: **Emily administers security, and still
-cannot read a private note.** As Emily, open nothing of Alex's that was not
-shared with her — *Quarterly Goals* answers **404**. An administrative role is
-not a content key.
+Also show that Emily cannot read Alex's private **Quarterly Goals** note (404).
+An administrative role is not a note-content key.
 
-## 4. Live administrative operations (5 minutes)
+## 8. Live administrative operations (optional, 5 minutes)
 
-Everything below writes a real audit event, which then appears at the top of the
-Audit log. The seed deliberately does not pre-bake these states — you are
-watching the operation, not a fixture.
+These actions create real audit events. Use only if time permits and reset
+afterward if the audience needs the pristine seed:
 
-As **Alex**:
+1. As Alex, change Marcus to Admin, show the new controls and the audit event,
+   then restore Member.
+2. Change David's manager from Sarah to Alex; show the org chart and audit
+   event.
+3. Suspend Sarah, verify the tenant entitlement is removed, then reactivate her.
+4. Create a **Developer Experience** team and add a member; show both audit
+   events.
 
-1. **Change a role.** Members → Marcus → set role to *Admin*. His controls
-   appear; the audit log gains `member.role_changed`. Change it back to *Member*.
-2. **Change a reporting line.** Members → David → *Reports to* → Alex. The org
-   chart moves him out of Sarah's line; the audit log gains
-   `member.manager_changed`.
-3. **Suspend, then reactivate.** Members → Sarah → *Suspend*. Sarah's next
-   request is refused as unauthenticated for the tenant (401) — suspension
-   removes the entitlement, not just a permission. *Reactivate* restores her
-   exactly as she was, and both steps are in the trail.
-4. **Create a team.** Structure → any unit → new team → *Developer Experience*.
-   It appears in the unit with an empty roster; add a member from the roster
-   control. Two more audit events.
+Do not deprovision a persona needed later. Deprovisioning is terminal for this
+seed; use `showcase --reset` to restore the complete demo.
 
-> Deprovisioning is terminal. Do not demonstrate it on a persona you still need
-> for the rest of the walkthrough — reseeding will not reactivate them, because
-> the seeder leaves existing memberships alone. Use `showcase --reset` if you
-> do.
+## What this demo does not claim
 
-## What this demo does *not* claim
-
-- The **security administrator is read-only** in this build. Do not describe it
-  as "can manage security teams": the capability matrix does not grant it.
-- An organization has **no description field** — slug, name and status only.
-  The "what is this organization" text lives in the docs, not in a fake field.
-- **James is not a member.** There is no external-collaborator role; the product
-  models him through note sharing.
-- The **audit trail is dated at seed time**, not backdated over weeks. It is a
-  record of the seeding that actually ran.
-- Boards are per-user and client-side ([ADR-010](ADR/ADR-010-whiteboard-client-side.md));
-  a card never mutates a note.
+- A stub, mocked transport, or deterministic fallback is not live Jev.
+- Jev is a bounded advisory decision provider, not an authorization engine or
+  free-form answer composer.
+- Project/team/label membership and note relationships do not grant read access.
+- Emily's security administrator role is read-only in this build.
+- An organization has no description field; it has slug, name, status, and
+  version.
+- James is not a tenant member; he collaborates through note sharing only.
+- The audit trail is dated at seed time, not fabricated across prior weeks.
+- Boards are per-user and client-side; board cards do not mutate notes.
+- Ask Bluestaq's “documented open” status is source-derived, not live tracker
+  state.
 
 ## Where to look in the code
 
 | Layer | File |
 | --- | --- |
-| Dataset (units, teams, roster) | `src/notes_service/infrastructure/db/showcase_organization.py` |
-| Seeding, reset | `src/notes_service/infrastructure/db/showcase_seed.py` |
-| CLI (`showcase`, `--reset`, `--now`) | `src/notes_service/cli.py` |
+| Showcase notes and personas | `src/notes_service/infrastructure/db/showcase_content.py` |
+| Organization units, teams, roster | `src/notes_service/infrastructure/db/showcase_organization.py` |
+| Project/team/label/relationship graph | `src/notes_service/infrastructure/db/showcase_note_context.py` |
+| Showcase seed and reset | `src/notes_service/infrastructure/db/showcase_seed.py` |
 | Role matrix | `src/notes_service/domain/organization/value_objects.py` |
+| Multi-note context | `src/notes_service/application/use_cases/multi_note_context.py` |
+| Jev/System One provider | `src/notes_service/infrastructure/decisioning/stateful_factory.py` |
+| Ask Bluestaq | `docs/ASK_BLUESTAQ.md` |
 | Admin console | `frontend/src/admin/AdminConsole.tsx` and siblings |
-| Tests | `tests/persistence/test_showcase_organization.py`, `tests/api/test_showcase_organization_api.py` |
+| Multi-note UI | `frontend/src/notes/` context components |
+| Tests | `tests/persistence/test_showcase_seed.py`, `tests/api/test_showcase_permissions.py`, and focused context/provider tests |
