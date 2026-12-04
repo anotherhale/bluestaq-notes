@@ -1,4 +1,4 @@
-"""The showcase organization: one tenant, five units, five teams, six members.
+"""The showcase organization: one tenant, seven units, six teams, six members.
 
 The showcase dataset in :mod:`notes_service.infrastructure.db.showcase_content`
 answers "what does a populated workspace look like?". It says nothing about the

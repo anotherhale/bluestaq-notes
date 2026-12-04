@@ -319,3 +319,71 @@ def test_disabled_multi_note_context_keeps_the_single_note_contract(
     assert body["anchor"] is None
     assert body["sources"] == []
     assert body["context_truncated"] is False
+
+
+# -- the NEX-81 demo scenarios ----------------------------------------------
+
+_SQUADRON_RUNBOOK_V2 = str(showcase_note_id("incident-response-runbook-v2"))
+
+
+def test_the_architecture_anchor_related_set_is_pinned(make_client: object) -> None:
+    with make_client() as client:  # type: ignore[operator]
+        response = client.get(f"/api/v1/notes/{_ANCHOR}/context", headers=_as("alex"))
+    assert response.status_code == 200, response.text
+    related = {item["title"]: item for item in response.json()["related"]}
+    assert set(related) == {
+        "Production Release Checklist",
+        "Weekly Leadership Sync",
+        "Security Review — Authentication",
+        "Observability Strategy",
+        "Q4 Engineering Strategy",
+        "Data Retention Policy",
+        "System Reliability Goals",
+        "Quarterly Goals",
+    }
+    assert related["Q4 Engineering Strategy"]["historical"] is True
+    assert related["Security Review — Authentication"]["caller_permission"] == "read"
+    assert "CI/CD Improvements" not in related
+
+
+def test_the_squadron_runbook_context_shows_supersedes_and_derived_from(
+    make_client: object,
+) -> None:
+    with make_client() as client:  # type: ignore[operator]
+        response = client.get(
+            f"/api/v1/notes/{_SQUADRON_RUNBOOK_V2}/context", headers=_as("sarah")
+        )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert {item["name"] for item in body["projects"]} == {"Squadron Operations"}
+    assert {item["name"] for item in body["teams"]} == {"Squadron Operations"}
+    assert {item["name"] for item in body["labels"]} == {"Incident", "Runbook"}
+    related = {item["title"]: item for item in body["related"]}
+    assert related["Incident Response Runbook — v1"]["relationship"] == "supersedes"
+    assert related["Incident Response Runbook — v1"]["historical"] is True
+    assert related["Incident Response Retrospective"]["relationship"] == "derived_from"
+    assert related["Incident Response Retrospective"]["historical"] is False
+
+
+def test_the_squadron_runbook_jev_includes_both_related_notes(
+    make_client: object,
+) -> None:
+    with make_client() as client:  # type: ignore[operator]
+        response = client.post(
+            f"/api/v1/decisioning/notes/{_SQUADRON_RUNBOOK_V2}/review"
+            "?question=sharing_risk_category",
+            headers=_as("sarah"),
+        )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["multi_note"] is True
+    assert body["provider_mode"] == "stub"
+    sources = {item["title"]: item for item in body["sources"]}
+    assert set(sources) == {
+        "Incident Response Runbook — v1",
+        "Incident Response Retrospective",
+    }
+    assert sources["Incident Response Runbook — v1"]["historical"] is True
+    assert sources["Incident Response Runbook — v1"]["excerpt_included"] is True
+    assert sources["Incident Response Retrospective"]["excerpt_included"] is True
+
