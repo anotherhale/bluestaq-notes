@@ -72,7 +72,9 @@ interface FakeOrganization extends Organization {
   members: string[];
 }
 
-interface FakeTeam extends Team {}
+interface FakeTeam extends Team {
+  members: string[];
+}
 
 interface FakeTeamPermission extends TeamPermission {
   note_id: string;
@@ -172,12 +174,13 @@ export class FakeApiClient implements NotesApi {
   }
 
   /** Seed an active team in an organization. */
-  seedTeam(organizationId: string, name: string): FakeTeam {
+  seedTeam(organizationId: string, name: string, members: string[] = []): FakeTeam {
     const team: FakeTeam = {
       id: nextId("team"),
       organization_id: organizationId,
       name,
       status: "active",
+      members: [...members],
     };
     this.teams.push(team);
     return team;
@@ -273,10 +276,27 @@ export class FakeApiClient implements NotesApi {
   }
 
   private levelFor(noteId: string, userId: string): "read" | "write" | null {
-    const grant = this.permissions.find(
+    const direct = this.permissions.find(
       (permission) => permission.note_id === noteId && permission.user_id === userId,
     );
-    return grant ? grant.permission : null;
+    const teamGrants = this.teamPermissions.filter((permission) => {
+      if (permission.note_id !== noteId) return false;
+      const team = this.teams.find(
+        (candidate) => candidate.id === permission.team_id && candidate.status === "active",
+      );
+      if (!team || !team.members.includes(userId)) return false;
+      const organization = this.organizations.find(
+        (candidate) =>
+          candidate.id === team.organization_id &&
+          candidate.status === "active" &&
+          candidate.members.includes(userId),
+      );
+      return organization !== undefined;
+    });
+    if (direct?.permission === "write" || teamGrants.some((grant) => grant.permission === "write")) {
+      return "write";
+    }
+    return direct || teamGrants.length > 0 ? "read" : null;
   }
 
   private canRead(noteId: string, userId: string): boolean {
@@ -482,9 +502,9 @@ export class FakeApiClient implements NotesApi {
       (candidate) => candidate.id === organizationId && candidate.members.includes(userId),
     );
     if (!organization) throw notFound();
-    const items = this.teams.filter(
-      (team) => team.organization_id === organizationId && team.status === "active",
-    );
+    const items = this.teams
+      .filter((team) => team.organization_id === organizationId && team.status === "active")
+      .map(({ id, organization_id, name, status }) => ({ id, organization_id, name, status }));
     return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
   }
 
@@ -496,7 +516,12 @@ export class FakeApiClient implements NotesApi {
     if (note.owner_id !== userId) throw forbidden("only the note owner may view permissions");
     const items = this.teamPermissions
       .filter((permission) => permission.note_id === noteId)
-      .map(({ note_id: _noteId, ...permission }) => permission);
+      .map((permission) => ({
+        team_id: permission.team_id,
+        permission: permission.permission,
+        granted_by: permission.granted_by,
+        created_at: permission.created_at,
+      }));
     return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
   }
 
@@ -556,8 +581,12 @@ export class FakeApiClient implements NotesApi {
       created_at: ISO,
     };
     this.teamPermissions.push(permission);
-    const { note_id: _noteId, ...result } = permission;
-    return result;
+    return {
+      team_id: permission.team_id,
+      permission: permission.permission,
+      granted_by: permission.granted_by,
+      created_at: permission.created_at,
+    };
   }
 
   async revokeTeamPermission(noteId: string, teamId: string): Promise<void> {
