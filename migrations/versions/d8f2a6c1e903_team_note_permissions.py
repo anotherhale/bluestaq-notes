@@ -14,6 +14,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
+from notes_service.infrastructure.db.base import UTCDateTime
+
 revision: str = "d8f2a6c1e903"
 down_revision: str | None = "f3a8c1d47e92"
 branch_labels: str | Sequence[str] | None = None
@@ -41,7 +43,7 @@ def upgrade() -> None:
         sa.Column("team_id", sa.Uuid(), nullable=False),
         sa.Column("permission", sa.String(length=16), nullable=False),
         sa.Column("granted_by", sa.Uuid(), nullable=False),
-        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.Column("created_at", UTCDateTime(), nullable=False),
         sa.CheckConstraint(
             "permission IN ('read','write')",
             name=op.f("ck_team_note_permissions_permission_valid"),
