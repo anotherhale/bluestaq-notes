@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -49,6 +49,22 @@ describe("NoteContextPanel", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Q4 Engineering Strategy" }));
     expect(onOpenNote).toHaveBeenCalledWith("related-1");
+  });
+
+  it("renders nothing when the note has no organization context", async () => {
+    const { api, noteId } = await clientWithNote();
+    const getContext = vi.spyOn(api, "getNoteContext");
+    const { container } = render(
+      <NoteContextPanel api={api} noteId={noteId} onOpenNote={() => undefined} />,
+    );
+
+    await waitFor(() => expect(getContext).toHaveBeenCalledWith(noteId));
+    await act(async () => {
+      await getContext.mock.results[0]?.value;
+    });
+
+    // The fake's default context is empty, so the panel stays out of the way.
+    expect(container.querySelector(".note-context")).toBeNull();
   });
 
   it("marks a note that another note has superseded", async () => {

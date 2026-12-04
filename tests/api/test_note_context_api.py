@@ -274,9 +274,12 @@ def test_jev_includes_multiple_authorized_sources_and_excludes_private_notes(
     assert "Security Review — Authentication" not in titles
 
     # Every included source states at least one reason and a timestamp. The
-    # aggregate excerpt budget can cut the last source's text while keeping its
-    # metadata, and the response says so rather than pretending it was sent.
-    assert any(source["excerpt_included"] for source in body["sources"])
+    # aggregate budget shortens the last source's excerpt rather than dropping
+    # it whole; under the old behavior the last source would be excluded.
+    assert all(source["excerpt_included"] for source in body["sources"])
+    last = body["sources"][-1]
+    assert last["excerpt_included"] is True
+    assert last["excerpt_truncated"] is True
     for source in body["sources"]:
         assert source["reasons"]
         assert source["updated_at"]
