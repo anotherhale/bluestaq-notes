@@ -10,8 +10,8 @@ import uuid
 from datetime import datetime
 from typing import Any, cast
 
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy import delete as sql_delete
-from sqlalchemy import func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
@@ -235,6 +235,30 @@ class SqlAlchemyExternalIdentityRepository:
         )
 
 
+def _accessible_note_ids(uid: uuid.UUID, active_team_uuids: list[uuid.UUID]) -> Select[uuid.UUID]:
+    """The single visibility predicate shared by note listing and counting.
+
+    Keeping one query is load-bearing: if the list and count drift, ``meta.total``
+    can describe rows the page withholds, leaking existence and a wrong count.
+    A team grant widens visibility only when the note and team share a tenant.
+    """
+    return (
+        select(NoteRow.id)
+        .outerjoin(NotePermissionRow, NotePermissionRow.note_id == NoteRow.id)
+        .outerjoin(TeamNotePermissionRow, TeamNotePermissionRow.note_id == NoteRow.id)
+        .outerjoin(TeamRow, TeamRow.id == TeamNotePermissionRow.team_id)
+        .where(
+            (NoteRow.owner_id == uid)
+            | (NotePermissionRow.user_id == uid)
+            | (
+                TeamNotePermissionRow.team_id.in_(active_team_uuids)
+                & (TeamRow.organization_id == NoteRow.organization_id)
+            )
+        )
+        .distinct()
+    )
+
+
 class SqlAlchemyNoteRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -335,27 +359,11 @@ class SqlAlchemyNoteRepository:
         team_ids: set[TeamId] | None = None,
     ) -> list[Note]:
         uid = _as_uuid(user_id)
-        # A note is accessible if the user owns it or holds any permission.
-        # DISTINCT collapses the (owner + redundant grant) case so a note never
-        # appears twice. The permission join is used *only* to widen visibility
-        # for the caller; it is scoped to the caller's own user id, so another
-        # user's grants can never surface a note here.
+        # A note is accessible if the user owns it or holds any permission. The
+        # permission joins only widen visibility for the caller's own id, so
+        # another user's grants can never surface a note here.
         active_team_uuids = [_as_uuid(team_id) for team_id in (team_ids or set())]
-        accessible = (
-            select(NoteRow.id)
-            .outerjoin(NotePermissionRow, NotePermissionRow.note_id == NoteRow.id)
-            .outerjoin(TeamNotePermissionRow, TeamNotePermissionRow.note_id == NoteRow.id)
-            .outerjoin(TeamRow, TeamRow.id == TeamNotePermissionRow.team_id)
-            .where(
-                (NoteRow.owner_id == uid)
-                | (NotePermissionRow.user_id == uid)
-                | (
-                    TeamNotePermissionRow.team_id.in_(active_team_uuids)
-                    & (TeamRow.organization_id == NoteRow.organization_id)
-                )
-            )
-            .distinct()
-        )
+        accessible = _accessible_note_ids(uid, active_team_uuids)
         stmt = select(NoteRow).where(NoteRow.id.in_(accessible))
         stmt = self._apply_filters(
             stmt, uid=uid, query=query, view=view, folder_id=folder_id, starred_only=starred_only
@@ -381,17 +389,7 @@ class SqlAlchemyNoteRepository:
     ) -> int:
         uid = _as_uuid(user_id)
         active_team_uuids = [_as_uuid(team_id) for team_id in (team_ids or set())]
-        accessible = (
-            select(NoteRow.id)
-            .outerjoin(NotePermissionRow, NotePermissionRow.note_id == NoteRow.id)
-            .outerjoin(TeamNotePermissionRow, TeamNotePermissionRow.note_id == NoteRow.id)
-            .where(
-                (NoteRow.owner_id == uid)
-                | (NotePermissionRow.user_id == uid)
-                | TeamNotePermissionRow.team_id.in_(active_team_uuids)
-            )
-            .distinct()
-        )
+        accessible = _accessible_note_ids(uid, active_team_uuids)
         # ``view``/``query``/``folder``/``starred`` filters must apply to the
         # *outer* query over NoteRow, so build the filtered note query and count
         # its rows. Counting must use the same filters as listing, or pagination

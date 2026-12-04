@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
+import uuid
 
+from fastapi.testclient import TestClient
+from sqlalchemy import update
+from sqlalchemy.orm import Session, sessionmaker
+
+from notes_service.infrastructure.db.models import NoteRow
 from tests.conftest import ALICE, BOB, CAROL, auth_headers
 
 
@@ -76,6 +81,38 @@ def grant_team(client: TestClient, note_id: str, team_id: str, permission: str =
     return response.json()
 
 
+def agent_token(client: TestClient, owner: str, runtime_identity: str) -> str:
+    """Register an agent for ``owner`` and mint a tool-gateway token for ``read_note``."""
+    registered = client.post(
+        "/api/v1/agents",
+        headers=auth_headers(owner),
+        json={
+            "display_name": "Team reader",
+            "runtime_identity": runtime_identity,
+            "capabilities": ["read_note"],
+        },
+    )
+    assert registered.status_code == 201, registered.text
+    delegation = client.post(
+        f"/api/v1/agents/{registered.json()['id']}/delegations",
+        headers=auth_headers(owner),
+        json={"capabilities": ["read_note"]},
+    )
+    assert delegation.status_code == 201, delegation.text
+    token = client.post(
+        f"/api/v1/agents/delegations/{delegation.json()['id']}/tokens",
+        headers=auth_headers(owner),
+        json={
+            "capabilities": ["read_note"],
+            "audience": "tool-gateway",
+            "ttl_seconds": 300,
+        },
+    )
+    assert token.status_code == 201, token.text
+    secret: str = token.json()["secret"]
+    return secret
+
+
 class TestTeamNoteSharing:
     def test_active_team_member_can_read_explicitly_shared_note(self, client: TestClient) -> None:
         team = create_team(client)
@@ -90,6 +127,7 @@ class TestTeamNoteSharing:
         listing = client.get("/api/v1/notes", headers=auth_headers(BOB))
         assert listing.status_code == 200
         assert note_id in {item["id"] for item in listing.json()["items"]}
+        assert listing.json()["meta"]["total"] == 1
 
     def test_team_membership_alone_does_not_grant_note_access(self, client: TestClient) -> None:
         team = create_team(client, role="team_lead")
@@ -220,6 +258,15 @@ class TestTeamNoteSharing:
         assert len(listed_again.json()["items"]) == 1
         assert listed_again.json()["items"][0]["permission"] == "write"
 
+        downgraded = grant_team(client, note_id, team["team_id"], "read")
+        assert downgraded["permission"] == "read"
+        assert (
+            client.get(
+                f"/api/v1/notes/{note_id}/permissions/teams", headers=auth_headers(ALICE)
+            ).json()["items"][0]["permission"]
+            == "read"
+        )
+
         revoked = client.delete(
             f"/api/v1/notes/{note_id}/permissions/teams/{team['team_id']}",
             headers=auth_headers(ALICE),
@@ -252,3 +299,68 @@ class TestTeamNoteSharing:
         )
 
         assert response.status_code == 422, response.text
+
+    def test_tenant_mismatched_grant_grants_no_access_and_is_not_counted(
+        self, client: TestClient, session_factory: sessionmaker[Session]
+    ) -> None:
+        """A team grant only widens visibility inside the note's tenant.
+
+        Grant creation already rejects a cross-tenant team, so this simulates a
+        corrupted binding (a note whose ``organization_id`` no longer matches
+        the granted team). The read, the listing, and the pagination total must
+        all agree that the note is inaccessible: if ``count_accessible`` forgot
+        the tenant guard it would report a total the listing withholds, leaking
+        both existence and a wrong page count.
+        """
+        team = create_team(client)
+        note_id = create_note(client)
+        grant_team(client, note_id, team["team_id"], "read")
+
+        with session_factory() as session:
+            session.execute(
+                update(NoteRow).where(NoteRow.id == uuid.UUID(note_id)).values(organization_id=None)
+            )
+            session.commit()
+
+        assert client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB)).status_code == 404
+
+        listing = client.get("/api/v1/notes", headers=auth_headers(BOB))
+        assert listing.status_code == 200
+        body = listing.json()
+        assert note_id not in {item["id"] for item in body["items"]}
+        assert body["meta"]["total"] == len(body["items"])
+
+    def test_delegated_agent_reads_only_what_its_delegator_can(self, client: TestClient) -> None:
+        """Jev/agent retrieval inherits the delegator's authority, never more."""
+        team = create_team(client)
+        note_id = create_note(client)
+        grant_team(client, note_id, team["team_id"], "read")
+
+        member_secret = agent_token(client, BOB, "svc-team-member")
+        member = client.post(
+            "/api/v1/agents/tools/invoke",
+            headers={"Authorization": f"Bearer {member_secret}"},
+            json={
+                "tool": "read_note",
+                "arguments": {"note_id": note_id},
+                "idempotency_key": "member-read",
+            },
+        )
+        assert member.status_code == 200, member.text
+        assert member.json()["status"] == "succeeded"
+        assert member.json()["output"]["note"]["title"] == "Team-only evidence"
+
+        outsider_secret = agent_token(client, CAROL, "svc-team-outsider")
+        outsider = client.post(
+            "/api/v1/agents/tools/invoke",
+            headers={"Authorization": f"Bearer {outsider_secret}"},
+            json={
+                "tool": "read_note",
+                "arguments": {"note_id": note_id},
+                "idempotency_key": "outsider-read",
+            },
+        )
+        assert outsider.status_code == 404, outsider.text
+        assert outsider.json()["error"]["code"] == "not_found"
+        assert "Team-only evidence" not in outsider.text
+        assert "confidential body" not in outsider.text

@@ -75,6 +75,31 @@ owner/collaborator matrix. The enterprise target model is documented in
 - Listing collaborators is owner-only (WRITE collaborators cannot enumerate the
   share list).
 
+### Team grants
+
+Team sharing is a second, explicit grant type ([ADR-019](ADR/ADR-019-team-note-sharing.md)):
+
+- Only the owner may grant, update, list, or revoke a team grant. A team grant
+  names one team and a READ or WRITE level.
+- **A grant is not access by itself.** Effective access additionally requires
+  current, active state: the caller's team membership, the caller's organization
+  membership, the team status, the organization status, and a tenant match
+  between the note and the team.
+- Membership in a team — including team-lead status — and organization
+  owner/admin status never grant note content by themselves.
+- Removing or suspending a membership, archiving a team, or
+  suspending/archiving the organization removes access on the next request.
+  Demo authentication may reject a suspended member with `401` before the note
+  policy runs; either way no content is returned.
+- WRITE permits reading and updating content only. It does not permit delete,
+  move, or permission administration (`403` for a caller who can read).
+- Cross-tenant grants are rejected (`422`); a note and a team must belong to the
+  same organization.
+- Single-note reads, list/search results, pagination totals, and agent/Jev tool
+  calls all use the same effective-access predicate. Filtering happens in the
+  repository query before pagination, so inaccessible notes do not leak through
+  titles, snippets, ids, counts, or agent context.
+
 ## Inaccessible-resource semantics (information disclosure)
 
 To prevent enumeration of other users' private notes, an authenticated caller

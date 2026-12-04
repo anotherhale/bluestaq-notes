@@ -33,12 +33,20 @@ from notes_service.infrastructure.db.demo_content import (
     build_demo_dataset,
 )
 from notes_service.infrastructure.db.models import UserRow
+from notes_service.infrastructure.db.organization_repositories import (
+    SqlAlchemyOrganizationMembershipRepository,
+    SqlAlchemyOrganizationRepository,
+    SqlAlchemyOrganizationUnitRepository,
+    SqlAlchemyTeamMembershipRepository,
+    SqlAlchemyTeamRepository,
+)
 from notes_service.infrastructure.db.repositories import (
     SqlAlchemyExternalIdentityRepository,
     SqlAlchemyFolderRepository,
     SqlAlchemyNotePermissionRepository,
     SqlAlchemyNoteRepository,
     SqlAlchemyNoteStarRepository,
+    SqlAlchemyTeamNotePermissionRepository,
     SqlAlchemyUserRepository,
 )
 
@@ -90,17 +98,65 @@ def seed_demo_data(session: Session, *, now: datetime | None = None) -> DemoData
     notes_repo = SqlAlchemyNoteRepository(session)
     permissions_repo = SqlAlchemyNotePermissionRepository(session)
     stars_repo = SqlAlchemyNoteStarRepository(session)
+    organizations_repo = SqlAlchemyOrganizationRepository(session)
+    units_repo = SqlAlchemyOrganizationUnitRepository(session)
+    teams_repo = SqlAlchemyTeamRepository(session)
+    organization_memberships_repo = SqlAlchemyOrganizationMembershipRepository(session)
+    team_memberships_repo = SqlAlchemyTeamMembershipRepository(session)
+    team_permissions_repo = SqlAlchemyTeamNotePermissionRepository(session)
+
+    # The tenant structure must exist before a note can be bound to it or a
+    # team grant can reference a team.
+    if dataset.organization is not None and organizations_repo.get(dataset.organization.id) is None:
+        organizations_repo.add(dataset.organization)
+    if (
+        dataset.organization_unit is not None
+        and units_repo.get(dataset.organization_unit.id) is None
+    ):
+        units_repo.add(dataset.organization_unit)
+    for team in dataset.teams:
+        if teams_repo.get(team.id) is None:
+            teams_repo.add(team)
 
     for folder in dataset.folders:
         if folders_repo.get(folder.id) is None:
             folders_repo.add(folder)
 
     for note in dataset.notes:
-        if notes_repo.get(note.id) is None:
+        existing = notes_repo.get(note.id)
+        if existing is None:
             notes_repo.add(note)
+            if note.organization_id is not None:
+                notes_repo.save_organization(note)
+        elif note.organization_id is not None and existing.organization_id != note.organization_id:
+            # A team share binds the note to its tenant; the binding is not an
+            # access grant. Rewrite only when it differs, so a re-seed does not
+            # bump ``updated_at`` (and reorder "recently updated") every restart.
+            notes_repo.save_organization(note)
+
+    for membership in dataset.organization_memberships:
+        if (
+            organization_memberships_repo.get_for_user(
+                membership.organization_id, UserId(membership.user_id)
+            )
+            is None
+        ):
+            organization_memberships_repo.add(membership)
+
+    for team_membership in dataset.team_memberships:
+        if (
+            team_memberships_repo.get_for_user(
+                team_membership.team_id, UserId(team_membership.user_id)
+            )
+            is None
+        ):
+            team_memberships_repo.add(team_membership)
 
     for permission in dataset.permissions:
         permissions_repo.upsert(permission)
+
+    for team_permission in dataset.team_permissions:
+        team_permissions_repo.upsert(team_permission)
 
     for star in dataset.stars:
         stars_repo.add(star.note_id, star.user_id)

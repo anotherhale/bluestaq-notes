@@ -397,10 +397,17 @@ for the demo selector.
 Beyond the users, seeding generates a realistic, internally consistent graph so
 the service looks like a real multi-team deployment:
 
-- **Teams** are a *data grouping*, not a domain entity (the schema has no teams
-  table — see ADR-002). A team is expressed through sharing: each team lead owns
-  a `"<Team> — team hub"` note shared **WRITE** with every member, plus assorted
-  1:1 shares in both directions, and a few cross-team shares.
+- **Organizations and teams** are first-class. Seeding creates one organization
+  (`bluestaq`), a `Teams` unit, and the four teams (Engineering, Product,
+  Design, Operations) with active memberships. Each team lead owns a
+  `"<Team> — team hub"` note; the hub carries an **explicit team WRITE grant**
+  in addition to direct member shares, so the Share dialog and
+  `GET/POST/DELETE /notes/{id}/permissions/teams` have real data. Membership
+  alone never grants a read — only the explicit grant does. See
+  [`docs/API.md`](docs/API.md#organizations-and-teams) and
+  [ADR-019](docs/ADR/ADR-019-team-note-sharing.md).
+- **Direct shares** still form a web: 1:1 READ/WRITE grants in both directions
+  and a few cross-team shares.
 - **Notes**: each active user owns 20–50 notes (meeting notes, design docs,
   runbooks, retros, 1:1s) with HTML bodies drawn from realistic templates.
 - **Folders**: three per user (e.g. Meetings, Runbooks, Roadmap).
@@ -474,6 +481,85 @@ echo "Stale PUT (expect 409): $(as_alice -o /dev/null -w '%{http_code}' -X PUT \
 
 > Note: step 12's note version is 2 after Bob's edit. If you re-run the block,
 > use the current version from a fresh `GET`.
+
+## 12b. Team sharing walkthrough
+
+The seeded tenant makes this reproducible: Alice owns the `bluestaq`
+organization, Bob is an **Engineering** member, and Carol is in **Product**.
+Every line prints the expected status or boolean.
+
+```bash
+BASE=http://127.0.0.1:8000/api/v1
+ALICE=11111111-1111-1111-1111-111111111111
+BOB=22222222-2222-2222-2222-222222222222
+CAROL=33333333-3333-3333-3333-333333333333
+as_alice() { curl -s -H "X-Demo-User-ID: $ALICE" "$@"; }
+as_bob()   { curl -s -H "X-Demo-User-ID: $BOB"   "$@"; }
+as_carol() { curl -s -H "X-Demo-User-ID: $CAROL" "$@"; }
+jget() { python3 -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
+
+ORG=$(as_alice $BASE/organizations \
+  | jget "next(o[\"id\"] for o in d[\"items\"] if o[\"slug\"]==\"bluestaq\")")
+TEAM=$(as_alice $BASE/organizations/$ORG/teams \
+  | jget 'next(t["id"] for t in d["items"] if t["name"]=="Engineering")')
+BOB_MEMBERSHIP=$(as_alice $BASE/organizations/$ORG/members \
+  | jget "next(m[\"id\"] for m in d[\"items\"] if m[\"user_id\"]==\"$BOB\")")
+
+# A. Owner creates a note and grants the Engineering team READ.
+NID=$(as_alice -X POST -H 'Content-Type: application/json' \
+  -d '{"title":"Team-only","content":"secret"}' $BASE/notes | jget 'd["id"]')
+echo "grant team READ (expect 201): $(as_alice -o /dev/null -w '%{http_code}' -X POST \
+  -H 'Content-Type: application/json' -d "{\"team_id\":\"$TEAM\",\"permission\":\"read\"}" \
+  $BASE/notes/$NID/permissions/teams)"
+
+# B. An active team member can read it and it appears in their list.
+echo "Bob GET (expect 200): $(as_bob -o /dev/null -w '%{http_code}' $BASE/notes/$NID)"
+echo "Bob list has note (expect True): $(as_bob $BASE/notes \
+  | jget "any(n['id']=='$NID' for n in d['items'])")"
+
+# C. READ cannot update.
+echo "Bob PUT w/ READ (expect 403): $(as_bob -o /dev/null -w '%{http_code}' -X PUT \
+  -H 'Content-Type: application/json' -d '{"title":"x","content":"y","version":1}' \
+  $BASE/notes/$NID)"
+
+# D/E. Upgrade to WRITE; Bob can now update content.
+as_alice -X POST -H 'Content-Type: application/json' \
+  -d "{\"team_id\":\"$TEAM\",\"permission\":\"write\"}" \
+  $BASE/notes/$NID/permissions/teams >/dev/null
+echo "Bob PUT w/ WRITE (expect 200): $(as_bob -o /dev/null -w '%{http_code}' -X PUT \
+  -H 'Content-Type: application/json' -d '{"title":"edited","content":"by bob","version":1}' \
+  $BASE/notes/$NID)"
+
+# F. WRITE cannot delete or manage permissions.
+echo "Bob DELETE (expect 403): $(as_bob -o /dev/null -w '%{http_code}' -X DELETE $BASE/notes/$NID)"
+echo "Bob manage grants (expect 403): $(as_bob -o /dev/null -w '%{http_code}' \
+  $BASE/notes/$NID/permissions/teams)"
+
+# G. A non-member cannot retrieve it, in the list or in search.
+echo "Carol GET (expect 404): $(as_carol -o /dev/null -w '%{http_code}' $BASE/notes/$NID)"
+echo "Carol search hit (expect False): $(as_carol "$BASE/notes?q=Team-only" \
+  | jget "any(n['id']=='$NID' for n in d['items'])")"
+
+# H. Revoke the team grant; access disappears.
+as_alice -o /dev/null -X DELETE $BASE/notes/$NID/permissions/teams/$TEAM
+echo "Bob GET after revoke (expect 404): $(as_bob -o /dev/null -w '%{http_code}' $BASE/notes/$NID)"
+
+# I. Re-grant, then suspend Bob's org membership: access disappears at once.
+as_alice -X POST -H 'Content-Type: application/json' \
+  -d "{\"team_id\":\"$TEAM\",\"permission\":\"read\"}" \
+  $BASE/notes/$NID/permissions/teams >/dev/null
+as_alice -o /dev/null -X POST $BASE/organizations/$ORG/members/$BOB_MEMBERSHIP/suspend
+echo "Bob GET after suspension (expect 404): $(as_bob -o /dev/null -w '%{http_code}' \
+  $BASE/notes/$NID)"
+as_alice -o /dev/null -X POST $BASE/organizations/$ORG/members/$BOB_MEMBERSHIP/reactivate
+```
+
+Team membership alone is never enough: repeat step B against a note Alice did
+**not** grant to the team and Bob still receives `404`. The same holds for a
+team lead, an organization admin, and a note merely *associated* with a team —
+only the explicit grant in step A confers access. See
+[`docs/API.md`](docs/API.md#organizations-and-teams) for the full endpoint
+inventory.
 
 ## 13. Security decisions
 

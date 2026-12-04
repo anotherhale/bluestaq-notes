@@ -8,16 +8,22 @@ the authorization rules.
 Two properties matter and are both guaranteed here:
 
 * **Determinism.** Everything is derived from a SHA-256 counter-based generator
-  seeded by stable strings, so the same code produces byte-identical data on
-  every machine and every run. We deliberately avoid the ``random`` module
-  (whose method output is not contractually stable across Python versions) and
-  derive every identifier with :func:`uuid.uuid5`, so note/folder/permission ids
-  are stable and reseeding is idempotent.
-* **No schema invention.** "Teams" are a *demo grouping* that shapes the sharing
-  graph — the domain has no Team entity and the assignment's schema has no teams
-  table. A team is expressed purely through data: a lead owns a "team hub" note
-  shared with the members, plus assorted 1:1 shares. This keeps the model honest
-  rather than adding a first-class concept the product does not have.
+  seeded by stable strings, so the same code produces the same identifiers and
+  note content on every machine and every run. We deliberately avoid the
+  ``random`` module (whose method output is not contractually stable across
+  Python versions) and derive every identifier with :func:`uuid.uuid5`, so
+  note/folder/permission/tenant ids are stable and reseeding is idempotent.
+  Note timestamps come from the supplied ``now``; tenant and membership rows use
+  the wall clock at construction, so timestamps are not part of the determinism
+  guarantee.
+* **No schema invention.** "Teams" are now a first-class domain concept
+  (``organizations`` → ``organization_units`` → ``teams``, with memberships),
+  and the demo graph seeds a real organization, its unit, its teams, and the
+  memberships that connect them. Team note access is still expressed as an
+  *explicit* grant (:class:`TeamNotePermission`); membership alone never grants
+  a read. The lead's "team hub" note keeps its direct shares and additionally
+  carries a team grant, so the Share dialog and team-permission endpoints have
+  real data to show.
 
 The module builds **domain objects only**; persistence is the job of
 :mod:`notes_service.infrastructure.db.seed`.
@@ -35,11 +41,32 @@ from notes_service.domain.notes.folder import Folder
 from notes_service.domain.notes.note import Note
 from notes_service.domain.notes.permission import NotePermission, NotePermissionId
 from notes_service.domain.notes.star import NoteStar
+from notes_service.domain.notes.team_permission import (
+    TeamNotePermission,
+    TeamNotePermissionId,
+)
 from notes_service.domain.notes.value_objects import (
     FolderId,
     NoteId,
     NoteTitle,
     PermissionLevel,
+)
+from notes_service.domain.organization.entities import (
+    Organization,
+    OrganizationMembership,
+    OrganizationUnit,
+    Team,
+    TeamMembership,
+)
+from notes_service.domain.organization.value_objects import (
+    OrganizationId,
+    OrganizationMembershipId,
+    OrganizationRole,
+    OrganizationUnitId,
+    OrgUnitType,
+    TeamId,
+    TeamMembershipId,
+    TeamRole,
 )
 
 # --------------------------------------------------------------------------
@@ -56,7 +83,8 @@ class DemoUserSpec:
     # A stable UUID makes curl examples and docs reproducible.
     id: str
     status: UserStatus = UserStatus.ACTIVE
-    # The demo team this user belongs to (a data grouping, not a domain entity).
+    # The demo team this user belongs to. The team is a real domain entity
+    # (see DEMO_TEAMS / DEMO_ORGANIZATION) whose membership is seeded below.
     team: str | None = None
 
 
@@ -178,6 +206,11 @@ DEMO_TEAMS: tuple[DemoTeam, ...] = (
 MIN_NOTES_PER_USER = 20
 MAX_NOTES_PER_USER = 50
 
+# The demo tenant. Stable slug/name so the walkthrough and docs are reproducible.
+DEMO_ORGANIZATION_SLUG = "bluestaq"
+DEMO_ORGANIZATION_NAME = "Bluestaq"
+DEMO_UNIT_NAME = "Teams"
+
 
 # --------------------------------------------------------------------------
 # Deterministic generator
@@ -189,6 +222,11 @@ _NAMESPACE = uuid.UUID("6f6f6f6f-0000-4000-8000-000000000000")
 def _uid(*parts: object) -> uuid.UUID:
     """A stable UUID derived from ``parts`` (reproducible across runs)."""
     return uuid.uuid5(_NAMESPACE, ":".join(str(part) for part in parts))
+
+
+def _slug(value: str) -> str:
+    """A deterministic slug for the demo org/unit/team names."""
+    return "-".join("".join(c.lower() if c.isalnum() else " " for c in value).split())
 
 
 class _Rng:
@@ -239,6 +277,16 @@ class DemoDataset:
     notes: tuple[Note, ...]
     permissions: tuple[NotePermission, ...]
     stars: tuple[NoteStar, ...]
+    # Real tenant structure: one organization, one unit, its teams, and the
+    # memberships that connect the demo users to them. Team note access is an
+    # explicit grant; these rows are what make the Share dialog's team picker
+    # and the team-permission endpoints meaningful in a fresh demo.
+    organization: Organization | None = None
+    organization_unit: OrganizationUnit | None = None
+    teams: tuple[Team, ...] = ()
+    organization_memberships: tuple[OrganizationMembership, ...] = ()
+    team_memberships: tuple[TeamMembership, ...] = ()
+    team_permissions: tuple[TeamNotePermission, ...] = ()
 
 
 _TOPICS: tuple[str, ...] = (
@@ -458,9 +506,73 @@ def build_demo_dataset(*, now: datetime | None = None) -> DemoDataset:
     folders: list[Folder] = []
     notes: list[Note] = []
     permissions: list[NotePermission] = []
+    team_permissions: list[TeamNotePermission] = []
     stars: list[NoteStar] = []
 
     notes_by_email: dict[str, list[Note]] = {}
+
+    # -- tenant structure -------------------------------------------------
+    # One organization with a single "Teams" unit, and one real team per
+    # DEMO_TEAMS entry. Memberships are seeded from the same roster, so the
+    # Share dialog's team picker is populated on a fresh install.
+    organization = Organization.create(
+        slug=DEMO_ORGANIZATION_SLUG,
+        name=DEMO_ORGANIZATION_NAME,
+        organization_id=OrganizationId(str(_uid("organization", DEMO_ORGANIZATION_SLUG))),
+    )
+    organization_unit = OrganizationUnit.create(
+        organization_id=organization.id,
+        name=DEMO_UNIT_NAME,
+        slug=_slug(DEMO_UNIT_NAME),
+        unit_type=OrgUnitType.DEPARTMENT,
+        unit_id=OrganizationUnitId(str(_uid("unit", DEMO_ORGANIZATION_SLUG, DEMO_UNIT_NAME))),
+    )
+    teams_by_name: dict[str, Team] = {}
+    demo_team_specs = {demo_team.name: demo_team for demo_team in DEMO_TEAMS}
+    for demo_team in DEMO_TEAMS:
+        teams_by_name[demo_team.name] = Team.create(
+            organization_id=organization.id,
+            unit_id=organization_unit.id,
+            name=demo_team.name,
+            slug=_slug(demo_team.name),
+            team_id=TeamId(str(_uid("team", demo_team.name))),
+        )
+
+    owner_email = DEMO_USERS[0].email
+    organization_memberships: list[OrganizationMembership] = []
+    team_memberships: list[TeamMembership] = []
+    for spec in DEMO_USERS:
+        if spec.status is not UserStatus.ACTIVE:
+            # A suspended user cannot authenticate, so seeding a membership
+            # would only create a dangling identity in the roster.
+            continue
+        organization_memberships.append(
+            OrganizationMembership.grant(
+                organization_id=organization.id,
+                user_id=UserId(spec.id),
+                role=(
+                    OrganizationRole.ORG_OWNER
+                    if spec.email == owner_email
+                    else OrganizationRole.ORG_MEMBER
+                ),
+                membership_id=OrganizationMembershipId(str(_uid("orgm", spec.email))),
+            )
+        )
+        if spec.team is None:
+            continue
+        team_entity = teams_by_name[spec.team]
+        team_memberships.append(
+            TeamMembership.grant(
+                team_id=team_entity.id,
+                user_id=str(spec.id),
+                role=(
+                    TeamRole.TEAM_LEAD
+                    if demo_team_specs[spec.team].lead_email == spec.email
+                    else TeamRole.TEAM_MEMBER
+                ),
+                membership_id=TeamMembershipId(str(_uid("tm", team_entity.name, spec.email))),
+            )
+        )
 
     for spec in active:
         rng = _Rng(f"user:{spec.email}")
@@ -519,6 +631,21 @@ def build_demo_dataset(*, now: datetime | None = None) -> DemoDataset:
         lead_id = _user_id(team.lead_email)
         hub = lead_notes[0]
         hub.title = NoteTitle(f"{team.name} — team hub")
+        # Bind the hub to the tenant and add an explicit team grant, in
+        # addition to the direct member shares below. The grant is what the
+        # Share dialog lists under "Teams with access"; membership alone would
+        # not be enough for a member to read it.
+        hub.organization_id = organization.id
+        team_entity = teams_by_name[team.name]
+        team_permissions.append(
+            TeamNotePermission(
+                id=TeamNotePermissionId(str(_uid("teamperm", hub.id, team_entity.id))),
+                note_id=hub.id,
+                team_id=team_entity.id,
+                level=PermissionLevel.WRITE,
+                granted_by=lead_id,
+            )
+        )
         for member_email in team.member_emails:
             member_id = _user_id(member_email)
             permissions.append(_permission(hub.id, member_id, PermissionLevel.WRITE, lead_id))
@@ -548,6 +675,12 @@ def build_demo_dataset(*, now: datetime | None = None) -> DemoDataset:
         notes=tuple(notes),
         permissions=tuple(permissions),
         stars=tuple(stars),
+        organization=organization,
+        organization_unit=organization_unit,
+        teams=tuple(teams_by_name[name] for name in teams_by_name),
+        organization_memberships=tuple(organization_memberships),
+        team_memberships=tuple(team_memberships),
+        team_permissions=tuple(team_permissions),
     )
 
 
@@ -568,7 +701,10 @@ def _permission(
 
 
 __all__ = [
+    "DEMO_ORGANIZATION_NAME",
+    "DEMO_ORGANIZATION_SLUG",
     "DEMO_TEAMS",
+    "DEMO_UNIT_NAME",
     "DEMO_USERS",
     "MAX_NOTES_PER_USER",
     "MIN_NOTES_PER_USER",
