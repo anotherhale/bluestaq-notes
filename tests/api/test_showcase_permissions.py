@@ -279,8 +279,71 @@ class TestRevocation:
         assert client.get(f"/api/v1/notes/{note_id}", headers=_as("emily")).status_code == 404
 
 
+class TestAtlasEvidenceGrants:
+    """READ/WRITE semantics on the release-readiness corpus, through the routes."""
+
+    def test_write_grant_allows_content_but_not_delete_move_or_sharing(
+        self, client: TestClient, showcase: None, session_factory: sessionmaker[Session]
+    ) -> None:
+        note_id = _note_id("Checksum Job Results", session_factory)
+        current = client.get(f"/api/v1/notes/{note_id}", headers=_as("priya")).json()
+        assert current["caller_permission"] == "write"
+
+        update = client.put(
+            f"/api/v1/notes/{note_id}",
+            headers=_as("priya"),
+            json={
+                "title": "Checksum Job Results",
+                "content": "<p>Updated by the WRITE collaborator.</p>",
+                "version": current["version"],
+            },
+        )
+        assert update.status_code == 200
+        assert update.json()["version"] == current["version"] + 1
+        owner_view = client.get(f"/api/v1/notes/{note_id}", headers=_as("david")).json()
+        assert "Updated by the WRITE collaborator" in owner_view["content"]
+
+        assert client.delete(f"/api/v1/notes/{note_id}", headers=_as("priya")).status_code == 403
+        assert (
+            client.post(
+                f"/api/v1/notes/{note_id}/permissions",
+                headers=_as("priya"),
+                json={"user_id": IDS["james"], "permission": "read"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.patch(
+                f"/api/v1/notes/{note_id}/folder",
+                headers=_as("priya"),
+                json={"folder_id": None},
+            ).status_code
+            == 403
+        )
+
+    def test_read_grant_allows_reading_but_not_updating(
+        self, client: TestClient, showcase: None, session_factory: sessionmaker[Session]
+    ) -> None:
+        note_id = _note_id("Write Performance Test Results", session_factory)
+        for persona in ("david", "priya"):
+            current = client.get(f"/api/v1/notes/{note_id}", headers=_as(persona)).json()
+            assert current["caller_permission"] == "read"
+            response = client.put(
+                f"/api/v1/notes/{note_id}",
+                headers=_as(persona),
+                json={
+                    "title": "hijacked",
+                    "content": "<p>x</p>",
+                    "version": current["version"],
+                },
+            )
+            assert response.status_code == 403, persona
+        owner_view = client.get(f"/api/v1/notes/{note_id}", headers=_as("sarah")).json()
+        assert owner_view["title"] == "Write Performance Test Results"
+
+
 class TestDemoDiscovery:
-    def test_identities_endpoint_lists_the_seven_personas(
+    def test_identities_endpoint_lists_the_eight_personas(
         self, client: TestClient, showcase: None
     ) -> None:
         response = client.get("/api/v1/demo/identities")

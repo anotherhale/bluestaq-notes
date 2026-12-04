@@ -44,12 +44,12 @@ def test_seed_creates_projects_labels_team_links_and_typed_relationships(
     seeded_showcase: None, session_factory: sessionmaker[Session]
 ) -> None:
     with session_factory() as session:
-        assert _count(session, ProjectRow) == 3
-        assert _count(session, LabelRow) == 8
-        assert _count(session, NoteProjectRow) == 11
-        assert _count(session, NoteTeamRow) == 13
-        assert _count(session, NoteLabelRow) == 18
-        assert _count(session, NoteRelationshipRow) == 11
+        assert _count(session, ProjectRow) == 4
+        assert _count(session, LabelRow) == 13
+        assert _count(session, NoteProjectRow) == 29
+        assert _count(session, NoteTeamRow) == 35
+        assert _count(session, NoteLabelRow) == 56
+        assert _count(session, NoteRelationshipRow) == 39
 
         types = set(session.execute(select(NoteRelationshipRow.relationship_type)).scalars())
         assert types == {
@@ -63,12 +63,12 @@ def test_seed_creates_projects_labels_team_links_and_typed_relationships(
 
 def test_seed_is_idempotent(seeded_showcase: None, session_factory: sessionmaker[Session]) -> None:
     again = seed_showcase_note_context(session_factory, now=_REFERENCE)
-    assert again.projects == 3
-    assert again.labels == 8
-    assert again.relationships == 11
+    assert again.projects == 4
+    assert again.labels == 13
+    assert again.relationships == 39
     with session_factory() as session:
-        assert _count(session, NoteProjectRow) == 11
-        assert _count(session, NoteRelationshipRow) == 11
+        assert _count(session, NoteProjectRow) == 29
+        assert _count(session, NoteRelationshipRow) == 39
 
 
 def test_anchor_has_project_team_and_label_associations(

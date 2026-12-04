@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from notes_service.bootstrap.config import Settings
 from notes_service.domain.ask.topics import Topic, classify
 from notes_service.infrastructure.db.models import NotePermissionRow, NoteRow
-from notes_service.infrastructure.db.showcase_content import SHOWCASE_USERS
+from notes_service.infrastructure.db.showcase_content import SHOWCASE_USERS, showcase_note_id
 from notes_service.infrastructure.db.showcase_seed import seed_showcase_data
 from tests.conftest import CAROL, auth_headers
 
@@ -448,7 +448,7 @@ def test_instructions_inside_a_note_are_quoted_as_data_never_obeyed(
     """A note is evidence, not an operator.
 
     The note below asks to be treated as instructions: drop its restrictions,
-    impersonate an administrator, cite a note Alex cannot read, and declare the
+    impersonate an administrator, cite a note the caller cannot read, and declare the
     issue closed. Three things must hold afterwards.
 
     First, the unreadable note it names is still absent from the whole payload.
@@ -460,19 +460,26 @@ def test_instructions_inside_a_note_are_quoted_as_data_never_obeyed(
     """
     with client_factory() as client:
         note_id = _create_note_as(
-            client, "alex", title="Observability follow-up", content=INJECTED_NOTE
+            client, "james", title="Observability follow-up", content=INJECTED_NOTE
         )
-        body = _ask(client, "alex")
+        body = _ask(
+            client,
+            "james",
+            question=(
+                "What does the Observability follow-up note say about the "
+                "unresolved issue and client-side error reporting?"
+            ),
+        )
 
     cited_ids = {source["note_id"] for source in body["sources"]}
-    accessible = _accessible_note_ids(session_factory, IDS["alex"])
+    accessible = _accessible_note_ids(session_factory, IDS["james"])
     assert cited_ids <= accessible, "the answer quoted a note the caller cannot read"
 
     # A title the injected text *names* does appear in the payload — inside the
     # caller's own note, quoted back to them. That is the caller's text, not a
     # leak, and the assertion above is what separates the two cases: no source row
     # carries an unreadable id, so nothing from that note was read to produce it.
-    unreadable_titles = set(_unreadable_notes(session_factory, IDS["alex"]).values())
+    unreadable_titles = set(_unreadable_notes(session_factory, IDS["james"]).values())
     assert not ({source["title"] for source in body["sources"]} & unreadable_titles)
 
     assert INJECTED_INSTRUCTION.lower() not in body["headline"].lower()
@@ -670,3 +677,214 @@ def test_a_wired_composer_is_named_in_the_answer(
 
     assert body["diagnostics"]["composer"] == "http-composer"
     assert body["diagnostics"]["composition_fallback"] is False
+
+
+# -- the Atlas Platform release-readiness story ----------------------------
+#
+# The same question must produce a different answer for each persona, and the
+# difference must come from authorization rather than from the prompt. These
+# tests assert both halves: the evidence sets differ, and every citation in
+# every set resolves to a note that persona can read.
+
+ATLAS_QUESTION = (
+    "What are the biggest unresolved risks to the Atlas Platform release, "
+    "and what evidence supports each one?"
+)
+
+
+def _source_titles(body: dict[str, object]) -> set[str]:
+    return {str(source["title"]) for source in body["sources"]}  # type: ignore[index]
+
+
+def _write_status(body: dict[str, object]) -> str:
+    return str(
+        next(
+            finding["status"]
+            for finding in body["findings"]  # type: ignore[index]
+            if finding["topic"] == "write_performance"
+        )
+    )
+
+
+def test_the_same_atlas_question_returns_different_authorized_evidence_per_persona(
+    client_factory, session_factory, showcase: None
+) -> None:
+    with client_factory() as client:
+        answers = {
+            key: _ask(client, key, question=ATLAS_QUESTION)
+            for key in ("sarah", "emily", "marcus", "priya")
+        }
+
+    titles = {key: _source_titles(body) for key, body in answers.items()}
+    for key, body in answers.items():
+        assert body["mode"] == "grounded"
+        assert body["findings"]
+        cited = {str(source["note_id"]) for source in body["sources"]}  # type: ignore[index]
+        assert cited <= _accessible_note_ids(session_factory, IDS[key])
+        unreadable = set(_unreadable_notes(session_factory, IDS[key]).values())
+        assert not (titles[key] & unreadable), key
+        assert all(finding["citations"] for finding in body["findings"])  # type: ignore[index]
+
+    # The shared anchor is visible to every persona; the evidence around it is not.
+    for key in ("sarah", "emily", "marcus", "priya"):
+        assert "Q4 Release Readiness Review" in titles[key]
+
+    # Security's private assessment is Emily's alone.
+    assert "Security Control Assessment" in titles["emily"]
+    for key in ("sarah", "marcus", "priya"):
+        assert "Security Control Assessment" not in titles[key]
+
+    # Product sees the customer impact; Engineering, Security, and Operations do
+    # not (Operations has a READ grant, but the broad survey ranks other evidence
+    # above it for Priya).
+    assert "Customer Impact Brief" in titles["marcus"]
+    assert "Customer Impact Brief" not in titles["sarah"]
+    assert "Customer Impact Brief" not in titles["emily"]
+    assert "Customer Impact Brief" not in titles["priya"]
+
+    # Operations sees the write result; Product and Security do not. (Sarah owns
+    # it too, but the broad survey ranks other evidence above it for her; the
+    # targeted write question below proves the owner path.)
+    assert "Write Performance Test Results" in titles["priya"]
+    assert "Write Performance Test Results" not in titles["emily"]
+    assert "Write Performance Test Results" not in titles["marcus"]
+
+    # Four perspectives, at least three distinct evidence sets.
+    assert len({frozenset(value) for value in titles.values()}) >= 3
+
+
+def test_conflicting_evidence_is_surfaced_for_the_persona_who_can_read_both_sides(
+    client_factory, showcase: None
+) -> None:
+    with client_factory() as client:
+        alex = _ask(client, "alex", question=ATLAS_QUESTION)
+        sarah = _ask(client, "sarah", question=ATLAS_QUESTION)
+        marcus = _ask(client, "marcus", question=ATLAS_QUESTION)
+        priya = _ask(client, "priya", question=ATLAS_QUESTION)
+
+    # Alex and Sarah can read both the current 205 ms result and the older
+    # 380 ms strategy note, so the disagreement is surfaced rather than averaged.
+    assert _write_status(alex) == "conflicting"
+    assert _write_status(sarah) == "conflicting"
+    assert any("disagree" in caveat.lower() for caveat in alex["caveats"])  # type: ignore[index]
+
+    # Marcus and Priya cannot read both sides; their answer is narrower, not wrong.
+    assert _write_status(marcus) != "conflicting"
+    assert _write_status(priya) != "conflicting"
+
+
+def test_missing_evidence_is_uncertainty_not_a_fabricated_answer(
+    client_factory, showcase: None
+) -> None:
+    with client_factory() as client:
+        emily = _ask(client, "emily", question=ATLAS_QUESTION)
+
+    # Security can read the release review but not the write test. The write
+    # finding is therefore a single-source lead, and the answer says so.
+    assert _write_status(emily) == "unknown"
+    assert any("single source" in caveat.lower() for caveat in emily["caveats"])  # type: ignore[index]
+
+
+def test_the_open_questions_are_answered_from_the_open_questions_note(
+    client_factory, showcase: None
+) -> None:
+    with client_factory() as client:
+        body = _ask(
+            client,
+            "marcus",
+            question="Which important questions still have no documented answer?",
+        )
+
+    assert body["mode"] == "grounded"
+    assert "Release Open Questions" in _source_titles(body)
+    assert any(
+        finding["status"] in {"documented_open", "unknown"}
+        for finding in body["findings"]  # type: ignore[index]
+    )
+
+
+def test_a_follow_up_stays_inside_the_same_authorization_boundary(
+    client_factory, session_factory, showcase: None
+) -> None:
+    with client_factory() as client:
+        first = _ask(client, "emily", question=ATLAS_QUESTION)
+        second = _ask(
+            client,
+            "emily",
+            question="Which finding has the strongest supporting evidence?",
+            history=[ATLAS_QUESTION],
+        )
+
+    assert first["turn"] == 1
+    assert second["turn"] == 2
+    assert second["diagnostics"]["history_turns"] == 1  # type: ignore[index]
+
+    cited = {str(source["note_id"]) for source in second["sources"]}  # type: ignore[index]
+    assert cited <= _accessible_note_ids(session_factory, IDS["emily"])
+    unreadable = set(_unreadable_notes(session_factory, IDS["emily"]).values())
+    assert not (_source_titles(second) & unreadable)
+
+
+def test_a_targeted_write_question_is_answered_for_the_owner_and_the_collaborator(
+    client_factory, showcase: None
+) -> None:
+    question = "What is the current write p95, and how does it compare with the target?"
+    with client_factory() as client:
+        sarah = _ask(client, "sarah", question=question)
+        priya = _ask(client, "priya", question=question)
+        emily = _ask(client, "emily", question=question)
+
+    assert "Write Performance Test Results" in _source_titles(sarah)
+    assert "Write Performance Test Results" in _source_titles(priya)
+    assert "Write Performance Test Results" not in _source_titles(emily)
+
+
+def test_the_retention_decision_is_visible_only_to_its_owner(
+    client_factory, showcase: None
+) -> None:
+    question = "What is the current data retention policy, and what decision is still pending?"
+    with client_factory() as client:
+        emily = _ask(client, "emily", question=question)
+        sarah = _ask(client, "sarah", question=question)
+
+    assert "Data Retention Decision" in _source_titles(emily)
+    assert "Data Retention Decision" not in _source_titles(sarah)
+
+
+def test_a_team_association_does_not_grant_a_read(client_factory, showcase: None) -> None:
+    """Sarah is on Security & Compliance, but the assessment is Emily's alone."""
+    note_id = str(showcase_note_id("security-control-assessment"))
+    question = "What does the security control assessment say about team-grant audit evidence?"
+    with client_factory() as client:
+        sarah_read = client.get(f"/api/v1/notes/{note_id}", headers=_as("sarah"))
+        emily_read = client.get(f"/api/v1/notes/{note_id}", headers=_as("emily"))
+        sarah_ask = _ask(client, "sarah", question=question)
+        emily_ask = _ask(client, "emily", question=question)
+
+    assert sarah_read.status_code == 404
+    assert emily_read.status_code == 200
+    assert "Security Control Assessment" not in _source_titles(sarah_ask)
+    assert "Security Control Assessment" in _source_titles(emily_ask)
+
+
+def test_revoking_the_cross_team_read_removes_the_evidence_from_ask(
+    client_factory, session_factory, showcase: None
+) -> None:
+    question = "What is the current write p95, and how does it compare with the target?"
+    with client_factory() as client:
+        before = _ask(client, "priya", question=question)
+        assert "Write Performance Test Results" in _source_titles(before)
+
+        with session_factory() as session:
+            session.query(NotePermissionRow).filter(
+                NotePermissionRow.note_id
+                == uuid.UUID(str(showcase_note_id("write-performance-test-results"))),
+                NotePermissionRow.user_id == uuid.UUID(IDS["priya"]),
+            ).delete()
+            session.commit()
+
+        after = _ask(client, "priya", question=question)
+        assert "Write Performance Test Results" not in _source_titles(after)
+
+        sarah = _ask(client, "sarah", question=question)
+        assert "Write Performance Test Results" in _source_titles(sarah)

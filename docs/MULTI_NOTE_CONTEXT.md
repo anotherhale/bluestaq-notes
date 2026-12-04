@@ -196,3 +196,14 @@ a live result.
 
 Multi-note context does not itself change disclosure scope. Keep the switches
 explicit and verify the actual provider before the presentation.
+
+## The Atlas story
+
+`docs/DEMO_DATA.md` (Anchor 3) and `docs/SHOWCASE_WALKTHROUGH.md` (section 10)
+document the release-readiness corpus and the per-persona Ask sequence. The
+same invariants apply: team association is discovery only, the private
+`Security Control Assessment` stays unreadable to Sarah despite her security
+team membership, and a readable-but-not-owned retention decision stays out of
+Jev's disclosure. Team-level note grants are tracked in **#88** and are not part
+of this branch; the walkthrough uses direct user grants for the positive sharing
+flow.

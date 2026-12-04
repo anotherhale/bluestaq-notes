@@ -402,12 +402,16 @@ for the demo selector.
 Beyond the users, seeding generates a realistic, internally consistent graph so
 the service looks like a real multi-team deployment:
 
-- **Teams** in the generated set are a *data grouping* that shapes sharing, not
-  tenant rows: each team lead owns a `"<Team> — team hub"` note shared **WRITE**
-  with every member, plus assorted 1:1 shares in both directions, and a few
-  cross-team shares. The product now has first-class organizations and teams;
-  the **showcase** set seeds those (see `docs/DEMO_DATA.md`), while this
-  generated set stays a pure note graph.
+- **Teams** are first-class organization objects. The merged `main` line has
+  explicit team-level note grants (`POST/DELETE /notes/{id}/permissions/teams`,
+  ADR-019): membership alone never grants a read, and a grant is evaluated
+  against current active membership on every request. This branch is based on
+  `ai-dev` and does not yet carry that integration (#88), so its generated set
+  still shapes sharing through direct grants and the `"<Team> — team hub"`
+  convention, while the **showcase** set seeds the real organization, units,
+  teams, and memberships that the team-sharing UI will use once #88 lands. The
+  showcase corpus deliberately includes note/team associations; association
+  alone is never treated as an access grant. See `docs/DEMO_DATA.md`.
 - **Agents**: two registered agents (Alice's read-only research assistant and
   Bob's drafting assistant) with narrowed delegations. No token is issued — a
   token is a bearer secret and must never ship in a demo database.
@@ -628,8 +632,8 @@ runs, in order:
 2. **Apply migrations** — `alembic upgrade head`.
 3. **Seed the demo dataset** — users + generated content, idempotent, controlled
    by `SEED_DEMO_USERS` (default `true`). Set `SEED_SHOWCASE_DATA=true` to seed
-   the hand-written showcase dataset instead (seven personas, thirty-six notes,
-   and one organization with six units, five teams, six members and a real
+   the hand-written showcase dataset instead (eight personas, fifty-seven notes,
+   and one organization with nine units, eight teams, seven members and a real
    audit trail; see [`docs/DEMO_DATA.md`](docs/DEMO_DATA.md) and
    [`docs/SHOWCASE_WALKTHROUGH.md`](docs/SHOWCASE_WALKTHROUGH.md)). The two are
    mutually exclusive in the entrypoint — showcase wins — because the identity

@@ -12,7 +12,7 @@ permission-aware Jev sequence is also documented in
 ## Before you start
 
 Use the **showcase** dataset, not the generated load-test dataset. It contains
-seven named personas, 36 hand-written notes, the Bluestaq Technologies
+eight named personas, 57 hand-written notes, the Bluestaq Technologies
 organization, and the curated project/team/label/relationship graph.
 
 ```bash
@@ -66,11 +66,12 @@ not grant access to note content.
 | Be | Identity | Notes demo | Admin demo |
 | --- | --- | --- | --- |
 | Alex Morgan | `a1111111-…` | anchor-note owner; folder tree; reads shared notes | `org_owner` — everything, including export |
-| Sarah Chen | `a2222222-…` | owns the private CI/CD note; WRITE on five notes | `org_admin` — can manage the organization |
+| Sarah Chen | `a2222222-…` | owns the private CI/CD note; WRITE on six notes | `org_admin` — can manage the organization |
 | Marcus Johnson | `a3333333-…` | owns product notes; shares one WRITE | `org_member` — read-only |
 | Emily Rodriguez | `a4444444-…` | READ-only on Platform Architecture Overview | `org_security_admin` — read + audit, no writes |
-| David Kim | `a5555555-…` | busy collaborator; 11 stars | `org_member` — reports to Sarah |
+| David Kim | `a5555555-…` | busy collaborator; 16 stars | `org_member` — reports to Sarah |
 | Olivia Parker | `a6666666-…` | owns notes shared with Alex and Sarah | `org_auditor` — read + audit, no export |
+| Priya Nair | `a8888888-…` | Operations lead; migration evidence and a WRITE on checksums | `org_member` — read-only |
 | James Wilson | `a7777777-…` | external collaborator: small drive, big Shared with me | no organizational standing |
 
 ## 1. Notes workspace and collaboration (2 minutes)
@@ -210,15 +211,18 @@ alongside Product, Security & Compliance, and Executive.
 | Product Management | Product | Marcus | Olivia |
 | Security & Compliance | Security | Emily | Sarah |
 | Executive Leadership | Executive | Alex | Olivia |
+| Squadron Operations | Squadron | Sarah | David |
+| Operations | Operations | Priya | David |
+| Design | Design | Olivia | Marcus |
 
-Sarah, David, and Olivia each appear on two teams.
+Sarah and David each appear on four teams, Olivia on three, and Marcus on two.
 
 ### Audit log
 
-The showcase seed creates 27 audit events through the real organization
-use cases: one organization, six units, five teams, five member invitations,
-and ten team-membership additions. Filter by action, result, or actor. As Alex,
-press **Export** and show the CSV export of the same trail.
+The showcase seed creates 40 audit events through the real organization
+use cases: one organization, nine units, eight teams, six member invitations,
+and sixteen team-membership additions. Filter by action, result, or actor. As
+Alex, press **Export** and show the CSV export of the same trail.
 
 ## 7. Separation of duties and authorization (3 minutes)
 
@@ -281,12 +285,70 @@ her delegation omits update. Point out that:
 Do not issue a token during the demo; that would create a real credential in a
 database you may hand to someone else.
 
+## 10. Atlas Platform release-readiness story (5 minutes)
+
+This is the multi-user Ask Bluestaq sequence. It uses the **Q4 Release Readiness
+Review** anchor and the 18-note Atlas corpus. Run it against the real frontend
+and backend, not a fake client.
+
+1. **Alex — the chair.** Open **Q4 Release Readiness Review**. The context panel
+   shows the Atlas project, five teams, the release/risk labels, and the related
+   evidence. **Historical Release Review** is marked historical; **Data
+   Retention Decision** is visible because Emily shared it READ. Open **Ask** and
+   ask *"What are the biggest unresolved risks to the Atlas Platform release, and
+   what evidence supports each one?"* The write finding is **conflicting**: Alex
+   can read both the current 205 ms result and the older 380 ms strategy.
+2. **Sarah — Engineering.** Switch to Sarah and ask the same question. She sees
+   the write result, the checksum, and the migration plan. She does **not** see
+   Emily's **Security Control Assessment**, even though she is a member of the
+   Security & Compliance team. Paste the assessment's URL into the address bar:
+   the note route answers **404**. That is the team-association invariant.
+3. **Emily — Security.** Switch to Emily and ask the same question. She sees the
+   security assessment, the identity evidence, and the retention decision; she
+   does not see the write result or the customer brief. The write finding is
+   **unknown** rather than invented.
+4. **Marcus — Product.** Switch to Marcus. He sees the customer impact brief and
+   the open questions; the security assessment and the write result stay out.
+5. **Priya — Operations.** Switch to Priya. She sees the migration plan, the
+   checksum result (WRITE), and the write result (READ). Open **Checksum Job
+   Results** and edit it: the save succeeds. **Delete**, **Move**, and **Share**
+   are refused (403). Open **Write Performance Test Results**: it is read-only.
+6. **Direct-grant lifecycle (the available sharing flow).** As Sarah, open
+   **Write Performance Test Results** → **Share…**. Priya already has READ.
+   Revoke it, switch to Priya, and ask the targeted question *"What is the
+   current write p95, and how does it compare with the target?"* — the write
+   result is gone from her evidence. Re-grant READ and it returns. This is the
+   direct-user grant path; it is the same owner-managed route the UI uses.
+7. **Association is not access.** As Sarah, open **Attachment Scope
+   Verification** (linked to Operations): **404**. As David (an Operations
+   member): **404**. As Priya (the owner): **200**. Repeat for **Security
+   Control Assessment** with Sarah (team member, **404**) and Emily (owner,
+   **200**).
+
+**Team-level note grants are not implemented on this branch.** The walkthrough
+above demonstrates direct user grants plus the negative team-association
+invariant. The explicit "grant READ/WRITE to a team" flow is tracked in **#88**;
+do not claim it during the demo. When #88 lands, steps 1–7 become the positive
+team-grant walkthrough as well.
+
+Clean up with `notes-service showcase --reset` after any mutating step. Never
+run this against production data.
+
 ## What this demo does not claim
 
 - A stub, mocked transport, or deterministic fallback is not live Jev.
 - Jev is a bounded advisory decision provider, not an authorization engine or
   free-form answer composer.
 - Project/team/label membership and note relationships do not grant read access.
+- **Team-level note grants are not implemented on this branch (#88).** The demo
+  uses owner-managed direct user grants and team associations; an association is
+  discovery only and never grants note content.
+- Ask Bluestaq ranks evidence by term overlap; a persona may hold a grant on a
+  note that does not appear in the top evidence for a particular question. The
+  security invariant is that nothing *unreadable* appears, not that every
+  readable note is cited.
+- A readable-but-not-owned note can appear in the context panel and still stay
+  out of Jev's disclosure; read permission is not external-disclosure approval.
 - Emily's security administrator role is read-only in this build.
 - An organization has no description field; it has slug, name, status, and
   version.
