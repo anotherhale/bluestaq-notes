@@ -503,7 +503,7 @@ export class FakeApiClient implements NotesApi {
     );
     if (!organization) throw notFound();
     const items = this.teams
-      .filter((team) => team.organization_id === organizationId && team.status === "active")
+      .filter((team) => team.organization_id === organizationId)
       .map(({ id, organization_id, name, status }) => ({ id, organization_id, name, status }));
     return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
   }
