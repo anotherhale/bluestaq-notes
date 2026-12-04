@@ -382,10 +382,17 @@ export function useWorkspace(api: NotesApi): Workspace {
   );
 
   const loadShareCandidates = useCallback(async () => {
+    const identityId = api.selectedIdentity();
+    if (!identityId) {
+      setShareCandidates([]);
+      return;
+    }
     try {
       const result = await api.listUsers();
+      if (api.selectedIdentity() !== identityId) return;
       setShareCandidates(result.items);
     } catch (caught) {
+      if (api.selectedIdentity() !== identityId) return;
       setError(toApiError(caught));
     }
   }, [api]);
