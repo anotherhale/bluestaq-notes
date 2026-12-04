@@ -215,6 +215,12 @@ class TestTeamPermissions:
 
         team_id = TeamId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
         note = make_note()
+        from notes_service.domain.organization.value_objects import OrganizationId
+
+        note.bind_to_organization(
+            actor_id=OWNER,
+            organization_id=OrganizationId("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+        )
         note.grant_team_permission(
             actor_id=OWNER, team_id=team_id, level=PermissionLevel.WRITE
         )
@@ -236,6 +242,12 @@ class TestTeamPermissions:
 
         team_id = TeamId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
         note = make_note()
+        from notes_service.domain.organization.value_objects import OrganizationId
+
+        note.bind_to_organization(
+            actor_id=OWNER,
+            organization_id=OrganizationId("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+        )
         note.grant_team_permission(
             actor_id=OWNER, team_id=team_id, level=PermissionLevel.WRITE
         )
