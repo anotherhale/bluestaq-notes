@@ -79,6 +79,11 @@ describe("ShareDialog team sharing", () => {
 });
 
   it("keeps additional team grants inside the note's bound organization", () => {
+    const sameOrgTeam: ShareableTeam = {
+      ...team,
+      id: "team-3",
+      name: "Quality",
+    };
     const otherTeam: ShareableTeam = {
       ...team,
       id: "team-2",
@@ -94,7 +99,7 @@ describe("ShareDialog team sharing", () => {
         permissions={[]}
         candidates={[]}
         teamPermissions={[grant]}
-        teams={[team, otherTeam]}
+        teams={[team, sameOrgTeam, otherTeam]}
         busy={false}
         onClose={() => {}}
         onGrant={vi.fn().mockResolvedValue(true)}
@@ -105,9 +110,9 @@ describe("ShareDialog team sharing", () => {
     );
 
     const select = screen.getByLabelText("Choose a team to share with");
-    expect(screen.getByRole("option", { name: "Engineering · Acme" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Quality · Acme" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Operations · Other org" })).not.toBeInTheDocument();
-    expect(select).toHaveValue("");
+    expect(select).toHaveValue("team-3");
   });
 
   it("keeps archived team grants visible but does not allow changing their level", () => {
