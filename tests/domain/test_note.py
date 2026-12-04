@@ -182,3 +182,89 @@ class TestPermissionLevelOrdering:
     def test_parse_rejects_unknown(self) -> None:
         with pytest.raises(ValidationError):
             PermissionLevel.parse("admin")
+
+
+class TestTeamPermissions:
+    def test_team_read_grant_requires_active_membership_projection(self) -> None:
+        from notes_service.domain.organization.value_objects import OrganizationId, TeamId
+
+        team_id = TeamId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        note = make_note()
+        note.bind_to_organization(actor_id=OWNER, organization_id=OrganizationId(
+            "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        ))
+        note.grant_team_permission(
+            actor_id=OWNER, team_id=team_id, level=PermissionLevel.READ
+        )
+
+        # A grant alone does not identify a reader; the current request must
+        # supply authoritative active team membership.
+        assert note.effective_level(OTHER) is None
+        note.active_team_ids = {team_id}
+        assert note.effective_level(OTHER) == PermissionLevel.READ
+        assert note.can_read(OTHER)
+        assert not note.can_write(OTHER)
+        assert not note.can_manage(OTHER)
+
+        # Membership removal is effective on the next authorization projection.
+        note.active_team_ids = set()
+        assert note.effective_level(OTHER) is None
+
+    def test_team_write_grant_allows_content_update_but_not_owner_actions(self) -> None:
+        from notes_service.domain.organization.value_objects import TeamId
+
+        team_id = TeamId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        note = make_note()
+        note.grant_team_permission(
+            actor_id=OWNER, team_id=team_id, level=PermissionLevel.WRITE
+        )
+        note.active_team_ids = {team_id}
+
+        note.update_content(
+            actor_id=OTHER,
+            title="updated",
+            content="new body",
+            expected_version=NoteVersion(1),
+        )
+        assert note.version == 2
+        assert note.title == "updated"
+        with pytest.raises(InvariantViolation):
+            note.assert_owned_by(OTHER)
+
+    def test_team_grant_can_be_downgraded_and_revoked(self) -> None:
+        from notes_service.domain.organization.value_objects import TeamId
+
+        team_id = TeamId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        note = make_note()
+        note.grant_team_permission(
+            actor_id=OWNER, team_id=team_id, level=PermissionLevel.WRITE
+        )
+        note.grant_team_permission(
+            actor_id=OWNER, team_id=team_id, level=PermissionLevel.READ
+        )
+        assert len(note.team_permissions) == 1
+        assert note.team_permissions[0].level is PermissionLevel.READ
+        assert note.revoke_team_permission(actor_id=OWNER, team_id=team_id)
+        assert not note.team_permissions
+        assert not note.revoke_team_permission(actor_id=OWNER, team_id=team_id)
+
+    def test_note_cannot_be_bound_to_multiple_organizations(self) -> None:
+        from notes_service.domain.organization.value_objects import OrganizationId
+
+        note = make_note()
+        first = OrganizationId("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+        second = OrganizationId("cccccccc-cccc-cccc-cccc-cccccccccccc")
+        note.bind_to_organization(actor_id=OWNER, organization_id=first)
+        with pytest.raises(InvariantViolation):
+            note.bind_to_organization(actor_id=OWNER, organization_id=second)
+
+    def test_non_owner_cannot_grant_team_permission(self) -> None:
+        from notes_service.domain.organization.value_objects import TeamId
+
+        note = make_note()
+        with pytest.raises(InvariantViolation):
+            note.grant_team_permission(
+                actor_id=OTHER,
+                team_id=TeamId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                level=PermissionLevel.READ,
+            )
