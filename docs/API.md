@@ -362,6 +362,31 @@ Revoke a collaborator's access.
 **204** on success. `404` if no such grant exists or the note is not readable.
 `403` if the caller can read but is not the owner.
 
+### `GET /api/v1/notes/{note_id}/permissions/teams`
+
+List explicit team grants. Owner only.
+
+**200** — an array of grants, each containing `team_id`, `permission`, `granted_by`, and `created_at`. An empty array means no team grants.
+
+### `POST /api/v1/notes/{note_id}/permissions/teams`
+
+Grant or update a team's access. Owner only.
+
+Request:
+```json
+{ "team_id": "…", "permission": "read" }
+```
+
+**201** — the team grant. `permission` is `read` or `write` (case-insensitive). The target team and organization must be active, and the note owner must be an active member of that organization. The first team grant binds the note to that organization; later team grants must target the same organization. Binding a note to an organization does not itself grant access.
+
+### `DELETE /api/v1/notes/{note_id}/permissions/teams/{team_id}`
+
+Revoke a team's grant.
+
+**204** on success. `404` if no such grant exists or the note is not readable. `403` if the caller can read but is not the owner.
+
+Team-derived access is evaluated from current active team membership and active organization membership on every request. Removing or suspending a member, archiving the team, or suspending/archiving the organization removes team-derived access immediately. Team membership alone never grants note access. READ allows reading only; WRITE allows reading and updating content, but not deletion, moving, or permission management.
+
 ---
 
 ## Tool gateway (agents)
