@@ -42,6 +42,9 @@ class ShareNoteWithTeam(UseCase):
             # The owner must have current standing in the target tenant. The
             # first team grant binds an unscoped note to that tenant; subsequent
             # grants must remain inside the same tenant.
+            if note.organization_id is not None and note.organization_id != team.organization_id:
+                raise InvalidInput("a note cannot be shared with teams across organizations")
+
             owner_membership = uow.organization_memberships.get_for_user(
                 team.organization_id, UserId(str(note.owner_id))
             )
