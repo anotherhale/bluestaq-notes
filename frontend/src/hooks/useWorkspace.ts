@@ -32,6 +32,8 @@ import type {
   Permission,
   PermissionLevel,
   User,
+  ShareableTeam,
+  TeamPermission,
 } from "../api/types";
 import { collectBoardNotes } from "../board/boardNotes";
 
@@ -120,6 +122,8 @@ export interface Workspace {
   // Sharing (owner view)
   permissions: Permission[];
   shareCandidates: User[];
+  teamPermissions: TeamPermission[];
+  shareableTeams: ShareableTeam[];
 
   // Loading / error / conflict
   loadingIdentities: boolean;
@@ -155,6 +159,8 @@ export interface Workspace {
   deleteFolder: (folderId: string) => Promise<boolean>;
   grantPermission: (userId: string, level: PermissionLevel) => Promise<boolean>;
   revokePermission: (userId: string) => Promise<boolean>;
+  grantTeamPermission: (teamId: string, level: PermissionLevel) => Promise<boolean>;
+  revokeTeamPermission: (teamId: string) => Promise<boolean>;
   dismissError: () => void;
 }
 
@@ -260,6 +266,8 @@ export function useWorkspace(api: NotesApi): Workspace {
 
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [shareCandidates, setShareCandidates] = useState<User[]>([]);
+  const [teamPermissions, setTeamPermissions] = useState<TeamPermission[]>([]);
+  const [shareableTeams, setShareableTeams] = useState<ShareableTeam[]>([]);
 
   const [loadingIdentities, setLoadingIdentities] = useState(true);
   const [loadingNotes, setLoadingNotes] = useState(false);
@@ -276,6 +284,7 @@ export function useWorkspace(api: NotesApi): Workspace {
   // Guards against duplicate submissions from repeated clicks: the disabled
   // state is the UI affordance, this ref is the correctness backstop.
   const busyRef = useRef(false);
+  const noteLoadSequenceRef = useRef(0);
 
   /**
    * Generation of the note list currently on screen.
@@ -524,11 +533,13 @@ export function useWorkspace(api: NotesApi): Workspace {
   }, [api, currentUser]);
 
   const loadPermissions = useCallback(
-    async (noteId: string) => {
+    async (noteId: string, requestSequence?: number) => {
       try {
         const result = await api.listPermissions(noteId);
+        if (requestSequence !== undefined && requestSequence !== noteLoadSequenceRef.current) return;
         setPermissions(result.items);
       } catch (caught) {
+        if (requestSequence !== undefined && requestSequence !== noteLoadSequenceRef.current) return;
         const apiError = toApiError(caught);
         // 403/404 simply means "not the owner": no permission list to show.
         if (!apiError.isForbidden && !apiError.isNotFound) {
@@ -540,12 +551,61 @@ export function useWorkspace(api: NotesApi): Workspace {
     [api],
   );
 
+  const loadTeamPermissions = useCallback(
+    async (noteId: string, requestSequence?: number) => {
+      try {
+        const result = await api.listTeamPermissions(noteId);
+        if (requestSequence !== undefined && requestSequence !== noteLoadSequenceRef.current) return;
+        setTeamPermissions(result.items);
+      } catch (caught) {
+        if (requestSequence !== undefined && requestSequence !== noteLoadSequenceRef.current) return;
+        const apiError = toApiError(caught);
+        if (!apiError.isForbidden && !apiError.isNotFound) setError(apiError);
+        setTeamPermissions([]);
+      }
+    },
+    [api],
+  );
+
+  const loadShareableTeams = useCallback(async () => {
+    const identityId = api.selectedIdentity();
+    if (!identityId) {
+      setShareableTeams([]);
+      return;
+    }
+    try {
+      const organizations = await api.listOrganizations();
+      const activeOrganizations = organizations.items.filter((org) => org.status === "active");
+      const teamsByOrganization = await Promise.all(
+        activeOrganizations.map(async (organization) => ({
+          organization,
+          teams: await api.listTeams(organization.id),
+        })),
+      );
+      // A request from the previous demo identity must never repopulate its
+      // organization/team names after the user switches identities.
+      if (api.selectedIdentity() !== identityId) return;
+      setShareableTeams(
+        teamsByOrganization.flatMap(({ organization, teams }) =>
+          teams.items.map((team) => ({ ...team, organization_name: organization.name })),
+        ),
+      );
+    } catch (caught) {
+      if (api.selectedIdentity() !== identityId) return;
+      setShareableTeams([]);
+      setError(toApiError(caught));
+    }
+  }, [api]);
+
+
   const loadNote = useCallback(
     async (noteId: string) => {
+      const requestSequence = ++noteLoadSequenceRef.current;
       setLoadingNote(true);
       setError(null);
       try {
         const note = await api.getNote(noteId);
+        if (requestSequence !== noteLoadSequenceRef.current) return;
         setSelectedNote(note);
         setSelectedNoteId(note.id);
         setDraft({ title: note.title, content: note.content });
@@ -554,11 +614,16 @@ export function useWorkspace(api: NotesApi): Workspace {
         setConflict(null);
         // Only the owner may list permissions; others would receive 403/404.
         if (currentUser && note.owner_id === currentUser.id) {
-          await loadPermissions(note.id);
+          await Promise.all([
+            loadPermissions(note.id, requestSequence),
+            loadTeamPermissions(note.id, requestSequence),
+          ]);
         } else {
           setPermissions([]);
+          setTeamPermissions([]);
         }
       } catch (caught) {
+        if (requestSequence !== noteLoadSequenceRef.current) return;
         const apiError = toApiError(caught);
         // A note that vanished or became inaccessible: drop the selection.
         if (apiError.isNotFound || apiError.isForbidden) {
@@ -569,17 +634,24 @@ export function useWorkspace(api: NotesApi): Workspace {
           setError(apiError);
         }
       } finally {
-        setLoadingNote(false);
+        if (requestSequence === noteLoadSequenceRef.current) setLoadingNote(false);
       }
     },
-    [api, currentUser, loadPermissions],
+    [api, currentUser, loadPermissions, loadTeamPermissions],
   );
 
   const loadShareCandidates = useCallback(async () => {
+    const identityId = api.selectedIdentity();
+    if (!identityId) {
+      setShareCandidates([]);
+      return;
+    }
     try {
       const result = await api.listUsers();
+      if (api.selectedIdentity() !== identityId) return;
       setShareCandidates(result.items);
     } catch (caught) {
+      if (api.selectedIdentity() !== identityId) return;
       setError(toApiError(caught));
     }
   }, [api]);
@@ -600,11 +672,12 @@ export function useWorkspace(api: NotesApi): Workspace {
       void loadNotes();
       void loadFolders();
       void loadShareCandidates();
+      void loadShareableTeams();
     }
     // loadNotes depends on the active filters; those changes trigger their own
     // effect below, so this effect intentionally keys on identity only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser, loadFolders, loadShareCandidates]);
+  }, [currentUser, loadFolders, loadShareCandidates, loadShareableTeams]);
 
   // Debounce the search box so a request is not sent on every keystroke.
   useEffect(() => {
@@ -632,10 +705,13 @@ export function useWorkspace(api: NotesApi): Workspace {
   const clearUserState = useCallback(() => {
     noteListGenerationRef.current += 1;
     boardNotesGenerationRef.current += 1;
+    noteLoadSequenceRef.current += 1;
     setSelectedNote(null);
     setSelectedNoteId(null);
     setDraft({ title: "", content: "" });
     setPermissions([]);
+    setTeamPermissions([]);
+    setShareableTeams([]);
     setConflict(null);
     setError(null);
     setNotice(null);
@@ -722,10 +798,12 @@ export function useWorkspace(api: NotesApi): Workspace {
   );
 
   const clearSelection = useCallback(() => {
+    noteLoadSequenceRef.current += 1;
     setSelectedNote(null);
     setSelectedNoteId(null);
     setDraft({ title: "", content: "" });
     setPermissions([]);
+    setTeamPermissions([]);
     setConflict(null);
   }, []);
 
@@ -1015,6 +1093,50 @@ export function useWorkspace(api: NotesApi): Workspace {
     [api, selectedNote, loadPermissions],
   );
 
+  const grantTeamPermission = useCallback(
+    async (teamId: string, level: PermissionLevel): Promise<boolean> => {
+      if (!selectedNote || busyRef.current) return false;
+      busyRef.current = true;
+      setSharing(true);
+      setError(null);
+      try {
+        await api.grantTeamPermission(selectedNote.id, { team_id: teamId, permission: level });
+        await loadTeamPermissions(selectedNote.id);
+        setNotice("Team access updated.");
+        return true;
+      } catch (caught) {
+        setError(toApiError(caught));
+        return false;
+      } finally {
+        setSharing(false);
+        busyRef.current = false;
+      }
+    },
+    [api, selectedNote, loadTeamPermissions],
+  );
+
+  const revokeTeamPermission = useCallback(
+    async (teamId: string): Promise<boolean> => {
+      if (!selectedNote || busyRef.current) return false;
+      busyRef.current = true;
+      setSharing(true);
+      setError(null);
+      try {
+        await api.revokeTeamPermission(selectedNote.id, teamId);
+        await loadTeamPermissions(selectedNote.id);
+        setNotice("Team access revoked.");
+        return true;
+      } catch (caught) {
+        setError(toApiError(caught));
+        return false;
+      } finally {
+        setSharing(false);
+        busyRef.current = false;
+      }
+    },
+    [api, selectedNote, loadTeamPermissions],
+  );
+
   const dismissError = useCallback(() => setError(null), []);
 
   const noteDetail = useCallback((noteId: string) => noteCache[noteId], [noteCache]);
@@ -1079,6 +1201,8 @@ export function useWorkspace(api: NotesApi): Workspace {
     loadBoardNotes,
     permissions,
     shareCandidates,
+    teamPermissions,
+    shareableTeams,
     loadingIdentities,
     loadingNotes,
     loadingNote,
@@ -1110,6 +1234,8 @@ export function useWorkspace(api: NotesApi): Workspace {
     deleteFolder,
     grantPermission,
     revokePermission,
+    grantTeamPermission,
+    revokeTeamPermission,
     dismissError,
   };
 }

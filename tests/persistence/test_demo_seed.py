@@ -15,8 +15,10 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from notes_service.domain.notes.value_objects import PermissionLevel
+from notes_service.domain.identity.value_objects import UserId
+from notes_service.domain.notes.value_objects import NoteId, PermissionLevel
 from notes_service.infrastructure.db.demo_content import (
+    DEMO_ORGANIZATION_SLUG,
     DEMO_TEAMS,
     DEMO_USERS,
     MAX_NOTES_PER_USER,
@@ -26,8 +28,17 @@ from notes_service.infrastructure.db.demo_content import (
 from notes_service.infrastructure.db.models import (
     NotePermissionRow,
     NoteRow,
+    OrganizationMembershipRow,
+    OrganizationRow,
+    TeamMembershipRow,
+    TeamNotePermissionRow,
+    TeamRow,
     UserRow,
 )
+from notes_service.infrastructure.db.organization_repositories import (
+    SqlAlchemyTeamMembershipRepository,
+)
+from notes_service.infrastructure.db.repositories import SqlAlchemyNoteRepository
 from notes_service.infrastructure.db.seed import seed_demo_data
 
 _REFERENCE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -193,3 +204,108 @@ def test_sharing_is_bidirectional_within_a_team(
         ).scalar_one()
         assert lead_shares_out >= 1
         assert member_shares_back >= 1
+
+
+class TestDemoTenantStructure:
+    """The demo must contain a real tenant, not only a sharing-shaped grouping."""
+
+    def test_seed_creates_organization_teams_and_memberships(
+        self, session_factory: sessionmaker[Session]
+    ) -> None:
+        with session_factory() as session:
+            seed_demo_data(session, now=_REFERENCE)
+            session.commit()
+
+            organizations = session.execute(select(OrganizationRow)).scalars().all()
+            assert [organization.slug for organization in organizations] == [DEMO_ORGANIZATION_SLUG]
+            organization_id = organizations[0].id
+
+            teams = session.execute(select(TeamRow)).scalars().all()
+            assert {team.name for team in teams} == {team.name for team in DEMO_TEAMS}
+            assert all(team.status == "active" for team in teams)
+            assert all(team.organization_id == organization_id for team in teams)
+
+            organization_memberships = (
+                session.execute(select(OrganizationMembershipRow)).scalars().all()
+            )
+            assert len(organization_memberships) == sum(
+                1 for spec in DEMO_USERS if spec.status.value == "active"
+            )
+
+            team_memberships = session.execute(select(TeamMembershipRow)).scalars().all()
+            assert len(team_memberships) == sum(
+                1 for spec in DEMO_USERS if spec.status.value == "active" and spec.team is not None
+            )
+
+            grants = session.execute(select(TeamNotePermissionRow)).scalars().all()
+            assert len(grants) == len(DEMO_TEAMS)
+            for grant in grants:
+                note = session.get(NoteRow, grant.note_id)
+                team = session.get(TeamRow, grant.team_id)
+                assert note is not None and team is not None
+                assert note.organization_id == organization_id == team.organization_id
+
+    def test_suspended_user_is_not_a_tenant_member(
+        self, session_factory: sessionmaker[Session]
+    ) -> None:
+        suspended_id = uuid.UUID("44444444-4444-4444-4444-444444444444")
+        with session_factory() as session:
+            seed_demo_data(session, now=_REFERENCE)
+            session.commit()
+            membership = session.execute(
+                select(OrganizationMembershipRow).where(
+                    OrganizationMembershipRow.user_id == suspended_id
+                )
+            ).scalar_one_or_none()
+            assert membership is None
+
+    def test_seeding_tenant_structure_is_idempotent(
+        self, session_factory: sessionmaker[Session]
+    ) -> None:
+        with session_factory() as session:
+            seed_demo_data(session, now=_REFERENCE)
+            seed_demo_data(session, now=_REFERENCE)
+            session.commit()
+            organizations = session.execute(
+                select(func.count()).select_from(OrganizationRow)
+            ).scalar_one()
+            teams = session.execute(select(func.count()).select_from(TeamRow)).scalar_one()
+            grants = session.execute(
+                select(func.count()).select_from(TeamNotePermissionRow)
+            ).scalar_one()
+            assert organizations == 1
+            assert teams == len(DEMO_TEAMS)
+            assert grants == len(DEMO_TEAMS)
+
+    def test_seeded_team_grant_is_the_access_source(
+        self, session_factory: sessionmaker[Session]
+    ) -> None:
+        with session_factory() as session:
+            dataset = seed_demo_data(session, now=_REFERENCE)
+            session.commit()
+            notes_repo = SqlAlchemyNoteRepository(session)
+            team_memberships = SqlAlchemyTeamMembershipRepository(session)
+
+            engineering = next(team for team in DEMO_TEAMS if team.name == "Engineering")
+            team = next(team for team in dataset.teams if team.name == "Engineering")
+            grant = next(
+                permission
+                for permission in dataset.team_permissions
+                if permission.team_id == team.id
+            )
+            note = notes_repo.get(NoteId(str(grant.note_id)))
+            assert note is not None
+            assert note.organization_id == dataset.organization.id
+
+            # Drop the hub's direct shares so the team grant is the only source.
+            note.permissions = []
+
+            ids = _email_to_id()
+            member_id = UserId(str(ids[engineering.member_emails[0]]))
+            note.active_team_ids = team_memberships.list_active_team_ids_for_user(member_id)
+            assert note.can_read(member_id)
+
+            product = next(team for team in DEMO_TEAMS if team.name == "Product")
+            outsider_id = UserId(str(ids[product.member_emails[0]]))
+            note.active_team_ids = team_memberships.list_active_team_ids_for_user(outsider_id)
+            assert not note.can_read(outsider_id)

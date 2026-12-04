@@ -46,10 +46,16 @@ class _FakeUsers:
         return None
 
 
+class _FakeTeamMemberships:
+    def list_active_team_ids_for_user(self, user_id: UserId) -> set[object]:
+        return set()
+
+
 class _FakeUow:
     def __init__(self, notes: list[Note]) -> None:
         self.notes = _FakeNotes(notes)
         self.users = _FakeUsers()
+        self.team_memberships = _FakeTeamMemberships()
 
 
 class _FakeClock:

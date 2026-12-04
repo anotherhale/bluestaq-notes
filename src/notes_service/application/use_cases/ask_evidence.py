@@ -133,12 +133,19 @@ class EvidenceDiscovery(UseCase):
         prior_terms: frozenset[str] = frozenset(),
     ) -> DiscoveryResult:
         survey = is_survey(question)
+        # Team grants are resolved from current membership once per question and
+        # fed to both the candidate query and the read decision. Without this an
+        # authorized team member's team-shared note is never a candidate (a
+        # false negative), and even a candidate would fail the policy because
+        # ``Note.active_team_ids`` was never hydrated.
+        active_team_ids = self._active_team_ids(uow, principal)
         candidates = uow.notes.list_accessible(
             principal.user_id,
             limit=self._max_scan + 1,
             offset=0,
             sort="-updated_at",
             view="all",
+            team_ids=active_team_ids,
         )
         truncated = len(candidates) > self._max_scan
         if truncated:
@@ -146,7 +153,12 @@ class EvidenceDiscovery(UseCase):
 
         authorized: list[Note] = []
         for note in candidates:
-            if self._can_read_note(principal=principal, note=note):
+            if self._can_read_note(
+                uow=uow,
+                principal=principal,
+                note=note,
+                active_team_ids=active_team_ids,
+            ):
                 authorized.append(note)
 
         owners: dict[UserId, str] = {}

@@ -344,6 +344,59 @@ Submitting `<script>alert(1)</script><p>ok</p>` stores and returns `<p>ok</p>`.
 
 ---
 
+## Organizations and teams
+
+The organization is the **tenant boundary**. Units and teams form trees inside
+it, and people reach the tenant through memberships. None of these
+administration endpoints grants access to note *content*: an organization admin
+can restructure the org chart without thereby reading a colleague's private
+note. Content authorization stays with the note policy (see
+[Permissions](#permissions)).
+
+All paths are under `/api/v1`. Organization-scoped endpoints require an active
+membership, except `POST /organizations`, which any authenticated caller may use.
+Mutating team endpoints additionally require the caller to hold `manage_teams`
+in the organization; read-only team endpoints require an active membership.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/organizations` | Organizations the caller actively belongs to |
+| `POST` | `/organizations` | Create an organization (caller becomes owner) |
+| `GET` | `/organizations/{organization_id}` | One organization |
+| `PATCH` | `/organizations/{organization_id}` | Rename or change `status` (`active`/`suspended`/`archived`); optimistic `version` |
+| `GET` | `/organizations/{organization_id}/units` | List units |
+| `POST` | `/organizations/{organization_id}/units` | Create a unit |
+| `PATCH` | `/organizations/{organization_id}/units/{unit_id}/parent` | Re-parent a unit (`null` promotes it to root) |
+| `GET` | `/organizations/{organization_id}/teams` | List teams |
+| `POST` | `/organizations/{organization_id}/teams` | Create a team (must belong to a unit) |
+| `GET` | `/organizations/{organization_id}/members` | Paged member roster |
+| `POST` | `/organizations/{organization_id}/members` | Add an existing user as a member |
+| `PATCH` | `/organizations/{organization_id}/members/{membership_id}/role` | Change an org role |
+| `PATCH` | `/organizations/{organization_id}/members/{membership_id}/manager` | Set/clear the reporting line |
+| `GET` | `/organizations/{organization_id}/members/{user_id}/identities` | Linked IdP identities |
+| `POST` | `/organizations/{organization_id}/members/{user_id}/identities` | Link an IdP identity |
+| `DELETE` | `/organizations/{organization_id}/members/{user_id}/identities/{identity_id}` | Unlink an IdP identity |
+| `POST` | `/organizations/{organization_id}/members/{membership_id}/suspend` | Suspend a member (removes all authority) |
+| `POST` | `/organizations/{organization_id}/members/{membership_id}/reactivate` | Reactivate a suspended member |
+| `POST` | `/organizations/{organization_id}/members/{membership_id}/deprovision` | Terminal offboarding |
+| `GET` | `/organizations/{organization_id}/teams/{team_id}/members` | List a team's members |
+| `POST` | `/organizations/{organization_id}/teams/{team_id}/members` | Add an org member to a team |
+| `DELETE` | `/organizations/{organization_id}/teams/{team_id}/members/{user_id}` | Remove a person from a team |
+
+Authorization rules that are easy to get wrong:
+
+- **Membership is not a grant.** Being an organization member or a team member
+  (including a team lead) never grants note access. Only an explicit
+  `POST /notes/{id}/permissions/teams` grant does.
+- **Live evaluation.** Team-derived access is recomputed on every request from
+  *current* active team membership and *current* active organization
+  membership. Removing or suspending a member, archiving a team, or
+  suspending/archiving the organization removes access immediately.
+- **Tenant match.** A team grant only applies to notes bound to the same
+  organization. Cross-tenant grants are rejected with `422`.
+- **No content authority from admin roles.** Organization owner/admin status
+  does not bypass the note-content policy.
+
 ## Permissions
 
 All permission endpoints are **owner-only**.
@@ -391,6 +444,40 @@ Revoke a collaborator's access.
 
 **204** on success. `404` if no such grant exists or the note is not readable.
 `403` if the caller can read but is not the owner.
+
+### `GET /api/v1/notes/{note_id}/permissions/teams`
+
+List explicit team grants. Owner only.
+
+**200** — the standard paginated envelope:
+```json
+{
+  "items": [
+    { "team_id": "…", "permission": "read", "granted_by": "…", "created_at": "…" }
+  ],
+  "meta": { "total": 1, "limit": 1, "offset": 0 }
+}
+```
+An empty `items` array means no team grants. The envelope shape matches the direct-user permission listing and the frontend API contract.
+
+### `POST /api/v1/notes/{note_id}/permissions/teams`
+
+Grant or update a team's access. Owner only.
+
+Request:
+```json
+{ "team_id": "…", "permission": "read" }
+```
+
+**201** — the team grant. `permission` is `read` or `write` (case-insensitive). The target team and organization must be active, and the note owner must be an active member of that organization. The first team grant binds the note to that organization; later team grants must target the same organization. Binding a note to an organization does not itself grant access.
+
+### `DELETE /api/v1/notes/{note_id}/permissions/teams/{team_id}`
+
+Revoke a team's grant.
+
+**204** on success. `404` if no such grant exists or the note is not readable. `403` if the caller can read but is not the owner.
+
+Team-derived access is evaluated from current active team membership and active organization membership on every request. Removing or suspending a member, archiving the team, or suspending/archiving the organization removes team-derived access immediately. Team membership alone never grants note access. READ allows reading only; WRITE allows reading and updating content, but not deletion, moving, or permission management.
 
 ---
 

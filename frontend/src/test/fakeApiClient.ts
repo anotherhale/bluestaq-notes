@@ -78,6 +78,9 @@ import type {
   Team,
   TeamCreateInput,
   TeamList,
+  TeamPermission,
+  TeamPermissionGrantInput,
+  TeamPermissionList,
   TeamMemberAddInput,
   TeamMembership,
   TeamMembershipList,
@@ -112,8 +115,19 @@ interface FakeNote {
   content: string;
   version: number;
   folder_id: string | null;
+  /** Bound on the first team share; scopes later grants to one tenant. */
+  organization_id?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** An explicit note-to-team grant, resolved against live membership. */
+interface FakeTeamPermission {
+  note_id: string;
+  team_id: string;
+  permission: "read" | "write";
+  granted_by: string;
+  created_at: string;
 }
 
 interface FakeFolder {
@@ -352,6 +366,7 @@ export class FakeApiClient implements NotesApi {
   private users: FakeUser[];
   private notes: FakeNote[] = [];
   private permissions: FakePermission[] = [];
+  private teamPermissions: FakeTeamPermission[] = [];
   private folders: FakeFolder[] = [];
   private stars: FakeStar[] = [];
   private organizations: FakeOrganization[] = [];
@@ -507,6 +522,30 @@ export class FakeApiClient implements NotesApi {
     };
     this.teamMemberships.push(membership);
     return membership;
+  }
+
+  /**
+   * Seed an active team in an organization's first unit and add memberships,
+   * so a test can exercise explicit team sharing without the admin console.
+   */
+  seedTeam(organizationId: string, name: string, members: string[] = []): FakeTeam {
+    const unit = this.units.find((candidate) => candidate.organization_id === organizationId);
+    if (!unit) throw notFound();
+    const team: FakeTeam = {
+      id: nextId("team"),
+      organization_id: organizationId,
+      unit_id: unit.id,
+      name,
+      slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      parent_team_id: null,
+      status: "active",
+      version: 1,
+      created_at: ISO,
+      updated_at: ISO,
+    };
+    this.teams.push(team);
+    for (const userId of members) this.seedTeamMember(team.id, userId);
+    return team;
   }
 
   /**
@@ -724,10 +763,39 @@ export class FakeApiClient implements NotesApi {
   }
 
   private levelFor(noteId: string, userId: string): "read" | "write" | null {
+    const note = this.requireNote(noteId);
+    const levels: ("read" | "write")[] = [];
     const grant = this.permissions.find(
       (permission) => permission.note_id === noteId && permission.user_id === userId,
     );
-    return grant ? grant.permission : null;
+    if (grant) levels.push(grant.permission);
+    for (const teamGrant of this.teamPermissions) {
+      if (teamGrant.note_id !== noteId) continue;
+      if (!this.teamGrantApplies(note, teamGrant.team_id, userId)) continue;
+      levels.push(teamGrant.permission);
+    }
+    if (levels.length === 0) return null;
+    return levels.includes("write") ? "write" : "read";
+  }
+
+  /** Whether a team grant is live for `userId` right now. */
+  private teamGrantApplies(note: FakeNote, teamId: string, userId: string): boolean {
+    const team = this.teams.find((candidate) => candidate.id === teamId && candidate.status === "active");
+    if (!team) return false;
+    if (note.organization_id && note.organization_id !== team.organization_id) return false;
+    const teamMembership = this.teamMemberships.find(
+      (membership) =>
+        membership.team_id === teamId &&
+        membership.user_id === userId &&
+        membership.status === "active",
+    );
+    if (!teamMembership) return false;
+    const organization = this.organizations.find(
+      (candidate) => candidate.id === team.organization_id && candidate.status === "active",
+    );
+    if (!organization) return false;
+    const organizationMembership = this.membership(organization.id, userId);
+    return organizationMembership !== null && organizationMembership.status === "active";
   }
 
   private canRead(noteId: string, userId: string): boolean {
@@ -1486,6 +1554,101 @@ export class FakeApiClient implements NotesApi {
     const items = this.teams.filter((t) => t.organization_id === organizationId);
     return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
   }
+
+  async listOrganizations(): Promise<OrganizationList> {
+    return this.listMyOrganizations();
+  }
+
+  async listTeamPermissions(noteId: string): Promise<TeamPermissionList> {
+    this.guard();
+    const userId = this.currentUserId();
+    const note = this.requireNote(noteId);
+    if (!this.canRead(noteId, userId)) throw notFound();
+    if (note.owner_id !== userId) throw forbidden("only the note owner may view permissions");
+    const items = this.teamPermissions
+      .filter((permission) => permission.note_id === noteId)
+      .map((permission) => ({
+        team_id: permission.team_id,
+        permission: permission.permission,
+        granted_by: permission.granted_by,
+        created_at: permission.created_at,
+      }));
+    return { items, meta: { total: items.length, limit: items.length, offset: 0 } };
+  }
+
+  async grantTeamPermission(
+    noteId: string,
+    input: TeamPermissionGrantInput,
+  ): Promise<TeamPermission> {
+    this.guard();
+    const userId = this.currentUserId();
+    const note = this.requireNote(noteId);
+    if (!this.canRead(noteId, userId)) throw notFound();
+    if (note.owner_id !== userId) throw forbidden("only the note owner may manage permissions");
+    const team = this.teams.find(
+      (candidate) => candidate.id === input.team_id && candidate.status === "active",
+    );
+    const organization = team
+      ? this.organizations.find((candidate) => candidate.id === team.organization_id)
+      : null;
+    const ownerMembership = organization
+      ? this.membership(organization.id, note.owner_id)
+      : null;
+    if (
+      !team ||
+      !organization ||
+      organization.status !== "active" ||
+      !ownerMembership ||
+      ownerMembership.status !== "active"
+    ) {
+      throw invalidInput("target team or owner organization membership is not active");
+    }
+    if (note.organization_id && note.organization_id !== organization.id) {
+      throw invalidInput("a note cannot be shared across organizations");
+    }
+    note.organization_id = organization.id;
+    const existing = this.teamPermissions.find(
+      (permission) => permission.note_id === noteId && permission.team_id === input.team_id,
+    );
+    if (existing) {
+      existing.permission = input.permission;
+      existing.granted_by = userId;
+      return {
+        team_id: existing.team_id,
+        permission: existing.permission,
+        granted_by: existing.granted_by,
+        created_at: existing.created_at,
+      };
+    }
+    const permission: FakeTeamPermission = {
+      note_id: noteId,
+      team_id: input.team_id,
+      permission: input.permission,
+      granted_by: userId,
+      created_at: ISO,
+    };
+    this.teamPermissions.push(permission);
+    return {
+      team_id: permission.team_id,
+      permission: permission.permission,
+      granted_by: permission.granted_by,
+      created_at: permission.created_at,
+    };
+  }
+
+  async revokeTeamPermission(noteId: string, teamId: string): Promise<void> {
+    this.guard();
+    const userId = this.currentUserId();
+    const note = this.requireNote(noteId);
+    if (!this.canRead(noteId, userId)) throw notFound();
+    if (note.owner_id !== userId) throw forbidden("only the note owner may manage permissions");
+    const before = this.teamPermissions.length;
+    this.teamPermissions = this.teamPermissions.filter(
+      (permission) => !(permission.note_id === noteId && permission.team_id === teamId),
+    );
+    if (before === this.teamPermissions.length) throw notFound();
+  }
+
 
   async createOrgUnit(
     organizationId: string,

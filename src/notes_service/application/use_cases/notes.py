@@ -101,6 +101,7 @@ class ListNotes(UseCase):
             normalised_query = normalised_query[:MAX_SEARCH_LENGTH]
 
         with self._uow_factory() as uow:
+            active_team_ids = uow.team_memberships.list_active_team_ids_for_user(principal.user_id)
             items = uow.notes.list_accessible(
                 principal.user_id,
                 limit=limit,
@@ -110,6 +111,7 @@ class ListNotes(UseCase):
                 view=view,
                 folder_id=folder_id,
                 starred_only=starred,
+                team_ids=active_team_ids,
             )
             total = uow.notes.count_accessible(
                 principal.user_id,
@@ -117,7 +119,10 @@ class ListNotes(UseCase):
                 view=view,
                 folder_id=folder_id,
                 starred_only=starred,
+                team_ids=active_team_ids,
             )
+            for note in items:
+                note.active_team_ids = active_team_ids
             return NotePage(items=items, total=total)
 
 

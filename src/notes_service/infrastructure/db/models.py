@@ -65,6 +65,11 @@ class NoteRow(Base):
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUIDType, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    # Set when the owner first shares this note with a team. This scopes
+    # subsequent team grants but does not itself confer access.
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUIDType, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False, default="")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -82,6 +87,10 @@ class NoteRow(Base):
     )
 
     permissions: Mapped[list[NotePermissionRow]] = relationship(
+        back_populates="note", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+    team_permissions: Mapped[list[TeamNotePermissionRow]] = relationship(
         back_populates="note", cascade="all, delete-orphan", lazy="selectin"
     )
 
@@ -163,6 +172,33 @@ class NotePermissionRow(Base):
 # so that a tenant-scoped query is a single indexed predicate rather than a
 # join. That redundancy is deliberate and is why each composite unique
 # constraint includes the organization id.
+
+
+class TeamNotePermissionRow(Base):
+    """An explicit note-to-team grant; membership is evaluated at read time."""
+
+    __tablename__ = "team_note_permissions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUIDType, primary_key=True)
+    note_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("notes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    team_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    permission: Mapped[str] = mapped_column(String(16), nullable=False)
+    granted_by: Mapped[uuid.UUID] = mapped_column(
+        UUIDType, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+
+    note: Mapped[NoteRow] = relationship(back_populates="team_permissions")
+
+    __table_args__ = (
+        UniqueConstraint("note_id", "team_id", name="uq_team_note_permissions_note_team"),
+        CheckConstraint("permission IN ('read','write')", name="permission_valid"),
+        Index("ix_team_note_permissions_team_note", "team_id", "note_id"),
+    )
 
 
 class OrganizationRow(Base):

@@ -8,13 +8,22 @@ to be *shown* to somebody.
 | Source | `infrastructure/db/demo_content.py` | `infrastructure/db/showcase_content.py`, `showcase_organization.py` |
 | People | 13 (4 teams) | 7 named personas |
 | Notes | ~400, procedurally generated | 36, hand-written |
-| Organization | none | one tenant: 6 units, 5 teams, 6 members, 27 audit events |
+| Organization | one tenant (`bluestaq`): 1 unit, 4 teams, explicit team WRITE grants on the team hubs | one tenant: 6 units, 5 teams, 6 members, 27 audit events |
 | Agents | 2 (Alice, Bob) | 2 (Alex, Sarah) |
 | Purpose | volume for load and paging tests | an environment you can demo |
 | Seed | `notes-service seed` | `notes-service showcase` |
 
 The generated set is still the default (`SEED_DEMO_USERS=true`) and is what the
 tests use. The showcase set is opt-in and is what a visitor should see.
+
+Both sets seed first-class organizations and teams. The generated set gives each
+team lead a `"<Team> — team hub"` note with an **explicit team WRITE grant**, so
+the Share dialog's team picker and
+`GET/POST/DELETE /notes/{id}/permissions/teams` have real data on a fresh seed.
+The showcase set instead uses note/team *associations* (discovery only) plus
+direct-user grants, so it can demonstrate the association-without-grant negative
+case. Membership or association alone never grants a read; only an explicit
+grant does. See `docs/MULTI_NOTE_CONTEXT.md`.
 
 ## Why hand-written
 

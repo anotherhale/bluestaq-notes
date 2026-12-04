@@ -1,7 +1,7 @@
 # Domain Model
 
-The domain is pure Python with no framework dependencies. The currently implemented domain is split into two
-bounded contexts — **identity** and **notes** — under `src/notes_service/domain/`.
+The domain is pure Python with no framework dependencies. The currently implemented domain is split into three
+bounded contexts — **identity**, **organization**, and **notes** — under `src/notes_service/domain/`.
 The proposed enterprise expansion adds an **authorization** domain capability;
 its canonical target model is documented in
 [Authorization Domain Model](AUTHORIZATION_DOMAIN_MODEL.md). This is a target
@@ -16,9 +16,14 @@ domain/
 │   ├── value_objects.py
 │   ├── entities.py
 │   └── principal.py
+├── organization/        # tenants, units, teams, memberships
+│   ├── value_objects.py
+│   ├── entities.py
+│   └── tenant_access.py
 └── notes/               # notes and their sharing
     ├── value_objects.py
     ├── permission.py
+    ├── team_permission.py
     └── note.py
 ```
 
@@ -79,6 +84,21 @@ move from plain text to HTML needs no migration.
 An entity: one `(note, user) → level` grant with audit fields
 (`granted_by`, `created_at`). Invariant: a user cannot grant a permission to
 themselves. `upgrade_to(level)` replaces the level on re-share.
+
+### `TeamNotePermission` (`notes/team_permission.py`)
+
+An entity: one `(note, team) → level` grant with audit fields. It is a distinct
+relation from direct-user sharing. A grant is **inert on its own**: the note
+also carries `active_team_ids`, the authoritative projection of the caller's
+current team membership for that request. `Note.effective_level` only counts a
+team grant whose team id appears in `active_team_ids`, so suspending a
+membership, archiving a team, or suspending the tenant removes access on the
+next request without touching the grant row.
+
+Team grants never confer ownership actions: a WRITE team grant permits content
+updates only, not delete, move, or permission administration. A note must be
+bound to an organization before it can be shared with a team, and the team must
+belong to the same organization. See [ADR-021](ADR/ADR-021-team-note-sharing.md).
 
 ### `Note` aggregate root (`notes/note.py`)
 
@@ -172,8 +192,10 @@ policy replaceable while the invariants stay in the domain.
 
 The domain knows nothing about SQLAlchemy. The mapping lives entirely in
 `infrastructure/db/repositories.py`, which translates `UserRow`/`NoteRow`/
-`NotePermissionRow`/`FolderRow`/`NoteStarRow` rows to and from these domain
-objects. See `docs/ADR/ADR-005-sqlalchemy-repository-uow.md`.
+`NotePermissionRow`/`TeamNotePermissionRow`/`FolderRow`/`NoteStarRow` rows to
+and from these domain objects. Organization and team aggregates are mapped in
+`infrastructure/db/organization_repositories.py`. See
+`docs/ADR/ADR-005-sqlalchemy-repository-uow.md`.
 
 
 ## Enterprise authorization target (proposed)

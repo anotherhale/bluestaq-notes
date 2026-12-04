@@ -19,6 +19,26 @@ for the rest of the product tour.
 - A private note and a readable-but-not-disclosable note are both excluded from
   the external judgment for different reasons.
 
+### Team grants and evidence discovery
+
+`/api/v1/ask` and the multi-note assembler resolve the caller's **active team
+ids** from the same authoritative membership query the note list uses, and
+hydrate `Note.active_team_ids` before `authorization.decide(READ)`. A note
+granted READ or WRITE to a team is therefore discovered and authorized exactly
+like an ordinary read — there is no second, weaker Jev path. Revocation,
+membership suspension, and an inactive team or organization take effect on the
+next request. An association (`note_teams`) is discovery only and never a grant.
+
+Ask evidence discovery cites any note the caller can read, including a note
+shared with their team. The multi-note Jev path applies the *external-disclosure*
+policy separately, and that policy is owner-only: a team member can read a
+team-shared note, but the note's text is not sent to the judgment service unless
+the caller owns it. Team grants widen read and citation; they do not widen the
+disclosure boundary. `tests/api/test_team_grant_ask.py` pins the discovery
+agreement (member cited, non-member not, revocation immediate, association-only
+excluded); `tests/api/test_team_note_permissions.py` pins the HTTP and agent
+surfaces.
+
 ## Setup
 
 Use the **showcase** dataset, never the generated load-test dataset.
