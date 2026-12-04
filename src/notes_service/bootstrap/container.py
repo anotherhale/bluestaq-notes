@@ -138,11 +138,6 @@ from notes_service.application.use_cases.permissions import (
     RevokePermission,
     ShareNote,
 )
-from notes_service.application.use_cases.team_permissions import (
-    ListTeamNotePermissions,
-    RevokeTeamNotePermission,
-    ShareNoteWithTeam,
-)
 from notes_service.application.use_cases.policy_lifecycle import (
     ApproveDraft,
     DraftPolicy,
@@ -150,6 +145,11 @@ from notes_service.application.use_cases.policy_lifecycle import (
     ListPoliciesInForce,
     PublishDraft,
     RollbackPolicy,
+)
+from notes_service.application.use_cases.team_permissions import (
+    ListTeamNotePermissions,
+    RevokeTeamNotePermission,
+    ShareNoteWithTeam,
 )
 from notes_service.application.use_cases.tools import InvokeTool
 from notes_service.application.use_cases.withholding_report import GetWithholdingReport
