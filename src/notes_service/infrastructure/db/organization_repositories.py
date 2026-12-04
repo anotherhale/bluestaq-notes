@@ -628,7 +628,6 @@ class SqlAlchemyTeamMembershipRepository:
                 .where(
                     TeamMembershipRow.team_id == _as_uuid(team_id),
                     TeamMembershipRow.status == MembershipStatus.ACTIVE.value,
-                UserRow.status == UserStatus.ACTIVE.value,
                 )
                 .order_by(TeamMembershipRow.created_at, TeamMembershipRow.id)
             )
