@@ -191,8 +191,9 @@ export function ShareDialog({
                   <select
                     className="share-list__level"
                     value={permission.permission}
-                    disabled={busy}
+                    disabled={busy || !teamsById.has(permission.team_id)}
                     aria-label={`Access level for ${labelForTeam(permission.team_id)}`}
+                    title={teamsById.has(permission.team_id) ? undefined : "This team is no longer active"}
                     onChange={(event) =>
                       void onGrantTeam(permission.team_id, event.target.value as PermissionLevel)
                     }
