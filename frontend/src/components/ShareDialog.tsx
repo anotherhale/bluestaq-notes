@@ -77,9 +77,19 @@ export function ShareDialog({
     () => candidates.filter((user) => user.id !== ownerId && !sharedIds.has(user.id)),
     [candidates, ownerId, sharedIds],
   );
+  const boundOrganizationId =
+    teamPermissions.length > 0
+      ? teamsById.get(teamPermissions[0]?.team_id ?? "")?.organization_id ?? null
+      : null;
   const grantableTeams = useMemo(
-    () => teams.filter((team) => !sharedTeamIds.has(team.id)),
-    [teams, sharedTeamIds],
+    () =>
+      teams.filter(
+        (team) =>
+          team.status === "active" &&
+          !sharedTeamIds.has(team.id) &&
+          (teamPermissions.length === 0 || team.organization_id === boundOrganizationId),
+      ),
+    [teams, sharedTeamIds, teamPermissions.length, boundOrganizationId],
   );
 
   useEffect(() => {
