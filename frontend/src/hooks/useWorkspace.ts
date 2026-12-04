@@ -316,6 +316,11 @@ export function useWorkspace(api: NotesApi): Workspace {
   );
 
   const loadShareableTeams = useCallback(async () => {
+    const identityId = api.selectedIdentity();
+    if (!identityId) {
+      setShareableTeams([]);
+      return;
+    }
     try {
       const organizations = await api.listOrganizations();
       const activeOrganizations = organizations.items.filter((org) => org.status === "active");
@@ -325,12 +330,16 @@ export function useWorkspace(api: NotesApi): Workspace {
           teams: await api.listTeams(organization.id),
         })),
       );
+      // A request from the previous demo identity must never repopulate its
+      // organization/team names after the user switches identities.
+      if (api.selectedIdentity() !== identityId) return;
       setShareableTeams(
         teamsByOrganization.flatMap(({ organization, teams }) =>
           teams.items.map((team) => ({ ...team, organization_name: organization.name })),
         ),
       );
     } catch (caught) {
+      if (api.selectedIdentity() !== identityId) return;
       setShareableTeams([]);
       setError(toApiError(caught));
     }
