@@ -7,8 +7,8 @@ from uuid import UUID
 from fastapi import APIRouter, Response, status
 
 from notes_service.domain.identity.value_objects import UserId
-from notes_service.domain.organization.value_objects import TeamId
 from notes_service.domain.notes.value_objects import NoteId
+from notes_service.domain.organization.value_objects import TeamId
 from notes_service.presentation.dependencies import ContainerDep, PrincipalDep, RateLimitDep
 from notes_service.presentation.schemas import (
     PageMeta,
@@ -73,6 +73,7 @@ def revoke_permission(
         principal, note_id=NoteId(str(note_id)), target_user_id=UserId(str(user_id))
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
 
 @router.get(
     "/teams",
