@@ -656,27 +656,32 @@ class SqlAlchemyTeamMembershipRepository:
         team removal, suspension, organization suspension, and team archival
         therefore revoke effective note access without ACL fan-out.
         """
-        rows = self._session.execute(
-            select(TeamMembershipRow.team_id)
-            .join(TeamRow, TeamRow.id == TeamMembershipRow.team_id)
-            .join(UserRow, UserRow.id == TeamMembershipRow.user_id)
-            .join(
-                OrganizationMembershipRow,
-                and_(
-                    OrganizationMembershipRow.organization_id == TeamRow.organization_id,
-                    OrganizationMembershipRow.user_id == TeamMembershipRow.user_id,
-                ),
+        rows = (
+            self._session.execute(
+                select(TeamMembershipRow.team_id)
+                .join(TeamRow, TeamRow.id == TeamMembershipRow.team_id)
+                .join(UserRow, UserRow.id == TeamMembershipRow.user_id)
+                .join(
+                    OrganizationMembershipRow,
+                    and_(
+                        OrganizationMembershipRow.organization_id == TeamRow.organization_id,
+                        OrganizationMembershipRow.user_id == TeamMembershipRow.user_id,
+                    ),
+                )
+                .join(OrganizationRow, OrganizationRow.id == TeamRow.organization_id)
+                .where(
+                    TeamMembershipRow.user_id == _as_uuid(user_id),
+                    TeamMembershipRow.status == MembershipStatus.ACTIVE.value,
+                    UserRow.status == UserStatus.ACTIVE.value,
+                    TeamRow.status == TeamStatus.ACTIVE.value,
+                    OrganizationMembershipRow.status == MembershipStatus.ACTIVE.value,
+                    OrganizationRow.status == OrganizationStatus.ACTIVE.value,
+                )
+                .order_by(TeamMembershipRow.team_id)
             )
-            .join(OrganizationRow, OrganizationRow.id == TeamRow.organization_id)
-            .where(
-                TeamMembershipRow.user_id == _as_uuid(user_id),
-                TeamMembershipRow.status == MembershipStatus.ACTIVE.value,
-                TeamRow.status == TeamStatus.ACTIVE.value,
-                OrganizationMembershipRow.status == MembershipStatus.ACTIVE.value,
-                OrganizationRow.status == OrganizationStatus.ACTIVE.value,
-            )
-            .order_by(TeamMembershipRow.team_id)
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         return {TeamId(str(team_id)) for team_id in rows}
 
 
