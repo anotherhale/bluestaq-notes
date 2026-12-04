@@ -7,6 +7,7 @@ Revision ID: d8f2a6c1e903
 Revises: f3a8c1d47e92
 Create Date: 2026-12-03
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -49,17 +50,20 @@ def upgrade() -> None:
             name=op.f("ck_team_note_permissions_permission_valid"),
         ),
         sa.ForeignKeyConstraint(
-            ["granted_by"], ["users.id"],
+            ["granted_by"],
+            ["users.id"],
             name=op.f("fk_team_note_permissions_granted_by_users"),
             ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
-            ["note_id"], ["notes.id"],
+            ["note_id"],
+            ["notes.id"],
             name=op.f("fk_team_note_permissions_note_id_notes"),
             ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
-            ["team_id"], ["teams.id"],
+            ["team_id"],
+            ["teams.id"],
             name=op.f("fk_team_note_permissions_team_id_teams"),
             ondelete="CASCADE",
         ),
@@ -87,7 +91,5 @@ def downgrade() -> None:
 
     with op.batch_alter_table("notes", schema=None) as batch_op:
         batch_op.drop_index("ix_notes_organization_id")
-        batch_op.drop_constraint(
-            "fk_notes_organization_id_organizations", type_="foreignkey"
-        )
+        batch_op.drop_constraint("fk_notes_organization_id_organizations", type_="foreignkey")
         batch_op.drop_column("organization_id")
