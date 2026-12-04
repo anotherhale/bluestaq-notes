@@ -125,11 +125,9 @@ class TestReads:
             "product",
             "security",
             "executive",
-            "squadron",
         }
         assert units_by_slug["engineering"]["unit_type"] == "division"
         assert units_by_slug["platform"]["parent_id"] == units_by_slug["engineering"]["id"]
-        assert units_by_slug["squadron"]["unit_type"] == "branch"
 
         teams = client.get(f"/api/v1/organizations/{ORG}/teams?limit=50", headers=_as("alex"))
         assert teams.status_code == 200, teams.text
@@ -140,11 +138,9 @@ class TestReads:
             "product-management",
             "security-compliance",
             "executive-leadership",
-            "squadron-operations",
         }
         assert teams_by_slug["platform-engineering"]["unit_id"] == units_by_slug["platform"]["id"]
         assert teams_by_slug["security-compliance"]["unit_id"] == units_by_slug["security"]["id"]
-        assert teams_by_slug["squadron-operations"]["unit_id"] == units_by_slug["squadron"]["id"]
 
     def test_a_team_roster_reads_back(self, client: TestClient, showcase: None) -> None:
         team_id = _team_id(client, "platform-engineering")
@@ -161,12 +157,12 @@ class TestReads:
         )
         assert response.status_code == 200, response.text
         body = response.json()
-        assert body["meta"]["total"] == 31
+        assert body["meta"]["total"] == 27
         actions = [e["action"] for e in body["items"]]
         assert actions.count("organization.created") == 1
-        assert actions.count("team.created") == 6
+        assert actions.count("team.created") == 5
         assert actions.count("member.invited") == 5
-        assert actions.count("team_member.added") == 12
+        assert actions.count("team_member.added") == 10
         assert {e["actor_user_id"] for e in body["items"]} == {IDS["alex"]}
 
 

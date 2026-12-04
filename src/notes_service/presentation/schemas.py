@@ -62,6 +62,7 @@ from notes_service.domain.identity.value_objects import UserId
 from notes_service.domain.notes.folder import Folder
 from notes_service.domain.notes.note import Note
 from notes_service.domain.notes.permission import NotePermission
+from notes_service.domain.notes.team_permission import TeamNotePermission
 from notes_service.domain.notes.value_objects import (
     MAX_CONTENT_BYTES,
     MAX_FOLDER_NAME_LENGTH,
@@ -313,6 +314,41 @@ class PermissionGrantRequest(StrictModel):
         if isinstance(value, str):
             return value.lower()
         return value
+
+
+class TeamPermissionGrantRequest(StrictModel):
+    team_id: uuid.UUID
+    permission: PermissionLevel
+
+    @field_validator("permission", mode="before")
+    @classmethod
+    def _normalise_permission(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.lower()
+        return value
+
+
+class TeamPermissionResponse(ResponseModel):
+    team_id: uuid.UUID
+    permission: PermissionLevel
+    granted_by: uuid.UUID
+    created_at: datetime
+
+    @classmethod
+    def from_domain(cls, permission: TeamNotePermission) -> TeamPermissionResponse:
+        return cls(
+            team_id=uuid.UUID(str(permission.team_id)),
+            permission=permission.level,
+            granted_by=uuid.UUID(str(permission.granted_by)),
+            created_at=permission.created_at,
+        )
+
+
+class TeamPermissionListResponse(BaseModel):
+    """Standard paginated envelope for team permission grants."""
+
+    items: list[TeamPermissionResponse]
+    meta: PageMeta
 
 
 class PermissionResponse(ResponseModel):

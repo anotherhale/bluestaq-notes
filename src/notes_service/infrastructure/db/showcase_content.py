@@ -1334,80 +1334,6 @@ _BODIES["weekly-status-external-delivery"] = (
 )
 
 
-_BODIES["incident-response-runbook-v1"] = (
-    "<h1>Incident Response Runbook &mdash; v1</h1>"
-    "<p><strong>Status:</strong> superseded by v2 &middot; <strong>Owner:</strong> Sarah Chen</p>"
-    "<h2>First response</h2>"
-    "<ol>"
-    "<li>Page the on-call engineer and open an incident channel.</li>"
-    "<li>Confirm the customer impact from the status page and the API error rate.</li>"
-    "<li>If latency is above two seconds, roll back the last deploy before investigating.</li>"
-    "<li>Post an update every fifteen minutes until the incident is closed.</li>"
-    "</ol>"
-    "<h2>Known gaps</h2>"
-    "<p>This version assumes a single region and a manual rollback. It does not cover the "
-    "partner-facing Beacon endpoints, and the escalation path stops at the platform team.</p>"
-    "<h2>Communication</h2>"
-    "<p>Use the incident channel for the running timeline. The incident commander posts a "
-    "status update every fifteen minutes, and the platform lead owns the internal summary. "
-    "Do not speculate about the cause in customer-facing channels until the timeline is "
-    "confirmed.</p>"
-    "<h2>Rollback</h2>"
-    "<p>Redeploy the previous image and verify the health endpoint before closing the "
-    "rollback. If the previous image is also unhealthy, escalate to the engineering "
-    "director and treat the incident as a platform-wide outage.</p>"
-)
-
-_BODIES["incident-response-runbook-v2"] = (
-    "<h1>Incident Response Runbook &mdash; v2</h1>"
-    "<p><strong>Status:</strong> current &middot; <strong>Owner:</strong> Sarah Chen &middot; "
-    "<strong>Supersedes:</strong> v1</p>"
-    "<h2>First response</h2>"
-    "<ol>"
-    "<li>Page the on-call engineer and open an incident channel. Name an incident commander.</li>"
-    "<li>Check the Beacon partner endpoints and the internal API separately; they fail "
-    "independently.</li>"
-    "<li>Roll back the last deploy if the error budget burn rate is above 10x. Otherwise "
-    "stabilise forward.</li>"
-    "<li>Notify the squadron operations lead and the partner liaison within ten minutes.</li>"
-    "</ol>"
-    "<h2>Escalation</h2>"
-    "<p>Platform on-call &rarr; squadron operations lead &rarr; engineering director. The "
-    "partner liaison owns external communication and must approve any public status update.</p>"
-    "<h2>After the incident</h2>"
-    "<p>Write a retrospective within two business days. Capture the timeline, the customer "
-    "impact, the contributing factors and the follow-up actions with owners.</p>"
-)
-
-_BODIES["incident-response-retrospective"] = (
-    "<h1>Incident Response Retrospective</h1>"
-    "<p><strong>Derived from:</strong> Incident Response Runbook &mdash; v2 &middot; "
-    "<strong>Owner:</strong> Sarah Chen</p>"
-    "<h2>What happened</h2>"
-    "<p>A partner endpoint slowed down after a schema change. The v1 runbook sent the "
-    "responder down a single-region rollback path that did not address the partner route.</p>"
-    "<h2>What worked</h2>"
-    "<ul>"
-    "<li>The incident commander role kept updates regular.</li>"
-    "<li>Separating partner and internal error rates found the failing route quickly.</li>"
-    "</ul>"
-    "<h2>Timeline</h2>"
-    "<ul>"
-    "<li>09:12 &mdash; partner latency alert fires; on-call acknowledges.</li>"
-    "<li>09:18 &mdash; incident channel opened; incident commander named.</li>"
-    "<li>09:26 &mdash; partner and internal error rates separated; failing route identified.</li>"
-    "<li>09:41 &mdash; rollback of the schema change begins.</li>"
-    "<li>10:05 &mdash; partner latency back within the error budget; incident closed.</li>"
-    "</ul>"
-    "<h2>Actions</h2>"
-    "<ol>"
-    "<li>Update the runbook to cover partner routes (done in v2).</li>"
-    "<li>Add a dashboard panel for per-partner latency and error rate.</li>"
-    "<li>Rehearse the escalation path with the squadron operations team next quarter.</li>"
-    "</ol>"
-)
-
-
 # ---------------------------------------------------------------------------
 # Notes
 # ---------------------------------------------------------------------------
@@ -1850,41 +1776,6 @@ SHOWCASE_NOTES: tuple[ShowcaseNote, ...] = (
         updated_after_hours=144,
         starred_by=("james",),
         shares=(("olivia", _READ),),
-    ),
-    ShowcaseNote(
-        key="incident-response-runbook-v1",
-        title="Incident Response Runbook — v1",
-        owner="sarah",
-        folder="Engineering",
-        body=_BODIES["incident-response-runbook-v1"],
-        created_days_ago=45,
-        created_hours_ago=6,
-        updated_after_hours=120,
-        shares=(("alex", _READ),),
-    ),
-    ShowcaseNote(
-        key="incident-response-runbook-v2",
-        title="Incident Response Runbook — v2",
-        owner="sarah",
-        folder="Engineering",
-        body=_BODIES["incident-response-runbook-v2"],
-        created_days_ago=20,
-        created_hours_ago=4,
-        updated_after_hours=384,
-        starred_by=("sarah",),
-        shares=(("alex", _WRITE), ("david", _READ)),
-    ),
-    ShowcaseNote(
-        key="incident-response-retrospective",
-        title="Incident Response Retrospective",
-        owner="sarah",
-        folder="Meeting Notes",
-        body=_BODIES["incident-response-retrospective"],
-        created_days_ago=3,
-        created_hours_ago=2,
-        updated_after_hours=48,
-        starred_by=("alex", "sarah"),
-        shares=(("alex", _READ), ("david", _READ)),
     ),
 )
 

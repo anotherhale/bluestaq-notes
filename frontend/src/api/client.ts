@@ -65,6 +65,9 @@ import type {
   TeamMemberAddInput,
   TeamMembership,
   TeamMembershipList,
+  TeamPermission,
+  TeamPermissionGrantInput,
+  TeamPermissionList,
   TeamRenameInput,
   UnlinkExternalIdentityResult,
   UserList,
@@ -122,6 +125,10 @@ export interface NotesApi {
   listPermissions(noteId: string): Promise<PermissionList>;
   grantPermission(noteId: string, input: PermissionGrantInput): Promise<Permission>;
   revokePermission(noteId: string, userId: string): Promise<void>;
+  listOrganizations(): Promise<OrganizationList>;
+  listTeamPermissions(noteId: string): Promise<TeamPermissionList>;
+  grantTeamPermission(noteId: string, input: TeamPermissionGrantInput): Promise<TeamPermission>;
+  revokeTeamPermission(noteId: string, teamId: string): Promise<void>;
 
   // -- Ask Bluestaq -------------------------------------------------------
   /**
@@ -630,6 +637,32 @@ export class HttpNotesApi implements NotesApi {
     return this.request<void>(
       "DELETE",
       `/api/v1/notes/${encodeURIComponent(noteId)}/permissions/${encodeURIComponent(userId)}`,
+    );
+  }
+
+  listOrganizations(): Promise<OrganizationList> {
+    return this.request<OrganizationList>("GET", "/api/v1/organizations");
+  }
+
+  listTeamPermissions(noteId: string): Promise<TeamPermissionList> {
+    return this.request<TeamPermissionList>(
+      "GET",
+      `/api/v1/notes/${encodeURIComponent(noteId)}/permissions/teams`,
+    );
+  }
+
+  grantTeamPermission(noteId: string, input: TeamPermissionGrantInput): Promise<TeamPermission> {
+    return this.request<TeamPermission>(
+      "POST",
+      `/api/v1/notes/${encodeURIComponent(noteId)}/permissions/teams`,
+      { body: input },
+    );
+  }
+
+  revokeTeamPermission(noteId: string, teamId: string): Promise<void> {
+    return this.request<void>(
+      "DELETE",
+      `/api/v1/notes/${encodeURIComponent(noteId)}/permissions/teams/${encodeURIComponent(teamId)}`,
     );
   }
 

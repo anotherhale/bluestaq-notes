@@ -175,6 +175,10 @@ class TeamMembershipRepository(Protocol):
 
     def list_for_user(self, user_id: UserId) -> list[TeamMembership]: ...
 
+    def list_active_team_ids_for_user(self, user_id: UserId) -> set[TeamId]:
+        """Teams granting access through current active memberships and organization."""
+        ...
+
 
 __all__ = [
     "OrganizationMembershipRepository",

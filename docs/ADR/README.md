@@ -26,6 +26,7 @@ and immutable; superseding a decision means adding a new ADR.
 | [ADR-018](ADR-018-table-wide-constraints-must-admit-history.md) | A table-wide constraint must admit the history it will be evaluated against |
 | [ADR-019](ADR-019-organization-audit-trail.md) | The organization audit trail is written in the mutation's own transaction |
 | [ADR-020](ADR-020-note-context-and-multi-note-judgment.md) | Note context is explicit associations; multi-note judgment is bounded and re-authorized |
+| [ADR-021](ADR-021-team-note-sharing.md) | Explicit team-level note sharing |
 
 
 See also the [Enterprise Authorization Architecture](../AUTHORIZATION_ARCHITECTURE.md) and [Authorization Policy Model](../AUTHORIZATION_POLICY_MODEL.md).

@@ -93,6 +93,26 @@ the editor is read-only, Share is absent, and a write attempt is rejected.
 A caller who can read but cannot write receives **403**; a caller who cannot
 read a note receives **404**, so the API does not disclose its existence.
 
+### Team grants: owner, READ member, WRITE member, non-member
+
+The sharing dialog also lists the organization's teams. A team grant is an
+explicit permission, not membership:
+
+1. As **Alex**, grant **READ** to **Platform Engineering** on a note Alex owns.
+2. As **David** (a Platform Engineering member), the note appears in **Shared
+   with me** and opens read-only; Save is disabled and an update returns **403**.
+3. Grant **WRITE** instead; David can now edit, but still cannot delete, move,
+   or manage the grant (owner-only).
+4. As **Marcus** (not in Platform Engineering), the note returns **404** and does
+   not appear in his list — an unreadable note is not disclosed.
+5. Revoke the grant. David's next request returns **404**; the note is gone from
+   his list and from any Jev/Ask answer on the next question.
+
+`Ask Bluestaq` (section 4) discovers a team-shared note for an active member and
+cites it; the same question from a non-member does not. The showcase corpus
+itself uses note/team *associations* rather than grants, which is why the private
+CI/CD note stays invisible to Alex: association is discovery, not access.
+
 ## 2. Projects, teams, labels, and related notes (3 minutes)
 
 Return to **Alex** and reopen **Platform Architecture Overview**.

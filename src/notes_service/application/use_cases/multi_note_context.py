@@ -43,7 +43,7 @@ from notes_service.domain.agent.decisioning import DecisionQuestion
 from notes_service.domain.identity.principal import Principal
 from notes_service.domain.notes.note import Note
 from notes_service.domain.notes.value_objects import NoteId
-from notes_service.domain.organization.value_objects import OrganizationId
+from notes_service.domain.organization.value_objects import OrganizationId, TeamId
 
 #: A judgment is about one question, not a corpus. Five sources plus the anchor
 #: is enough to show a project's shape while keeping the envelope below the
@@ -178,7 +178,10 @@ class MultiNoteContextAssembler(UseCase):
         question: DecisionQuestion,
         scope: str,
     ) -> AssembledContext:
-        if not self._can_read_note(principal=principal, note=anchor):
+        active_team_ids = self._active_team_ids(uow, principal)
+        if not self._can_read_note(
+            uow=uow, principal=principal, note=anchor, active_team_ids=active_team_ids
+        ):
             raise AccessDenied("note not found")
         if not self._disclosure.may_disclose(principal=principal, note=anchor).allowed:
             # The caller may read the note but may not send it outside the tenant.
@@ -196,6 +199,7 @@ class MultiNoteContextAssembler(UseCase):
             anchor=anchor,
             question=question,
             tenant_orgs=tenant_orgs,
+            active_team_ids=active_team_ids,
         )
         selected, considered = self._select(
             uow,
@@ -204,6 +208,7 @@ class MultiNoteContextAssembler(UseCase):
             question=question,
             candidates=candidates,
             tenant_orgs=tenant_orgs,
+            active_team_ids=active_team_ids,
         )
 
         facts, anchor_source, sources, truncated = self._facts(
@@ -232,6 +237,7 @@ class MultiNoteContextAssembler(UseCase):
         anchor: Note,
         question: DecisionQuestion,
         tenant_orgs: set[OrganizationId],
+        active_team_ids: set[TeamId],
     ) -> tuple[dict[NoteId, _Candidate], bool]:
         candidates: dict[NoteId, _Candidate] = {}
         anchor_historical = False
@@ -243,7 +249,13 @@ class MultiNoteContextAssembler(UseCase):
             if (
                 not outgoing
                 and relationship.relationship_type.makes_target_historical
-                and self._find_readable_note(uow, principal=principal, note_id=other_id) is not None
+                and self._find_readable_note(
+                    uow,
+                    principal=principal,
+                    note_id=other_id,
+                    active_team_ids=active_team_ids,
+                )
+                is not None
             ):
                 # Marking the anchor historical says another note supersedes it.
                 # Only do that when the caller may read the other note; otherwise
@@ -286,6 +298,7 @@ class MultiNoteContextAssembler(UseCase):
                 offset=0,
                 sort="-updated_at",
                 query=term,
+                team_ids=active_team_ids,
             ):
                 self._add(candidates, note.id, reason="search", score=10)
 
@@ -298,6 +311,7 @@ class MultiNoteContextAssembler(UseCase):
             offset=0,
             sort="-updated_at",
             view="shared",
+            team_ids=active_team_ids,
         ):
             if _relevance(note, anchor=anchor, question=question) > 0:
                 self._add(candidates, note.id, reason="shared", score=5)
@@ -338,10 +352,16 @@ class MultiNoteContextAssembler(UseCase):
         question: DecisionQuestion,
         candidates: dict[NoteId, _Candidate],
         tenant_orgs: set[OrganizationId],
+        active_team_ids: set[TeamId],
     ) -> tuple[list[tuple[_Candidate, Note]], int]:
         loaded: list[tuple[_Candidate, Note]] = []
         for candidate in candidates.values():
-            note = self._find_readable_note(uow, principal=principal, note_id=candidate.note_id)
+            note = self._find_readable_note(
+                uow,
+                principal=principal,
+                note_id=candidate.note_id,
+                active_team_ids=active_team_ids,
+            )
             if note is not None:
                 loaded.append((candidate, note))
         loaded.sort(

@@ -96,6 +96,12 @@ This repository uses the **Pantheon** skill framework, not NEXUS. Read
   `demo_agents.py`. Use `--users-only` to skip it. The generator is
   deterministic (uuid5 + SHA-256) and seeding is idempotent; do not assign demo
   UUIDs that collide with the test sentinels (`99999999-…`).
+- The same generated seed creates the tenant structure: one organization
+  (`bluestaq`), a `Teams` unit, the four teams, active organization/team
+  memberships, and an **explicit team WRITE grant** on each team hub. That is
+  what populates the Share dialog's team picker and
+  `/notes/{id}/permissions/teams` on a fresh demo. Membership alone still grants
+  no note access.
 - **There are two demo datasets, and they are different rosters.** The generated
   set above is for volume and is what the tests use. The *showcase* set
   (`infrastructure/db/showcase_content.py`: 7 named personas, 36 hand-written
@@ -121,6 +127,9 @@ This repository uses the **Pantheon** skill framework, not NEXUS. Read
 ### Security invariants (do not regress)
 
 - Notes are private by default; only the owner may delete or manage sharing.
+- Team access requires an explicit owner-created READ/WRITE grant. Team membership, team-lead/admin roles, and note-to-organization association alone never grant note-content access.
+- A note binds to one organization on its first team share; later team grants must target that same tenant. Effective team access requires the user's active team membership, active organization membership, active team, active user, and operational organization on every request.
+- Team-derived grants must be enforced in single-note authorization and SQL-level list/search/count queries before pagination. Jev/agent retrieval must reuse these authorized note paths and must not widen the requesting principal's authority.
 - Inaccessible resources return **404**, not 403, for read/update paths to avoid
   leaking existence; a *known but insufficient* permission (e.g. a READ user
   attempting an update) returns **403**. This split is intentional — see
@@ -131,6 +140,24 @@ This repository uses the **Pantheon** skill framework, not NEXUS. Read
 - CORS ships with an **empty allowlist** — a browser origin must be explicitly
   allowed via `CORS_ALLOW_ORIGINS`. This trips people up when wiring the
   frontend; the error looks like a network/CORS failure in the browser console.
+
+### Team note grants: integration state (NEX-83, #88, #92)
+
+- Explicit team note sharing (#84, #86) is integrated on `ai-dev`; the decision
+  record is ADR-021. The release branch is owner-controlled, so autonomous work
+  targets `ai-dev`.
+- `EvidenceDiscovery.discover` and `MultiNoteContextAssembler` resolve
+  `uow.team_memberships.list_active_team_ids_for_user(...)` once and pass it to
+  `list_accessible`/`count_accessible` **and** to `_can_read_note`, which
+  hydrates `Note.active_team_ids` before the policy runs. That is the #92 fix;
+  do not add a second authorization path for Ask, context or agent tools.
+- Team grants, direct-user grants and ownership all resolve through
+  `_accessible_note_ids` for list and count, so `meta.total` cannot describe
+  rows the page withholds. Association-only membership remains 404 and is never
+  cited.
+- The `main` / `ai-dev` split is reconciled. The squadron scenario merged via
+  #90 was reverted (`8e2289e`) and #91 is not merged because its diff carries
+  that excluded content; do not reintroduce either.
 
 ### Note context and multi-note judgment (NEX-81)
 

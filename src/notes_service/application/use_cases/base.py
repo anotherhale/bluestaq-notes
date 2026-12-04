@@ -12,7 +12,11 @@ from notes_service.domain.identity.principal import Principal
 from notes_service.domain.identity.value_objects import UserId
 from notes_service.domain.notes.note import Note
 from notes_service.domain.notes.value_objects import NoteId
-from notes_service.domain.organization.value_objects import MembershipStatus, OrganizationId
+from notes_service.domain.organization.value_objects import (
+    MembershipStatus,
+    OrganizationId,
+    TeamId,
+)
 
 UnitOfWorkFactory = Callable[[], UnitOfWork]
 
@@ -31,7 +35,23 @@ class UseCase:
         self._authorization = authorization
         self._clock = clock
 
-    def _can_read_note(self, *, principal: Principal, note: Note) -> bool:
+    @staticmethod
+    def _active_team_ids(uow: UnitOfWork, principal: Principal) -> set[TeamId]:
+        """The caller's current active teams, resolved from authoritative rows.
+
+        Resolved once per request by callers that filter a candidate set, so a
+        list/count/discovery scan does not repeat the membership query per note.
+        """
+        return uow.team_memberships.list_active_team_ids_for_user(principal.user_id)
+
+    def _can_read_note(
+        self,
+        *,
+        uow: UnitOfWork,
+        principal: Principal,
+        note: Note,
+        active_team_ids: set[TeamId] | None = None,
+    ) -> bool:
         """Whether the caller may read this note, without raising.
 
         The bulk form of :meth:`_load_note_for_read`, for callers that filter a
@@ -40,7 +60,19 @@ class UseCase:
         answered in exactly one place: a second module calling
         ``authorization.decide(note=...)`` for itself would be a second chance to
         ask it differently, and ``tests/architecture`` fails the build for that.
+
+        ``note.active_team_ids`` is the transient projection the note aggregate
+        uses to evaluate team grants. It is populated here, from current
+        membership, before the policy runs, so every read path — note route,
+        search, Ask evidence discovery and multi-note context — resolves team
+        access through the same authoritative query. Callers scanning many notes
+        pass ``active_team_ids`` so the membership query runs once.
         """
+        note.active_team_ids = (
+            active_team_ids
+            if active_team_ids is not None
+            else self._active_team_ids(uow, principal)
+        )
         return self._authorization.decide(
             principal=principal, action=Action.READ, note=note
         ).allowed
@@ -57,12 +89,17 @@ class UseCase:
         note = uow.notes.get(note_id)
         if note is None:
             raise ResourceNotFound("note not found")
-        if not self._can_read_note(principal=principal, note=note):
+        if not self._can_read_note(uow=uow, principal=principal, note=note):
             raise ResourceNotFound("note not found")
         return note
 
     def _find_readable_note(
-        self, uow: UnitOfWork, *, principal: Principal, note_id: NoteId
+        self,
+        uow: UnitOfWork,
+        *,
+        principal: Principal,
+        note_id: NoteId,
+        active_team_ids: set[TeamId] | None = None,
     ) -> Note | None:
         """Return a note only if the caller may read it, else ``None``.
 
@@ -75,7 +112,9 @@ class UseCase:
         note = uow.notes.get(note_id)
         if note is None:
             return None
-        if not self._can_read_note(principal=principal, note=note):
+        if not self._can_read_note(
+            uow=uow, principal=principal, note=note, active_team_ids=active_team_ids
+        ):
             return None
         return note
 
