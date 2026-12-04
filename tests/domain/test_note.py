@@ -190,12 +190,10 @@ class TestTeamPermissions:
 
         team_id = TeamId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
         note = make_note()
-        note.bind_to_organization(actor_id=OWNER, organization_id=OrganizationId(
-            "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
-        ))
-        note.grant_team_permission(
-            actor_id=OWNER, team_id=team_id, level=PermissionLevel.READ
+        note.bind_to_organization(
+            actor_id=OWNER, organization_id=OrganizationId("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
         )
+        note.grant_team_permission(actor_id=OWNER, team_id=team_id, level=PermissionLevel.READ)
 
         # A grant alone does not identify a reader; the current request must
         # supply authoritative active team membership.
@@ -211,19 +209,16 @@ class TestTeamPermissions:
         assert note.effective_level(OTHER) is None
 
     def test_team_write_grant_allows_content_update_but_not_owner_actions(self) -> None:
-        from notes_service.domain.organization.value_objects import TeamId
+        from notes_service.domain.organization.value_objects import OrganizationId, TeamId
 
         team_id = TeamId("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
         note = make_note()
-        from notes_service.domain.organization.value_objects import OrganizationId
 
         note.bind_to_organization(
             actor_id=OWNER,
             organization_id=OrganizationId("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
         )
-        note.grant_team_permission(
-            actor_id=OWNER, team_id=team_id, level=PermissionLevel.WRITE
-        )
+        note.grant_team_permission(actor_id=OWNER, team_id=team_id, level=PermissionLevel.WRITE)
         note.active_team_ids = {team_id}
 
         note.update_content(
@@ -251,9 +246,7 @@ class TestTeamPermissions:
         note.grant_team_permission(
             actor_id=OWNER, team_id=team_id, level=PermissionLevel.WRITE
         )
-        note.grant_team_permission(
-            actor_id=OWNER, team_id=team_id, level=PermissionLevel.READ
-        )
+        note.grant_team_permission(actor_id=OWNER, team_id=team_id, level=PermissionLevel.READ)
         assert len(note.team_permissions) == 1
         assert note.team_permissions[0].level is PermissionLevel.READ
         assert note.revoke_team_permission(actor_id=OWNER, team_id=team_id)
