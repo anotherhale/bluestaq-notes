@@ -267,6 +267,20 @@ afterward if the audience needs the pristine seed:
 Do not deprovision a persona needed later. Deprovisioning is terminal for this
 seed; use `showcase --reset` to restore the complete demo.
 
+## 9. Agents and delegated authority (2 minutes)
+
+Open **Agents** as Alex. The view lists **Atlas research assistant**, whose
+ceiling is search, read and list-teams, with a delegation narrowed to search and
+read. Switch to Sarah: **Release notes bot** may read, create and update, but
+her delegation omits update. Point out that:
+
+- the delegation is a *subset* of the ceiling, so consent attenuates authority;
+- the seed never mints a token, so there is no live credential to leak;
+- the view is per-owner: Bob sees neither agent.
+
+Do not issue a token during the demo; that would create a real credential in a
+database you may hand to someone else.
+
 ## What this demo does not claim
 
 - A stub, mocked transport, or deterministic fallback is not live Jev.
@@ -279,6 +293,7 @@ seed; use `showcase --reset` to restore the complete demo.
 - James is not a tenant member; he collaborates through note sharing only.
 - The audit trail is dated at seed time, not fabricated across prior weeks.
 - Boards are per-user and client-side; board cards do not mutate notes.
+- Seeded agents have no token; the demo never exercises a live credential.
 - Ask Bluestaq's “documented open” status is source-derived, not live tracker
   state.
 
@@ -289,6 +304,7 @@ seed; use `showcase --reset` to restore the complete demo.
 | Showcase notes and personas | `src/notes_service/infrastructure/db/showcase_content.py` |
 | Organization units, teams, roster | `src/notes_service/infrastructure/db/showcase_organization.py` |
 | Project/team/label/relationship graph | `src/notes_service/infrastructure/db/showcase_note_context.py` |
+| Agents and delegations | `src/notes_service/infrastructure/db/showcase_agents.py` |
 | Showcase seed and reset | `src/notes_service/infrastructure/db/showcase_seed.py` |
 | Role matrix | `src/notes_service/domain/organization/value_objects.py` |
 | Multi-note context | `src/notes_service/application/use_cases/multi_note_context.py` |

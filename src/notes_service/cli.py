@@ -21,11 +21,16 @@ import argparse
 import sys
 from datetime import datetime
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from notes_service.bootstrap.config import Environment, load_settings
 from notes_service.infrastructure.db.base import Base
 from notes_service.infrastructure.db.engine import create_db_engine, create_session_factory
-from notes_service.infrastructure.db.models import UserRow  # noqa: F401  (register tables)
+from notes_service.infrastructure.db.models import UserRow
 from notes_service.infrastructure.db.seed import seed_demo_data, seed_demo_users
+from notes_service.infrastructure.db.showcase_agents import seed_showcase_agents
+from notes_service.infrastructure.db.showcase_content import SHOWCASE_USERS
 from notes_service.infrastructure.db.showcase_note_context import (
     seed_showcase_note_context,
 )
@@ -78,6 +83,19 @@ def _seed(session: object, *, users_only: bool) -> None:
     )
 
 
+def _showcase_roster_compatible(session: Session) -> bool:
+    """True when the database is empty or already holds only showcase users.
+
+    The two demo datasets have different rosters. Adding the showcase on top of
+    the generated set would show twenty identities in a seven-person demo, so
+    the non-destructive path refuses instead of mixing. ``--reset`` is the
+    explicit replacement.
+    """
+    existing = {str(user_id) for (user_id,) in session.execute(select(UserRow.id))}
+    showcase = {spec.id for spec in SHOWCASE_USERS}
+    return not existing or existing <= showcase
+
+
 def _cmd_showcase(args: argparse.Namespace) -> int:
     settings = load_settings()
     if settings.environment is not Environment.DEVELOPMENT:
@@ -98,6 +116,13 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
             deleted = reset_demo_data(session)
             removed = {name: count for name, count in deleted.items() if count}
             print(f"cleared {sum(removed.values())} rows: {removed}")
+        elif not _showcase_roster_compatible(session):
+            print(
+                "refusing to mix the showcase roster with an existing non-showcase dataset; "
+                "rerun with --reset to replace it",
+                file=sys.stderr,
+            )
+            return 0
         before = count_rows(session)
         seed_showcase_data(session, now=now)
         # Committed before the organization is built: that seeding runs through
@@ -150,6 +175,16 @@ def _cmd_showcase(args: argparse.Namespace) -> int:
         )
     else:
         print("added nothing: the showcase note context is already present")
+    with factory() as session:
+        agents_before = count_rows(session)
+        agent_rows = seed_showcase_agents(session, now=now)
+        session.commit()
+        agents_added = row_delta(agents_before, count_rows(session))
+    print(
+        f"showcase agents: wrote {agent_rows} rows "
+        f"({agents_added.get('agents', 0)} agents, "
+        f"{agents_added.get('agent_delegations', 0)} delegations)"
+    )
     return 0
 
 

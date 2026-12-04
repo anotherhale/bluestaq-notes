@@ -402,10 +402,15 @@ for the demo selector.
 Beyond the users, seeding generates a realistic, internally consistent graph so
 the service looks like a real multi-team deployment:
 
-- **Teams** are a *data grouping*, not a domain entity (the schema has no teams
-  table — see ADR-002). A team is expressed through sharing: each team lead owns
-  a `"<Team> — team hub"` note shared **WRITE** with every member, plus assorted
-  1:1 shares in both directions, and a few cross-team shares.
+- **Teams** in the generated set are a *data grouping* that shapes sharing, not
+  tenant rows: each team lead owns a `"<Team> — team hub"` note shared **WRITE**
+  with every member, plus assorted 1:1 shares in both directions, and a few
+  cross-team shares. The product now has first-class organizations and teams;
+  the **showcase** set seeds those (see `docs/DEMO_DATA.md`), while this
+  generated set stays a pure note graph.
+- **Agents**: two registered agents (Alice's read-only research assistant and
+  Bob's drafting assistant) with narrowed delegations. No token is issued — a
+  token is a bearer secret and must never ship in a demo database.
 - **Notes**: each active user owns 20–50 notes (meeting notes, design docs,
   runbooks, retros, 1:1s) with HTML bodies drawn from realistic templates.
 - **Folders**: three per user (e.g. Meetings, Runbooks, Roadmap).
