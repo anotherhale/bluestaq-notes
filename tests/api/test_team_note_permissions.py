@@ -195,3 +195,43 @@ class TestTeamNoteSharing:
         )
 
         assert response.status_code == 422, response.text
+
+    def test_owner_can_list_upgrade_and_revoke_team_grant(self, client: TestClient) -> None:
+        team = create_team(client)
+        note_id = create_note(client)
+        grant_team(client, note_id, team["team_id"], "read")
+
+        listed = client.get(
+            f"/api/v1/notes/{note_id}/permissions/teams", headers=auth_headers(ALICE)
+        )
+        assert listed.status_code == 200, listed.text
+        assert [(item["team_id"], item["permission"]) for item in listed.json()] == [
+            (team["team_id"], "read")
+        ]
+
+        upgraded = grant_team(client, note_id, team["team_id"], "write")
+        assert upgraded["permission"] == "write"
+        listed_again = client.get(
+            f"/api/v1/notes/{note_id}/permissions/teams", headers=auth_headers(ALICE)
+        )
+        assert len(listed_again.json()) == 1
+        assert listed_again.json()[0]["permission"] == "write"
+
+        revoked = client.delete(
+            f"/api/v1/notes/{note_id}/permissions/teams/{team['team_id']}",
+            headers=auth_headers(ALICE),
+        )
+        assert revoked.status_code == 204, revoked.text
+        assert client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB)).status_code == 404
+
+    def test_note_owner_must_be_an_active_member_of_target_tenant(self, client: TestClient) -> None:
+        team = create_team(client)
+        note_id = create_note(client, owner=BOB)
+
+        response = client.post(
+            f"/api/v1/notes/{note_id}/permissions/teams",
+            headers=auth_headers(BOB),
+            json={"team_id": team["team_id"], "permission": "read"},
+        )
+
+        assert response.status_code == 422, response.text
