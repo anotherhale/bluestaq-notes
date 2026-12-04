@@ -44,6 +44,7 @@ ORGANIZATION_TABLES = {
     "organization_memberships",
     "team_memberships",
 }
+TEAM_NOTE_TABLES = {"team_note_permissions"}
 
 
 def _alembic(db_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -79,7 +80,17 @@ def migrated_db(tmp_path: Path) -> Path:
 
 class TestMigrationChain:
     def test_upgrade_head_creates_organization_tables(self, migrated_db: Path) -> None:
-        assert _tables(migrated_db) >= ORGANIZATION_TABLES
+        assert _tables(migrated_db) >= ORGANIZATION_TABLES | TEAM_NOTE_TABLES
+
+    def test_notes_are_tenant_scoped_and_team_acl_is_separate(self, migrated_db: Path) -> None:
+        assert _tables(migrated_db) >= TEAM_NOTE_TABLES
+        with sqlite3.connect(migrated_db) as connection:
+            note_columns = {row[1] for row in connection.execute("PRAGMA table_info(notes)")}
+            grant_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(team_note_permissions)")
+            }
+        assert "organization_id" in note_columns
+        assert {"note_id", "team_id", "permission", "granted_by"} <= grant_columns
 
     def test_head_has_no_pending_model_drift(self, migrated_db: Path) -> None:
         """A model change without a matching revision would drift from deployment."""
@@ -90,13 +101,16 @@ class TestMigrationChain:
         result = _alembic(migrated_db, "downgrade", "8b0debcd0ebc")
         assert result.returncode == 0, f"downgrade failed:\n{result.stderr}"
         tables = _tables(migrated_db)
-        assert not (ORGANIZATION_TABLES & tables)
+        assert not ((ORGANIZATION_TABLES | TEAM_NOTE_TABLES) & tables)
         assert "notes" in tables
+        with sqlite3.connect(migrated_db) as connection:
+            note_columns = {row[1] for row in connection.execute("PRAGMA table_info(notes)")}
+        assert "organization_id" not in note_columns
 
     def test_downgrade_then_upgrade_round_trips(self, migrated_db: Path) -> None:
         assert _alembic(migrated_db, "downgrade", "8b0debcd0ebc").returncode == 0
         assert _alembic(migrated_db, "upgrade", "head").returncode == 0
-        assert _tables(migrated_db) >= ORGANIZATION_TABLES
+        assert _tables(migrated_db) >= ORGANIZATION_TABLES | TEAM_NOTE_TABLES
 
 
 class TestApprovalValidityBackfill:
