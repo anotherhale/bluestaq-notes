@@ -81,6 +81,38 @@ def grant_team(client: TestClient, note_id: str, team_id: str, permission: str =
     return response.json()
 
 
+def agent_token(client: TestClient, owner: str, runtime_identity: str) -> str:
+    """Register an agent for ``owner`` and mint a tool-gateway token for ``read_note``."""
+    registered = client.post(
+        "/api/v1/agents",
+        headers=auth_headers(owner),
+        json={
+            "display_name": "Team reader",
+            "runtime_identity": runtime_identity,
+            "capabilities": ["read_note"],
+        },
+    )
+    assert registered.status_code == 201, registered.text
+    delegation = client.post(
+        f"/api/v1/agents/{registered.json()['id']}/delegations",
+        headers=auth_headers(owner),
+        json={"capabilities": ["read_note"]},
+    )
+    assert delegation.status_code == 201, delegation.text
+    token = client.post(
+        f"/api/v1/agents/delegations/{delegation.json()['id']}/tokens",
+        headers=auth_headers(owner),
+        json={
+            "capabilities": ["read_note"],
+            "audience": "tool-gateway",
+            "ttl_seconds": 300,
+        },
+    )
+    assert token.status_code == 201, token.text
+    secret: str = token.json()["secret"]
+    return secret
+
+
 class TestTeamNoteSharing:
     def test_active_team_member_can_read_explicitly_shared_note(self, client: TestClient) -> None:
         team = create_team(client)
@@ -225,6 +257,15 @@ class TestTeamNoteSharing:
         assert len(listed_again.json()["items"]) == 1
         assert listed_again.json()["items"][0]["permission"] == "write"
 
+        downgraded = grant_team(client, note_id, team["team_id"], "read")
+        assert downgraded["permission"] == "read"
+        assert (
+            client.get(
+                f"/api/v1/notes/{note_id}/permissions/teams", headers=auth_headers(ALICE)
+            ).json()["items"][0]["permission"]
+            == "read"
+        )
+
         revoked = client.delete(
             f"/api/v1/notes/{note_id}/permissions/teams/{team['team_id']}",
             headers=auth_headers(ALICE),
@@ -287,3 +328,36 @@ class TestTeamNoteSharing:
         body = listing.json()
         assert note_id not in {item["id"] for item in body["items"]}
         assert body["meta"]["total"] == len(body["items"])
+
+    def test_delegated_agent_reads_only_what_its_delegator_can(self, client: TestClient) -> None:
+        """Jev/agent retrieval inherits the delegator's authority, never more."""
+        team = create_team(client)
+        note_id = create_note(client)
+        grant_team(client, note_id, team["team_id"], "read")
+
+        member_secret = agent_token(client, BOB, "svc-team-member")
+        member = client.post(
+            "/api/v1/agents/tools/invoke",
+            headers={"Authorization": f"Bearer {member_secret}"},
+            json={
+                "tool": "read_note",
+                "arguments": {"note_id": note_id},
+                "idempotency_key": "member-read",
+            },
+        )
+        assert member.status_code == 200, member.text
+        assert member.json()["status"] == "succeeded"
+        assert member.json()["output"]["note"]["title"] == "Team-only evidence"
+
+        outsider_secret = agent_token(client, CAROL, "svc-team-outsider")
+        outsider = client.post(
+            "/api/v1/agents/tools/invoke",
+            headers={"Authorization": f"Bearer {outsider_secret}"},
+            json={
+                "tool": "read_note",
+                "arguments": {"note_id": note_id},
+                "idempotency_key": "outsider-read",
+            },
+        )
+        assert outsider.json().get("status") != "succeeded"
+        assert "Team-only evidence" not in outsider.text
