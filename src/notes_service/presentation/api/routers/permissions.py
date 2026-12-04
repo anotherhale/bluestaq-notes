@@ -16,6 +16,7 @@ from notes_service.presentation.schemas import (
     PermissionListResponse,
     PermissionResponse,
     TeamPermissionGrantRequest,
+    TeamPermissionListResponse,
     TeamPermissionResponse,
 )
 
@@ -77,17 +78,20 @@ def revoke_permission(
 
 @router.get(
     "/teams",
-    response_model=list[TeamPermissionResponse],
+    response_model=TeamPermissionListResponse,
     summary="List teams with access to a note (owner only)",
     dependencies=[RateLimitDep],
 )
 def list_team_permissions(
     note_id: UUID, principal: PrincipalDep, container: ContainerDep
-) -> list[TeamPermissionResponse]:
+) -> TeamPermissionListResponse:
     permissions = container.list_team_note_permissions().run(
         principal, note_id=NoteId(str(note_id))
     )
-    return [TeamPermissionResponse.from_domain(permission) for permission in permissions]
+    items = [TeamPermissionResponse.from_domain(permission) for permission in permissions]
+    return TeamPermissionListResponse(
+        items=items, meta=PageMeta(total=len(items), limit=len(items), offset=0)
+    )
 
 
 @router.post(
