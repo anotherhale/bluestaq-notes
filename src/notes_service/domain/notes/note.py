@@ -45,7 +45,7 @@ class Note:
     * exactly one owner, fixed at creation;
     * the owner can never hold a :class:`NotePermission` (they are implicit);
     * direct-user and team grants are unique per principal and ``WRITE`` supersedes ``READ``;
-    * team grants require an organization-bound note and current membership is projected per request;
+    * team grants require an organization-bound note; current membership is projected per request;
     * only the owner may mutate content or the permission set.
     """
 
