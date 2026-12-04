@@ -12,6 +12,11 @@ license = { text = "MIT" }
 authors = [{ name = "Andrew Hale" }]
 dependencies = [
     "fastapi>=0.115",
+    # FastAPI's ASGI telemetry calls opentelemetry._logs.get_logger()
+    # positionally. opentelemetry-api 1.46 made the trailing parameters
+    # keyword-only, which turns every instrumented request into a TypeError.
+    # 1.45 still satisfies FastAPI's >=1.44 requirement.
+    "opentelemetry-api>=1.44,<1.46",
     "uvicorn[standard]>=0.32",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
