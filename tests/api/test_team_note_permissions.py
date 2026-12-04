@@ -206,7 +206,8 @@ class TestTeamNoteSharing:
             f"/api/v1/notes/{note_id}/permissions/teams", headers=auth_headers(ALICE)
         )
         assert listed.status_code == 200, listed.text
-        assert [(item["team_id"], item["permission"]) for item in listed.json()] == [
+        assert listed.json()["meta"] == {"total": 1, "limit": 1, "offset": 0}
+        assert [(item["team_id"], item["permission"]) for item in listed.json()["items"]] == [
             (team["team_id"], "read")
         ]
 
@@ -215,14 +216,23 @@ class TestTeamNoteSharing:
         listed_again = client.get(
             f"/api/v1/notes/{note_id}/permissions/teams", headers=auth_headers(ALICE)
         )
-        assert len(listed_again.json()) == 1
-        assert listed_again.json()[0]["permission"] == "write"
+        assert listed_again.json()["meta"]["total"] == 1
+        assert len(listed_again.json()["items"]) == 1
+        assert listed_again.json()["items"][0]["permission"] == "write"
 
         revoked = client.delete(
             f"/api/v1/notes/{note_id}/permissions/teams/{team['team_id']}",
             headers=auth_headers(ALICE),
         )
         assert revoked.status_code == 204, revoked.text
+        empty_listing = client.get(
+            f"/api/v1/notes/{note_id}/permissions/teams", headers=auth_headers(ALICE)
+        )
+        assert empty_listing.status_code == 200, empty_listing.text
+        assert empty_listing.json() == {
+            "items": [],
+            "meta": {"total": 0, "limit": 0, "offset": 0},
+        }
         assert client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB)).status_code == 404
 
     def test_note_owner_must_be_an_active_member_of_target_tenant(self, client: TestClient) -> None:
