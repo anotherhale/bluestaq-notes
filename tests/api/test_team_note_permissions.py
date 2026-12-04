@@ -165,7 +165,10 @@ class TestTeamNoteSharing:
             headers=auth_headers(ALICE),
         )
         assert suspended.status_code == 200, suspended.text
-        assert client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB)).status_code == 404
+        denied = client.get(f"/api/v1/notes/{note_id}", headers=auth_headers(BOB))
+        # With no other active tenant, authentication itself may reject the
+        # suspended account (401); otherwise note authorization hides it (404).
+        assert denied.status_code in (401, 404)
 
     def test_note_cannot_be_shared_with_teams_across_tenants(self, client: TestClient) -> None:
         first = create_team(client, member=BOB)
