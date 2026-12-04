@@ -33,9 +33,9 @@ from notes_service.application.ports.repositories import (
     ExternalIdentityRepository,
     FolderRepository,
     NotePermissionRepository,
-    TeamNotePermissionRepository,
     NoteRepository,
     NoteStarRepository,
+    TeamNotePermissionRepository,
     UnitOfWork,
     UserRepository,
 )
@@ -63,9 +63,9 @@ from notes_service.infrastructure.db.repositories import (
     SqlAlchemyFolderRepository,
     SqlAlchemyLoginTransactionRepository,
     SqlAlchemyNotePermissionRepository,
-    SqlAlchemyTeamNotePermissionRepository,
     SqlAlchemyNoteRepository,
     SqlAlchemyNoteStarRepository,
+    SqlAlchemyTeamNotePermissionRepository,
     SqlAlchemyUserRepository,
     SqlAlchemyUserSessionRepository,
 )
