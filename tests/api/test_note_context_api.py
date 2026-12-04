@@ -275,16 +275,14 @@ def test_jev_includes_multiple_authorized_sources_and_excludes_private_notes(
 
     # Every included source states at least one reason and a timestamp. The
     # aggregate budget shortens the last source's excerpt rather than dropping
-    # it whole, and the response says which sources were cut.
-    assert any(
-        source["excerpt_included"] and source["excerpt_truncated"] for source in body["sources"]
-    )
+    # it whole; under the old behavior the last source would be excluded.
+    assert all(source["excerpt_included"] for source in body["sources"])
+    last = body["sources"][-1]
+    assert last["excerpt_included"] is True
+    assert last["excerpt_truncated"] is True
     for source in body["sources"]:
         assert source["reasons"]
         assert source["updated_at"]
-        if not source["excerpt_included"]:
-            # No text was sent, so nothing about that source was truncated.
-            assert source["excerpt_truncated"] is False
     assert body["context_truncated"] is True
 
     assert "CI/CD Improvements" not in body["state"]
