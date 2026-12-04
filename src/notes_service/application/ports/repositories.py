@@ -39,7 +39,9 @@ from notes_service.domain.identity.value_objects import (
 from notes_service.domain.notes.folder import Folder
 from notes_service.domain.notes.note import Note
 from notes_service.domain.notes.permission import NotePermission
+from notes_service.domain.notes.team_permission import TeamNotePermission
 from notes_service.domain.notes.value_objects import FolderId, NoteId
+from notes_service.domain.organization.value_objects import TeamId
 
 
 @runtime_checkable
@@ -102,6 +104,10 @@ class NoteRepository(Protocol):
         """
         ...
 
+    def save_organization(self, note: Note) -> None:
+        """Persist only the note's tenant binding; this never grants access."""
+        ...
+
     def save_placement(self, note: Note) -> None:
         """Persist only the note's folder placement (and ``updated_at``).
 
@@ -124,6 +130,7 @@ class NoteRepository(Protocol):
         view: str = "all",
         folder_id: FolderId | None = None,
         starred_only: bool = False,
+        team_ids: set[TeamId] | None = None,
     ) -> list[Note]:
         """List notes the caller may read, filtered and ordered for a view.
 
@@ -143,6 +150,7 @@ class NoteRepository(Protocol):
         view: str = "all",
         folder_id: FolderId | None = None,
         starred_only: bool = False,
+        team_ids: set[TeamId] | None = None,
     ) -> int: ...
 
 
@@ -195,6 +203,17 @@ class NotePermissionRepository(Protocol):
 
 
 @runtime_checkable
+class TeamNotePermissionRepository(Protocol):
+    """Persistence port for explicit note-to-team grants."""
+
+    def upsert(self, permission: TeamNotePermission) -> None: ...
+
+    def list_for_note(self, note_id: NoteId) -> list[TeamNotePermission]: ...
+
+    def remove(self, note_id: NoteId, team_id: TeamId) -> bool: ...
+
+
+@runtime_checkable
 class UnitOfWork(Protocol):
     """Transaction boundary and repository factory.
 
@@ -207,6 +226,7 @@ class UnitOfWork(Protocol):
     external_identities: ExternalIdentityRepository
     notes: NoteRepository
     permissions: NotePermissionRepository
+    team_permissions: TeamNotePermissionRepository
     folders: FolderRepository
     stars: NoteStarRepository
     organizations: OrganizationRepository
