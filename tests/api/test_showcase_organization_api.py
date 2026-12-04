@@ -102,13 +102,15 @@ class TestReads:
         response = client.get(f"/api/v1/organizations/{ORG}/members?limit=50", headers=_as("alex"))
         assert response.status_code == 200, response.text
         body = response.json()
-        assert body["meta"]["total"] == 6
+        assert body["meta"]["total"] == 7
         by_user = {m["user_id"]: m for m in body["items"]}
         assert by_user[IDS["alex"]]["role"] == "org_owner"
         assert by_user[IDS["sarah"]]["role"] == "org_admin"
         assert by_user[IDS["emily"]]["role"] == "org_security_admin"
         assert by_user[IDS["olivia"]]["role"] == "org_auditor"
         assert by_user[IDS["marcus"]]["role"] == "org_member"
+        assert by_user[IDS["priya"]]["role"] == "org_member"
+        assert by_user[IDS["priya"]]["title"] == "Operations Lead"
         assert by_user[IDS["alex"]]["title"] == "VP Engineering"
         # The reporting line has a second level.
         assert by_user[IDS["david"]]["manager_user_id"] == IDS["sarah"]
@@ -126,6 +128,8 @@ class TestReads:
             "security",
             "executive",
             "squadron",
+            "design",
+            "operations",
         }
         assert units_by_slug["engineering"]["unit_type"] == "division"
         assert units_by_slug["platform"]["parent_id"] == units_by_slug["engineering"]["id"]
@@ -141,6 +145,8 @@ class TestReads:
             "security-compliance",
             "executive-leadership",
             "squadron-operations",
+            "design",
+            "operations",
         }
         assert teams_by_slug["platform-engineering"]["unit_id"] == units_by_slug["platform"]["id"]
         assert teams_by_slug["security-compliance"]["unit_id"] == units_by_slug["security"]["id"]
@@ -161,12 +167,12 @@ class TestReads:
         )
         assert response.status_code == 200, response.text
         body = response.json()
-        assert body["meta"]["total"] == 31
+        assert body["meta"]["total"] == 40
         actions = [e["action"] for e in body["items"]]
         assert actions.count("organization.created") == 1
-        assert actions.count("team.created") == 6
-        assert actions.count("member.invited") == 5
-        assert actions.count("team_member.added") == 12
+        assert actions.count("team.created") == 8
+        assert actions.count("member.invited") == 6
+        assert actions.count("team_member.added") == 16
         assert {e["actor_user_id"] for e in body["items"]} == {IDS["alex"]}
 
 

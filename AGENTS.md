@@ -160,6 +160,32 @@ This repository uses the **Pantheon** skill framework, not NEXUS. Read
   association rows directly.
 - Demo walkthrough: `docs/MULTI_NOTE_CONTEXT.md`; decision: ADR-020.
 
+### Team note grants and the `main` / `ai-dev` split (NEX-83, #88)
+
+- The merged `main` line (`00b6dd3`, PR #84; `1127c67`, PR #86) has explicit
+  team-level note grants: `TeamNotePermission`, `domain/notes/team_permission.py`,
+  `application/use_cases/team_permissions.py`, and
+  `GET/POST/DELETE /notes/{id}/permissions/teams`. Access is resolved against
+  current active team **and** organization membership on every request; the
+  shared visibility predicate is `_accessible_note_ids` in
+  `infrastructure/db/repositories.py`, and `list_accessible`/`count_accessible`
+  both use it so pagination totals cannot disagree with the page.
+- `ai-dev` does **not** have that implementation yet. This branch's showcase
+  corpus therefore uses direct-user grants plus note/team associations; an
+  association is discovery only and never a grant. Integration is tracked in
+  #88; do not claim team grants work on this branch.
+- **Integration trap:** `EvidenceDiscovery.discover` in
+  `application/use_cases/ask_evidence.py` calls `uow.notes.list_accessible(...)`
+  without `team_ids`, and `_can_read_note` does not hydrate
+  `Note.active_team_ids`. Once team grants merge, that path silently omits
+  team-granted notes (narrower than the caller, not a leak). The reconciliation
+  must pass `uow.team_memberships.list_active_team_ids_for_user(principal.user_id)`
+  and set `note.active_team_ids` before `authorization.decide(READ)`, then add
+  positive/negative Ask tests.
+- Live acceptance on `main` (isolated stack, 2026-12-04) verified READ/WRITE,
+  revoke, member removal, non-member/team-lead denial, and cross-tenant refusal;
+  the real Share dialog was exercised with Playwright. See the PR/issue evidence.
+
 ### Folders, stars, search, rich text (added on top of the above)
 
 - **Folders are flat and owner-scoped** (`domain/notes/folder.py`). No parent

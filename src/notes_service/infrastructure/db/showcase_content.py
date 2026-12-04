@@ -143,6 +143,13 @@ SHOWCASE_USERS: tuple[ShowcaseUser, ...] = (
         title="Business Analyst",
     ),
     ShowcaseUser(
+        key="priya",
+        id="a8888888-8888-4888-8888-888888888888",
+        email="priya.nair@example.com",
+        display_name="Priya Nair",
+        title="Operations Lead",
+    ),
+    ShowcaseUser(
         key="james",
         id="a7777777-7777-4777-8777-777777777777",
         email="james.wilson@partner.example.com",
@@ -178,6 +185,8 @@ SHOWCASE_FOLDERS: tuple[tuple[str, str], ...] = (
     ("olivia", "Research"),
     ("olivia", "Meeting Notes"),
     ("olivia", "Personal Notes"),
+    ("priya", "Operations"),
+    ("priya", "Meeting Notes"),
     ("james", "Meeting Notes"),
     ("james", "Personal Notes"),
 )
@@ -1409,6 +1418,410 @@ _BODIES["incident-response-retrospective"] = (
 
 
 # ---------------------------------------------------------------------------
+# Atlas Platform Modernization: the curated release-readiness corpus
+# ---------------------------------------------------------------------------
+# These notes are the evidence behind the primary Ask Bluestaq question. They
+# are deliberately interconnected: the Q4 review cites the technical,
+# operational, security and product evidence, and the older release review is
+# kept only as a superseded comparison. Every fact here is fictional demo data,
+# not a production claim.
+
+_ATLAS_BODIES: dict[str, str] = {}
+
+_ATLAS_BODIES["atlas-project-charter"] = (
+    "<h1>Atlas Platform &mdash; Project Charter</h1>"
+    "<p><strong>Sponsor:</strong> Alex Morgan &middot; <strong>Owner:</strong> "
+    "Sarah Chen &middot; <strong>Status:</strong> active</p>"
+    "<p>Atlas Platform Modernization replaces the legacy note store and the "
+    "release pipeline around it. The release is gated on four outcomes: write "
+    "performance inside the 150 ms p95 target, a verified legacy migration, "
+    "observability that can attribute failures to a tenant, and security and "
+    "retention sign-offs Legal will accept.</p>"
+    "<h2>Scope</h2>"
+    "<ul>"
+    "<li>Move notes, folders, attachments and permissions without a "
+    "customer-visible incident.</li>"
+    "<li>Retire the legacy read path after a 30-day read-only window.</li>"
+    "<li>Publish customer commitments only after the readiness review "
+    "closes.</li>"
+    "</ul>"
+    "<h2>Out of scope</h2>"
+    "<p>Board sharing, cross-tenant collaboration and a public API version "
+    "bump are deferred.</p>"
+)
+
+_ATLAS_BODIES["q4-release-readiness-review"] = (
+    "<h1>Q4 Release Readiness Review</h1>"
+    "<p><strong>Chair:</strong> Alex Morgan &middot; <strong>Date:</strong> "
+    "2026-11-29 &middot; <strong>Decision:</strong> no-go pending evidence</p>"
+    "<p>We reviewed the Atlas Platform release against the charter. The release "
+    "is <strong>not ready</strong>: write p95 is 205 ms against a 150 ms "
+    "target, legacy migration verification is in progress, and observability "
+    "still has a per-tenant blind spot. Security has not signed the retention "
+    "decision, and Product cannot confirm customer commitments until those "
+    "items close.</p>"
+    "<h2>Open items</h2>"
+    "<ul>"
+    "<li><strong>Performance:</strong> write path p95 is 205 ms; the "
+    "permission join is the leading hypothesis. Owner: Sarah.</li>"
+    "<li><strong>Migration:</strong> attachment scope and checksum "
+    "verification remain incomplete; the 30-day read-only sign-off is pending "
+    "Legal. Owner: Priya.</li>"
+    "<li><strong>Observability:</strong> no deployment markers and no "
+    "client-side error reporting; per-tenant error visibility is an "
+    "observability gap. Owner: David.</li>"
+    "<li><strong>Security and retention:</strong> the retention decision is "
+    "not yet approved; identity-control evidence needs review. Owner: "
+    "Emily.</li>"
+    "<li><strong>Product:</strong> the customer brief marks two commitments "
+    "at risk; do not promise a date until the technical items close. Owner: "
+    "Marcus.</li>"
+    "</ul>"
+    "<p>This review supersedes the Historical Release Review. Evidence is "
+    "linked from the related notes; each finding must keep its source.</p>"
+)
+
+_ATLAS_BODIES["write-performance-test-results"] = (
+    "<h1>Write Performance Test Results</h1>"
+    "<p><strong>Owner:</strong> Sarah Chen &middot; <strong>Environment:</strong> "
+    "production-shaped load test &middot; <strong>Result:</strong> missed the "
+    "target</p>"
+    "<p>The write path p95 is <strong>205 ms</strong> against a "
+    "<strong>150 ms</strong> target. The notes-list and read paths are inside "
+    "their budgets, so this is a write-path problem, not a general query "
+    "problem. The regression appears when a write fans out to the permission "
+    "join, which is index-starved on note_permissions(note_id, user_id).</p>"
+    "<h2>Evidence</h2>"
+    "<ul>"
+    "<li>Write p95: 205 ms (target 150 ms); p99: 410 ms.</li>"
+    "<li>List p95: 84 ms (target 120 ms). Read p95: 96 ms.</li>"
+    "<li>Throughput: 240 writes/s at 8 workers; error rate 0.0%.</li>"
+    "<li>The staging run was 198 ms, so the gap is not one bad production "
+    "node.</li>"
+    "</ul>"
+    "<h2>Remediation</h2>"
+    "<p>Add the composite permission index, batch the permission lookup, and "
+    "re-run the load test. Owner: Sarah. This is in progress and is a release "
+    "blocker.</p>"
+)
+
+_ATLAS_BODIES["notes-list-performance-baseline"] = (
+    "<h1>Notes List Performance Baseline</h1>"
+    "<p><strong>Owner:</strong> David Kim &middot; <strong>Date:</strong> "
+    "2026-11-10</p>"
+    "<p>The notes list is not the bottleneck. With 400 notes and the default "
+    "page size, list p95 is 84 ms against a 120 ms target; search p95 is "
+    "110 ms. The query plan uses the owner and permission indexes. The write "
+    "path is a separate result: do not read this baseline as evidence that "
+    "write latency is healthy.</p>"
+    "<ul>"
+    "<li>List p95: 84 ms; p99: 140 ms.</li>"
+    "<li>Search p95: 110 ms for a two-term query.</li>"
+    "<li>Folder-filtered list p95: 61 ms.</li>"
+    "</ul>"
+    "<p>The baseline was captured with the same fixture the write test uses, so "
+    "the two results are comparable: the list query is not hiding a write-path "
+    "regression, and the write test is not measuring a cold cache. Re-run both "
+    "after the permission-index change before quoting either number.</p>"
+)
+
+_ATLAS_BODIES["legacy-store-migration-plan"] = (
+    "<h1>Legacy Store Migration Plan</h1>"
+    "<p><strong>Owner:</strong> Priya Nair &middot; <strong>Status:</strong> "
+    "in progress</p>"
+    "<p>We will move notes, folders, attachments and permissions in three "
+    "passes: dual-write, backfill, then cutover. The legacy store stays "
+    "read-only for 30 days after cutover. The plan is not complete until "
+    "attachment scope is verified, checksums match on a consistent snapshot, "
+    "and the decommission runbook is rehearsed.</p>"
+    "<h2>Remaining work</h2>"
+    "<ul>"
+    "<li>Attachment scope verification: in progress; shared attachments may "
+    "be out of scope.</li>"
+    "<li>Checksum job: first full run matched 98.6% of notes; failures are "
+    "under investigation.</li>"
+    "<li>30-day read-only sign-off: pending Legal and Product.</li>"
+    "<li>Rollback: the dual-write path is the rollback; it has not been "
+    "rehearsed at production volume.</li>"
+    "</ul>"
+    "<p>Owner: Priya. The migration is a release prerequisite, not a "
+    "post-release cleanup.</p>"
+)
+
+_ATLAS_BODIES["attachment-scope-verification"] = (
+    "<h1>Attachment Scope Verification</h1>"
+    "<p><strong>Owner:</strong> Priya Nair &middot; <strong>Status:</strong> "
+    "open question</p>"
+    "<p>We verified that note bodies migrate, but attachment scope is not "
+    "closed. Shared attachments are referenced by more than one note, and the "
+    "legacy store does not record an owner for every blob. Migrating them as "
+    "note-owned copies would duplicate storage; migrating them as shared blobs "
+    "requires a reference count the new store does not have.</p>"
+    "<ul>"
+    "<li>Verified: 100% of note bodies and folder rows have a migration "
+    "mapping.</li>"
+    "<li>Not verified: 1,240 shared attachment blobs and 86 orphan blobs.</li>"
+    "<li>Decision needed: copy-on-write per note, or a shared blob table with "
+    "reference counts.</li>"
+    "</ul>"
+    "<p>Owner: Priya. Do not decommission the legacy attachment store until "
+    "this is resolved.</p>"
+)
+
+_ATLAS_BODIES["checksum-job-results"] = (
+    "<h1>Checksum Job Results</h1>"
+    "<p><strong>Owner:</strong> David Kim &middot; <strong>Run:</strong> "
+    "2026-11-30 &middot; <strong>Result:</strong> 98.6% match</p>"
+    "<p>The checksum job compares a SHA-256 of each note's canonical body "
+    "before and after migration. The first full run matched 98.6% of notes. "
+    "The 14 mismatches are all notes edited during the run, which is expected "
+    "on a live store but means the job must read a consistent snapshot before "
+    "it can be a sign-off.</p>"
+    "<ul>"
+    "<li>Notes checked: 400. Matches: 394. Mismatches: 6, all edited during "
+    "the run.</li>"
+    "<li>Attachments: not checksummed; scope is unresolved.</li>"
+    "<li>Next run: consistent snapshot, then a second pass for "
+    "attachments.</li>"
+    "</ul>"
+    "<p>Owner: David. A 98.6% result is evidence of progress, not a completed "
+    "verification. The second run is scheduled after the attachment scope "
+    "decision.</p>"
+)
+
+_ATLAS_BODIES["thirty-day-read-only-signoff"] = (
+    "<h1>30-Day Read-Only Sign-off</h1>"
+    "<p><strong>Owner:</strong> Emily Rodriguez &middot; <strong>Status:</strong> "
+    "pending Legal</p>"
+    "<p>The legacy store will stay read-only for 30 days after cutover so we "
+    "can compare reads and roll back without data loss. Security supports the "
+    "window; Legal has not signed the retention exception that keeps the "
+    "legacy copies readable for that period.</p>"
+    "<ul>"
+    "<li>Product: approved the customer-facing window.</li>"
+    "<li>Security: approved, subject to audit logging.</li>"
+    "<li>Legal: pending; the retention exception is with counsel.</li>"
+    "<li>Operations: the runbook assumes the window starts at cutover, not at "
+    "the first customer notice.</li>"
+    "</ul>"
+    "<p>Owner: Emily. The release cannot claim the migration is closed until "
+    "this sign-off lands. The window is a read-only comparison, not a second "
+    "write path.</p>"
+)
+
+_ATLAS_BODIES["legacy-store-decommission-runbook"] = (
+    "<h1>Legacy Store Decommission Runbook</h1>"
+    "<p><strong>Owner:</strong> Priya Nair &middot; <strong>Status:</strong> "
+    "draft for review</p>"
+    "<p>The runbook covers: freeze legacy writes, verify dual-write lag is "
+    "zero, run the final checksum, switch reads, keep the legacy store "
+    "read-only for 30 days, then drop the tables. Rollback is the dual-write "
+    "path; it is documented but has not been rehearsed at production "
+    "volume.</p>"
+    "<h2>Prerequisites</h2>"
+    "<ul>"
+    "<li>Checksum sign-off on a consistent snapshot.</li>"
+    "<li>Attachment scope decision and migration.</li>"
+    "<li>30-day read-only sign-off from Legal.</li>"
+    "<li>Rollback rehearsal with the on-call team.</li>"
+    "</ul>"
+    "<p>Owner: Priya. The runbook is not approved for execution. Success means "
+    "the legacy store is gone and the dual-write adapter is removed in the same "
+    "change window; leaving either behind keeps a second source of truth "
+    "alive.</p>"
+)
+
+_ATLAS_BODIES["observability-gap-assessment"] = (
+    "<h1>Observability Gap Assessment</h1>"
+    "<p><strong>Owner:</strong> David Kim &middot; <strong>Status:</strong> "
+    "open</p>"
+    "<p>We have repository and query spans, but they are not enough to "
+    "release with confidence. There are no deployment markers, so a latency "
+    "change cannot be tied to a deploy. Per-tenant error visibility is "
+    "missing: a failing tenant looks like a global error rate. Client-side "
+    "errors are not reported at all, which is an observability blind spot.</p>"
+    "<ul>"
+    "<li>Repository and query spans: present, sampled at 10%.</li>"
+    "<li>Deployment markers: missing.</li>"
+    "<li>Per-tenant error visibility: missing; errors are aggregated "
+    "globally.</li>"
+    "<li>Client-side error reporting: missing.</li>"
+    "</ul>"
+    "<p>Owner: David. These gaps affect release confidence even when the "
+    "service is healthy. Each gap has a named owner in the Q4 review.</p>"
+)
+
+_ATLAS_BODIES["security-control-assessment"] = (
+    "<h1>Security Control Assessment</h1>"
+    "<p><strong>Owner:</strong> Emily Rodriguez &middot; "
+    "<strong>Classification:</strong> internal security</p>"
+    "<p>The Atlas release adds tenant-scoped team grants and an external AI "
+    "disclosure path. This assessment covers session lifetime, demo-identity "
+    "protection, audit coverage and the retention decision. Two controls are "
+    "implemented; two need evidence before release.</p>"
+    "<h2>Implemented</h2>"
+    "<ul>"
+    "<li>Absolute session lifetime is enforced at 12 hours; refresh does not "
+    "extend it.</li>"
+    "<li>Demo identity is refused when the environment is production.</li>"
+    "</ul>"
+    "<h2>Needs evidence</h2>"
+    "<ul>"
+    "<li>Team-grant authorization: the audit trail must show grant, revoke "
+    "and denial events.</li>"
+    "<li>Retention: Legal approval is not yet recorded; the retention "
+    "decision is still open.</li>"
+    "</ul>"
+    "<p>Owner: Emily. This note is private to Security; it is not a release "
+    "sign-off.</p>"
+)
+
+_ATLAS_BODIES["data-retention-decision"] = (
+    "<h1>Data Retention Decision</h1>"
+    "<p><strong>Owner:</strong> Emily Rodriguez &middot; <strong>Status:</strong> "
+    "pending Legal</p>"
+    "<p>We recommend a 24-month retention window for note content, a 90-day "
+    "window for audit events, and a 30-day window for deleted-note recovery. "
+    "The decision is not approved: Legal has not accepted the "
+    "customer-communication language, and Sales has not confirmed the "
+    "contractual exception process.</p>"
+    "<ul>"
+    "<li>Note content: 24 months after last edit.</li>"
+    "<li>Audit events: 90 days.</li>"
+    "<li>Deleted-note recovery: 30 days.</li>"
+    "<li>Legal approval: pending.</li>"
+    "</ul>"
+    "<p>Owner: Emily. Do not describe retention as final in customer "
+    "materials. The recommendation is intentionally conservative: a shorter "
+    "window would reduce storage cost but would make a customer restore "
+    "request impossible after 30 days. The decision is blocked on Legal, not "
+    "on engineering.</p>"
+)
+
+_ATLAS_BODIES["customer-impact-brief"] = (
+    "<h1>Customer Impact Brief</h1>"
+    "<p><strong>Owner:</strong> Marcus Johnson &middot; <strong>Audience:</strong> "
+    "Customer Success and Sales</p>"
+    "<p>Two customer commitments are affected by the Atlas release: the Q1 "
+    "bulk-export date and the migration of shared attachments. We can confirm "
+    "the export will ship; we cannot confirm a date until write performance "
+    "and the migration sign-off close. We should not promise zero-downtime "
+    "cutover, because rollback has not been rehearsed.</p>"
+    "<ul>"
+    "<li>Commitment: bulk export in Q1. Status: at risk, dependent on write "
+    "performance.</li>"
+    "<li>Commitment: shared attachments migrate with notes. Status: blocked "
+    "on attachment scope.</li>"
+    "<li>Do not promise: zero-downtime cutover, a fixed release date, or "
+    "retention terms.</li>"
+    "</ul>"
+    "<p>Owner: Marcus. Customer-facing wording must be approved by Product "
+    "and Legal.</p>"
+)
+
+_ATLAS_BODIES["atlas-architecture-decision-record"] = (
+    "<h1>Atlas Architecture Decision Record</h1>"
+    "<p><strong>Owner:</strong> Sarah Chen &middot; <strong>Status:</strong> "
+    "accepted</p>"
+    "<p><strong>Decision:</strong> Atlas keeps a single write path and moves "
+    "permission checks into a batched join rather than a per-note query. The "
+    "legacy dual-write adapter is temporary and will be removed after the "
+    "30-day read-only window.</p>"
+    "<h2>Consequences</h2>"
+    "<ul>"
+    "<li>The write path depends on one composite index; a missing index is a "
+    "release blocker.</li>"
+    "<li>Permission changes take effect on the next read, not on a cached "
+    "token.</li>"
+    "<li>The legacy adapter must be removed, or it becomes a second source of "
+    "truth.</li>"
+    "</ul>"
+    "<p>Owner: Sarah. This ADR updates the earlier event-driven architecture "
+    "decision. The index change is tracked in the write-performance note, not "
+    "in this ADR; the ADR records the decision, and the measurement records "
+    "whether it worked.</p>"
+)
+
+_ATLAS_BODIES["migration-rehearsal-retrospective"] = (
+    "<h1>Migration Rehearsal Retrospective</h1>"
+    "<p><strong>Owner:</strong> Priya Nair &middot; <strong>Date:</strong> "
+    "2026-11-24</p>"
+    "<p>We rehearsed the migration on a staging copy. Dual-write lag stayed "
+    "under two seconds, but the rehearsal stopped before the read-only window "
+    "because the checksum job could not read a consistent snapshot. The "
+    "rollback step was walked through, not executed.</p>"
+    "<h2>What worked</h2>"
+    "<ul>"
+    "<li>Dual-write lag: p95 under 2 s.</li>"
+    "<li>Folder and permission mapping: 100% on the staging copy.</li>"
+    "</ul>"
+    "<h2>Remaining actions</h2>"
+    "<ul>"
+    "<li>Run the checksum on a consistent snapshot. Owner: David.</li>"
+    "<li>Execute, not just walk through, the rollback. Owner: Priya.</li>"
+    "<li>Resolve attachment scope before the next rehearsal. Owner: Priya.</li>"
+    "</ul>"
+    "<p>Owner: Priya. The rehearsal is not a production sign-off.</p>"
+)
+
+_ATLAS_BODIES["historical-release-review"] = (
+    "<h1>Historical Release Review</h1>"
+    "<p><strong>Chair:</strong> Alex Morgan &middot; <strong>Date:</strong> "
+    "2026-06-14 &middot; <strong>Decision:</strong> go</p>"
+    "<p>This review approved the previous Atlas release. At the time, write "
+    "p95 was 140 ms, the legacy store was read-only for 14 days, and retention "
+    "was handled by the old policy. The assumptions no longer hold: the write "
+    "path has regressed, the read-only window is now 30 days, and the "
+    "retention decision is being replaced.</p>"
+    "<p>Kept for historical comparison. The current review is the Q4 Release "
+    "Readiness Review, which supersedes this note. The comparison is useful "
+    "because the old assumptions are explicit: a 140 ms write p95 and a 14-day "
+    "read-only window would both fail today's review. Do not cite this note as "
+    "current evidence. It is retained for audit and comparison only.</p>"
+)
+
+_ATLAS_BODIES["release-open-questions"] = (
+    "<h1>Release Open Questions</h1>"
+    "<p><strong>Owner:</strong> Olivia Parker &middot; <strong>Status:</strong> "
+    "open</p>"
+    "<p>These questions still have no documented answer. They are listed so "
+    "the readiness review does not mistake silence for agreement.</p>"
+    "<ul>"
+    "<li>Which customer contracts require a specific retention period?</li>"
+    "<li>Who signs the 30-day read-only window if Legal is unavailable?</li>"
+    "<li>What is the rollback time objective at production volume?</li>"
+    "<li>Which shared attachments are in scope, and who owns an orphan "
+    "blob?</li>"
+    "<li>What is the acceptable per-tenant error budget during cutover?</li>"
+    "</ul>"
+    "<p>Owner: Olivia. An answer needs a source note; a verbal answer is not "
+    "evidence. Each question needs an owner and a source note before it can "
+    "close; a verbal answer in a review is not enough to change the release "
+    "decision.</p>"
+)
+
+_ATLAS_BODIES["identity-control-evidence"] = (
+    "<h1>Identity Control Evidence</h1>"
+    "<p><strong>Owner:</strong> Emily Rodriguez &middot; <strong>Status:</strong> "
+    "needs evidence</p>"
+    "<p>We need evidence that the following controls work in the release "
+    "build, not just in the design: absolute session lifetime, demo-identity "
+    "refusal in production, tenant-scoped team grants, and audit coverage for "
+    "grant and revoke. The session-lifetime test exists; the team-grant audit "
+    "test is not yet written.</p>"
+    "<ul>"
+    "<li>Session lifetime: implemented, test passing.</li>"
+    "<li>Demo identity in production: implemented, test passing.</li>"
+    "<li>Team-grant audit: needs evidence.</li>"
+    "<li>Revocation propagation: needs evidence.</li>"
+    "</ul>"
+    "<p>Owner: Emily. Private to Security; not a release sign-off. The "
+    "evidence must come from the release build and the seeded showcase graph, "
+    "not from a unit test that bypasses the authorization provider.</p>"
+)
+
+
+# ---------------------------------------------------------------------------
 # Notes
 # ---------------------------------------------------------------------------
 # ``(key, title, owner, folder, days_ago, hours_ago, updated_after_hours,
@@ -1887,6 +2300,257 @@ SHOWCASE_NOTES: tuple[ShowcaseNote, ...] = (
         shares=(("alex", _READ), ("david", _READ)),
     ),
 )
+
+
+# ---------------------------------------------------------------------------
+# Atlas Platform Modernization: the curated release-readiness layer
+# ---------------------------------------------------------------------------
+# These notes sit on top of the existing showcase rather than replacing it. The
+# Q4 review is the anchor the demo asks about; the older Historical Release
+# Review is deliberately superseded so "current" and "historical" can be
+# compared. Shares are chosen to give Engineering, Security, Product and
+# Operations different authorized evidence for the same question.
+_ATLAS_NOTES: tuple[ShowcaseNote, ...] = (
+    ShowcaseNote(
+        key="atlas-project-charter",
+        title="Atlas Platform — Project Charter",
+        owner="alex",
+        folder="Executive & Strategy",
+        body=_ATLAS_BODIES["atlas-project-charter"],
+        created_days_ago=120,
+        created_hours_ago=2,
+        updated_after_hours=2640,
+        starred_by=("alex", "sarah"),
+        shares=(("sarah", _READ), ("marcus", _READ), ("priya", _READ)),
+    ),
+    ShowcaseNote(
+        key="q4-release-readiness-review",
+        title="Q4 Release Readiness Review",
+        owner="alex",
+        folder="Executive & Strategy",
+        body=_ATLAS_BODIES["q4-release-readiness-review"],
+        created_days_ago=12,
+        created_hours_ago=1,
+        updated_after_hours=240,
+        starred_by=("alex", "sarah", "emily", "marcus", "priya"),
+        shares=(
+            ("sarah", _READ),
+            ("emily", _READ),
+            ("marcus", _READ),
+            ("priya", _READ),
+            ("olivia", _READ),
+        ),
+    ),
+    ShowcaseNote(
+        key="write-performance-test-results",
+        title="Write Performance Test Results",
+        owner="sarah",
+        folder="Engineering",
+        body=_ATLAS_BODIES["write-performance-test-results"],
+        created_days_ago=14,
+        created_hours_ago=3,
+        updated_after_hours=264,
+        starred_by=("sarah", "david", "alex"),
+        shares=(("david", _READ), ("alex", _READ), ("priya", _READ)),
+    ),
+    ShowcaseNote(
+        key="notes-list-performance-baseline",
+        title="Notes List Performance Baseline",
+        owner="david",
+        folder="Engineering",
+        body=_ATLAS_BODIES["notes-list-performance-baseline"],
+        created_days_ago=22,
+        created_hours_ago=4,
+        updated_after_hours=48,
+        starred_by=("david",),
+        shares=(("sarah", _WRITE), ("alex", _READ)),
+    ),
+    ShowcaseNote(
+        key="legacy-store-migration-plan",
+        title="Legacy Store Migration Plan",
+        owner="priya",
+        folder="Operations",
+        body=_ATLAS_BODIES["legacy-store-migration-plan"],
+        created_days_ago=50,
+        created_hours_ago=2,
+        updated_after_hours=1008,
+        starred_by=("priya", "david"),
+        shares=(
+            ("david", _READ),
+            ("sarah", _READ),
+            ("alex", _READ),
+            ("emily", _READ),
+        ),
+    ),
+    ShowcaseNote(
+        key="attachment-scope-verification",
+        title="Attachment Scope Verification",
+        owner="priya",
+        folder="Operations",
+        body=_ATLAS_BODIES["attachment-scope-verification"],
+        created_days_ago=32,
+        created_hours_ago=5,
+        updated_after_hours=624,
+        starred_by=("priya",),
+        shares=(("sarah", _READ), ("emily", _READ), ("alex", _READ)),
+    ),
+    ShowcaseNote(
+        key="checksum-job-results",
+        title="Checksum Job Results",
+        owner="david",
+        folder="Engineering",
+        body=_ATLAS_BODIES["checksum-job-results"],
+        created_days_ago=16,
+        created_hours_ago=2,
+        updated_after_hours=360,
+        starred_by=("david",),
+        shares=(("priya", _WRITE), ("sarah", _READ), ("alex", _READ)),
+    ),
+    ShowcaseNote(
+        key="thirty-day-read-only-signoff",
+        title="30-Day Read-Only Sign-off",
+        owner="emily",
+        folder="Security & Compliance",
+        body=_ATLAS_BODIES["thirty-day-read-only-signoff"],
+        created_days_ago=28,
+        created_hours_ago=3,
+        updated_after_hours=576,
+        starred_by=("emily", "alex"),
+        shares=(("priya", _READ), ("alex", _READ), ("marcus", _READ)),
+    ),
+    ShowcaseNote(
+        key="legacy-store-decommission-runbook",
+        title="Legacy Store Decommission Runbook",
+        owner="priya",
+        folder="Operations",
+        body=_ATLAS_BODIES["legacy-store-decommission-runbook"],
+        created_days_ago=44,
+        created_hours_ago=2,
+        updated_after_hours=840,
+        starred_by=("priya",),
+        shares=(("david", _WRITE), ("sarah", _READ), ("alex", _READ)),
+    ),
+    ShowcaseNote(
+        key="observability-gap-assessment",
+        title="Observability Gap Assessment",
+        owner="david",
+        folder="Engineering",
+        body=_ATLAS_BODIES["observability-gap-assessment"],
+        created_days_ago=20,
+        created_hours_ago=4,
+        updated_after_hours=360,
+        starred_by=("david", "sarah"),
+        shares=(
+            ("sarah", _READ),
+            ("marcus", _READ),
+            ("alex", _READ),
+            ("priya", _READ),
+        ),
+    ),
+    ShowcaseNote(
+        key="security-control-assessment",
+        title="Security Control Assessment",
+        owner="emily",
+        folder="Security & Compliance",
+        body=_ATLAS_BODIES["security-control-assessment"],
+        created_days_ago=64,
+        created_hours_ago=2,
+        updated_after_hours=1368,
+        starred_by=("emily",),
+        shares=(),
+    ),
+    ShowcaseNote(
+        key="data-retention-decision",
+        title="Data Retention Decision",
+        owner="emily",
+        folder="Security & Compliance",
+        body=_ATLAS_BODIES["data-retention-decision"],
+        created_days_ago=92,
+        created_hours_ago=3,
+        updated_after_hours=1368,
+        starred_by=("emily", "alex"),
+        shares=(("alex", _READ),),
+    ),
+    ShowcaseNote(
+        key="customer-impact-brief",
+        title="Customer Impact Brief",
+        owner="marcus",
+        folder="Product Planning",
+        body=_ATLAS_BODIES["customer-impact-brief"],
+        created_days_ago=18,
+        created_hours_ago=2,
+        updated_after_hours=360,
+        starred_by=("marcus", "olivia"),
+        shares=(("olivia", _WRITE), ("alex", _READ), ("priya", _READ)),
+    ),
+    ShowcaseNote(
+        key="atlas-architecture-decision-record",
+        title="Atlas Architecture Decision Record",
+        owner="sarah",
+        folder="Architecture",
+        body=_ATLAS_BODIES["atlas-architecture-decision-record"],
+        created_days_ago=72,
+        created_hours_ago=2,
+        updated_after_hours=1224,
+        starred_by=("sarah",),
+        shares=(("david", _READ), ("emily", _READ), ("alex", _READ)),
+    ),
+    ShowcaseNote(
+        key="migration-rehearsal-retrospective",
+        title="Migration Rehearsal Retrospective",
+        owner="priya",
+        folder="Meeting Notes",
+        body=_ATLAS_BODIES["migration-rehearsal-retrospective"],
+        created_days_ago=24,
+        created_hours_ago=3,
+        updated_after_hours=408,
+        starred_by=("priya",),
+        shares=(
+            ("david", _READ),
+            ("sarah", _READ),
+            ("marcus", _READ),
+            ("alex", _READ),
+        ),
+    ),
+    ShowcaseNote(
+        key="historical-release-review",
+        title="Historical Release Review",
+        owner="alex",
+        folder="Executive & Strategy",
+        body=_ATLAS_BODIES["historical-release-review"],
+        created_days_ago=180,
+        created_hours_ago=2,
+        updated_after_hours=720,
+        starred_by=("alex",),
+        shares=(("sarah", _READ), ("marcus", _READ)),
+    ),
+    ShowcaseNote(
+        key="release-open-questions",
+        title="Release Open Questions",
+        owner="olivia",
+        folder="Product Planning",
+        body=_ATLAS_BODIES["release-open-questions"],
+        created_days_ago=8,
+        created_hours_ago=2,
+        updated_after_hours=168,
+        starred_by=("olivia",),
+        shares=(("alex", _READ), ("marcus", _READ), ("priya", _READ)),
+    ),
+    ShowcaseNote(
+        key="identity-control-evidence",
+        title="Identity Control Evidence",
+        owner="emily",
+        folder="Security & Compliance",
+        body=_ATLAS_BODIES["identity-control-evidence"],
+        created_days_ago=56,
+        created_hours_ago=2,
+        updated_after_hours=672,
+        starred_by=("emily",),
+        shares=(),
+    ),
+)
+
+SHOWCASE_NOTES = (*SHOWCASE_NOTES, *_ATLAS_NOTES)
 
 
 def build_showcase_dataset(*, now: datetime | None = None) -> ShowcaseDataset:

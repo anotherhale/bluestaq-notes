@@ -177,6 +177,18 @@ SHOWCASE_UNITS: tuple[ShowcaseUnit, ...] = (
         name="71st Space Operations Squadron",
         unit_type=OrgUnitType.BRANCH,
     ),
+    ShowcaseUnit(
+        id="c0000000-0000-4000-8000-000000000008",
+        slug="design",
+        name="Design",
+        unit_type=OrgUnitType.DEPARTMENT,
+    ),
+    ShowcaseUnit(
+        id="c0000000-0000-4000-8000-000000000009",
+        slug="operations",
+        name="Operations",
+        unit_type=OrgUnitType.DEPARTMENT,
+    ),
 )
 
 SHOWCASE_TEAMS: tuple[ShowcaseTeam, ...] = (
@@ -216,6 +228,18 @@ SHOWCASE_TEAMS: tuple[ShowcaseTeam, ...] = (
         name="Squadron Operations",
         unit="squadron",
     ),
+    ShowcaseTeam(
+        id="d0000000-0000-4000-8000-000000000007",
+        slug="design",
+        name="Design & Research",
+        unit="design",
+    ),
+    ShowcaseTeam(
+        id="d0000000-0000-4000-8000-000000000008",
+        slug="operations",
+        name="Operations",
+        unit="operations",
+    ),
 )
 
 #: The owner is created *by* :class:`CreateOrganization`, so the owner is not
@@ -243,6 +267,12 @@ SHOWCASE_MEMBERSHIPS: tuple[ShowcaseMembership, ...] = (
     # org chart is not a single star.
     ShowcaseMembership(
         key="david", role=OrganizationRole.ORG_MEMBER, title="Senior Engineer", manager="sarah"
+    ),
+    ShowcaseMembership(
+        key="priya",
+        role=OrganizationRole.ORG_MEMBER,
+        title="Operations Lead",
+        manager="alex",
     ),
 )
 
@@ -291,6 +321,14 @@ SHOWCASE_TEAM_MEMBERSHIPS: tuple[ShowcaseTeamMembership, ...] = (
     ShowcaseTeamMembership(
         team="squadron-operations", unit="squadron", key="david", role=TeamRole.TEAM_MEMBER
     ),
+    ShowcaseTeamMembership(
+        team="operations", unit="operations", key="priya", role=TeamRole.TEAM_LEAD
+    ),
+    ShowcaseTeamMembership(
+        team="operations", unit="operations", key="david", role=TeamRole.TEAM_MEMBER
+    ),
+    ShowcaseTeamMembership(team="design", unit="design", key="olivia", role=TeamRole.TEAM_LEAD),
+    ShowcaseTeamMembership(team="design", unit="design", key="marcus", role=TeamRole.TEAM_MEMBER),
 )
 
 
