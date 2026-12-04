@@ -32,6 +32,7 @@ from notes_service.domain.identity.value_objects import (
 from notes_service.domain.notes.folder import Folder
 from notes_service.domain.notes.note import Note
 from notes_service.domain.notes.permission import NotePermission, NotePermissionId
+from notes_service.domain.notes.team_permission import TeamNotePermission, TeamNotePermissionId
 from notes_service.domain.notes.value_objects import (
     FolderId,
     FolderName,
@@ -41,6 +42,7 @@ from notes_service.domain.notes.value_objects import (
     NoteVersion,
     PermissionLevel,
 )
+from notes_service.domain.organization.value_objects import OrganizationId, TeamId
 from notes_service.infrastructure.db.models import (
     ExternalIdentityRow,
     FolderRow,
@@ -48,6 +50,7 @@ from notes_service.infrastructure.db.models import (
     NotePermissionRow,
     NoteRow,
     NoteStarRow,
+    TeamNotePermissionRow,
     UserRow,
     UserSessionRow,
 )
@@ -80,7 +83,22 @@ def _permission_to_domain(row: NotePermissionRow) -> NotePermission:
     )
 
 
-def _note_to_domain(row: NoteRow, permissions: list[NotePermission]) -> Note:
+def _team_permission_to_domain(row: TeamNotePermissionRow) -> TeamNotePermission:
+    return TeamNotePermission(
+        id=TeamNotePermissionId(str(row.id)),
+        note_id=NoteId(str(row.note_id)),
+        team_id=TeamId(str(row.team_id)),
+        level=PermissionLevel(row.permission),
+        granted_by=UserId(str(row.granted_by)),
+        created_at=row.created_at,
+    )
+
+
+def _note_to_domain(
+    row: NoteRow,
+    permissions: list[NotePermission],
+    team_permissions: list[TeamNotePermission] | None = None,
+) -> Note:
     return Note(
         id=NoteId(str(row.id)),
         owner_id=UserId(str(row.owner_id)),
@@ -90,6 +108,8 @@ def _note_to_domain(row: NoteRow, permissions: list[NotePermission]) -> Note:
         created_at=row.created_at,
         updated_at=row.updated_at,
         permissions=permissions,
+        team_permissions=team_permissions or [],
+        organization_id=OrganizationId(str(row.organization_id)) if row.organization_id else None,
         folder_id=FolderId(str(row.folder_id)) if row.folder_id is not None else None,
     )
 
@@ -266,6 +286,19 @@ class SqlAlchemyNoteRepository:
                 actual=int(current) if current is not None else int(note.version),
             )
 
+    def save_organization(self, note: Note) -> None:
+        """Persist only the tenant binding; it is not an access grant."""
+        self._session.execute(
+            update(NoteRow)
+            .where(NoteRow.id == _as_uuid(note.id))
+            .values(
+                organization_id=(
+                    _as_uuid(note.organization_id) if note.organization_id is not None else None
+                ),
+                updated_at=note.updated_at,
+            )
+        )
+
     def save_placement(self, note: Note) -> None:
         """Persist only folder placement + ``updated_at``; never touch version.
 
@@ -298,6 +331,7 @@ class SqlAlchemyNoteRepository:
         view: str = "all",
         folder_id: FolderId | None = None,
         starred_only: bool = False,
+        team_ids: set[TeamId] | None = None,
     ) -> list[Note]:
         uid = _as_uuid(user_id)
         # A note is accessible if the user owns it or holds any permission.
@@ -305,10 +339,16 @@ class SqlAlchemyNoteRepository:
         # appears twice. The permission join is used *only* to widen visibility
         # for the caller; it is scoped to the caller's own user id, so another
         # user's grants can never surface a note here.
+        active_team_uuids = [_as_uuid(team_id) for team_id in (team_ids or set())]
         accessible = (
             select(NoteRow.id)
             .outerjoin(NotePermissionRow, NotePermissionRow.note_id == NoteRow.id)
-            .where((NoteRow.owner_id == uid) | (NotePermissionRow.user_id == uid))
+            .outerjoin(TeamNotePermissionRow, TeamNotePermissionRow.note_id == NoteRow.id)
+            .where(
+                (NoteRow.owner_id == uid)
+                | (NotePermissionRow.user_id == uid)
+                | TeamNotePermissionRow.team_id.in_(active_team_uuids)
+            )
             .distinct()
         )
         stmt = select(NoteRow).where(NoteRow.id.in_(accessible))
@@ -332,12 +372,19 @@ class SqlAlchemyNoteRepository:
         view: str = "all",
         folder_id: FolderId | None = None,
         starred_only: bool = False,
+        team_ids: set[TeamId] | None = None,
     ) -> int:
         uid = _as_uuid(user_id)
+        active_team_uuids = [_as_uuid(team_id) for team_id in (team_ids or set())]
         accessible = (
             select(NoteRow.id)
             .outerjoin(NotePermissionRow, NotePermissionRow.note_id == NoteRow.id)
-            .where((NoteRow.owner_id == uid) | (NotePermissionRow.user_id == uid))
+            .outerjoin(TeamNotePermissionRow, TeamNotePermissionRow.note_id == NoteRow.id)
+            .where(
+                (NoteRow.owner_id == uid)
+                | (NotePermissionRow.user_id == uid)
+                | TeamNotePermissionRow.team_id.in_(active_team_uuids)
+            )
             .distinct()
         )
         # ``view``/``query``/``folder``/``starred`` filters must apply to the
@@ -416,7 +463,15 @@ class SqlAlchemyNoteRepository:
             .scalars()
             .all()
         ]
-        return _note_to_domain(row, permissions)
+        team_permissions = [
+            _team_permission_to_domain(permission)
+            for permission in self._session.execute(
+                select(TeamNotePermissionRow).where(TeamNotePermissionRow.note_id == row.id)
+            )
+            .scalars()
+            .all()
+        ]
+        return _note_to_domain(row, permissions, team_permissions)
 
     @staticmethod
     def _order_by(sort: str) -> list[ColumnElement[Any]]:
@@ -576,6 +631,57 @@ class SqlAlchemyNotePermissionRepository:
             )
         )
         return cast(CursorResult[Any], result).rowcount > 0
+
+
+class SqlAlchemyTeamNotePermissionRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def upsert(self, permission: TeamNotePermission) -> None:
+        existing = self._session.execute(
+            select(TeamNotePermissionRow).where(
+                TeamNotePermissionRow.note_id == _as_uuid(permission.note_id),
+                TeamNotePermissionRow.team_id == _as_uuid(permission.team_id),
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            self._session.execute(
+                update(TeamNotePermissionRow)
+                .where(TeamNotePermissionRow.id == existing.id)
+                .values(
+                    permission=permission.level.value,
+                    granted_by=_as_uuid(permission.granted_by),
+                )
+            )
+            return
+        self._session.add(
+            TeamNotePermissionRow(
+                id=_as_uuid(permission.id),
+                note_id=_as_uuid(permission.note_id),
+                team_id=_as_uuid(permission.team_id),
+                permission=permission.level.value,
+                granted_by=_as_uuid(permission.granted_by),
+                created_at=permission.created_at,
+            )
+        )
+
+    def list_for_note(self, note_id: NoteId) -> list[TeamNotePermission]:
+        rows = self._session.execute(
+            select(TeamNotePermissionRow)
+            .where(TeamNotePermissionRow.note_id == _as_uuid(note_id))
+            .order_by(TeamNotePermissionRow.created_at, TeamNotePermissionRow.id)
+        ).scalars().all()
+        return [_team_permission_to_domain(row) for row in rows]
+
+    def remove(self, note_id: NoteId, team_id: TeamId) -> bool:
+        result = self._session.execute(
+            sql_delete(TeamNotePermissionRow).where(
+                TeamNotePermissionRow.note_id == _as_uuid(note_id),
+                TeamNotePermissionRow.team_id == _as_uuid(team_id),
+            )
+        )
+        return cast(CursorResult[Any], result).rowcount > 0
+
 
 
 def _login_transaction_to_domain(row: LoginTransactionRow) -> LoginTransaction:
