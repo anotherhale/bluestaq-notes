@@ -1,4 +1,4 @@
-"""The showcase organization: one tenant, five units, five teams, six members.
+"""The showcase organization: one tenant, seven units, six teams, six members.
 
 The showcase dataset in :mod:`notes_service.infrastructure.db.showcase_content`
 answers "what does a populated workspace look like?". It says nothing about the
@@ -168,6 +168,15 @@ SHOWCASE_UNITS: tuple[ShowcaseUnit, ...] = (
         name="Executive",
         unit_type=OrgUnitType.DEPARTMENT,
     ),
+    # A squadron is represented as a branch unit, not a second authorization
+    # taxonomy: unit type is descriptive, and the team below it uses the same
+    # team model as every other team.
+    ShowcaseUnit(
+        id="c0000000-0000-4000-8000-000000000007",
+        slug="squadron",
+        name="71st Space Operations Squadron",
+        unit_type=OrgUnitType.BRANCH,
+    ),
 )
 
 SHOWCASE_TEAMS: tuple[ShowcaseTeam, ...] = (
@@ -200,6 +209,12 @@ SHOWCASE_TEAMS: tuple[ShowcaseTeam, ...] = (
         slug="executive-leadership",
         name="Executive Leadership",
         unit="executive",
+    ),
+    ShowcaseTeam(
+        id="d0000000-0000-4000-8000-000000000006",
+        slug="squadron-operations",
+        name="Squadron Operations",
+        unit="squadron",
     ),
 )
 
@@ -269,6 +284,12 @@ SHOWCASE_TEAM_MEMBERSHIPS: tuple[ShowcaseTeamMembership, ...] = (
     ),
     ShowcaseTeamMembership(
         team="security-compliance", unit="security", key="sarah", role=TeamRole.TEAM_MEMBER
+    ),
+    ShowcaseTeamMembership(
+        team="squadron-operations", unit="squadron", key="sarah", role=TeamRole.TEAM_LEAD
+    ),
+    ShowcaseTeamMembership(
+        team="squadron-operations", unit="squadron", key="david", role=TeamRole.TEAM_MEMBER
     ),
 )
 
