@@ -143,9 +143,9 @@ This repository uses the **Pantheon** skill framework, not NEXUS. Read
 
 ### Team note grants: integration state (NEX-83, #88, #92)
 
-- Explicit team sharing from `main` (#84, #86) is integrated on `ai-dev`; the
-  decision record is ADR-021. `main` remains the owner-controlled release
-  branch, so autonomous work targets `ai-dev` and never merges into `main`.
+- Explicit team note sharing (#84, #86) is integrated on `ai-dev`; the decision
+  record is ADR-021. The release branch is owner-controlled, so autonomous work
+  targets `ai-dev`.
 - `EvidenceDiscovery.discover` and `MultiNoteContextAssembler` resolve
   `uow.team_memberships.list_active_team_ids_for_user(...)` once and pass it to
   `list_accessible`/`count_accessible` **and** to `_can_read_note`, which
