@@ -138,6 +138,11 @@ from notes_service.application.use_cases.permissions import (
     RevokePermission,
     ShareNote,
 )
+from notes_service.application.use_cases.team_permissions import (
+    ListTeamNotePermissions,
+    RevokeTeamNotePermission,
+    ShareNoteWithTeam,
+)
 from notes_service.application.use_cases.policy_lifecycle import (
     ApproveDraft,
     DraftPolicy,
@@ -235,6 +240,9 @@ class Container:
     share_note: Callable[[], ShareNote]
     revoke_permission: Callable[[], RevokePermission]
     list_permissions: Callable[[], ListPermissions]
+    share_note_with_team: Callable[[], ShareNoteWithTeam]
+    revoke_team_note_permission: Callable[[], RevokeTeamNotePermission]
+    list_team_note_permissions: Callable[[], ListTeamNotePermissions]
 
     # Organization administration. These are the only entry points the admin
     # console uses; each enforces its own capability check in the application
@@ -799,6 +807,9 @@ def build_container(settings: Settings, engine: Engine | None = None) -> Contain
         share_note=make(ShareNote),
         revoke_permission=make(RevokePermission),
         list_permissions=make(ListPermissions),
+        share_note_with_team=make(ShareNoteWithTeam),
+        revoke_team_note_permission=make(RevokeTeamNotePermission),
+        list_team_note_permissions=make(ListTeamNotePermissions),
         create_organization=make_organization(CreateOrganization),
         list_my_organizations=make_organization(ListMyOrganizations),
         get_organization=make_organization(GetOrganization),
