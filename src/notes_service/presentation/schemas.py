@@ -330,6 +330,13 @@ class TeamPermissionResponse(ResponseModel):
         )
 
 
+class TeamPermissionListResponse(BaseModel):
+    """Standard paginated envelope for team permission grants."""
+
+    items: list[TeamPermissionResponse]
+    meta: PageMeta
+
+
 class PermissionResponse(ResponseModel):
     user_id: uuid.UUID
     permission: PermissionLevel
